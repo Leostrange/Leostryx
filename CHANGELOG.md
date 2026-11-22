@@ -12,6 +12,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 
 <!-- RU -->
 ### Добавлено
+- **Блок поддержки проекта в «О приложении» (`assets/about_template.html`):** кнопка «Поддержать проект на GitHub» (Sponsors), реквизиты карты Сбера/Озона и получателя; блок хостинга убран, так как хостинга нет.
 - **Интерактивный HTML-предпросмотр для пользовательских провайдеров (`main.js`, `index.html`):**
   - Встроенный предпросмотр HTML-сцен в сообщениях чата и открытие HTML-карточек файлов теперь работают для всех пользовательских провайдеров (OpenAI, Claude, DeepSeek, MiMo и др.) без блокировки флагом Gemini `jetski-generative-ui`.
 - **Обновление ответов и ветвление диалогов в проекты (`main.js`, `agy_ru.js`):**
@@ -49,6 +50,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 
 <!-- EN -->
 ### Added
+- **Support block in “About” (`assets/about_template.html`):** “Support the project on GitHub” (Sponsors) button, Sber/Ozon card and recipient details; the hosting section was removed (there is no hosting).
 - **Interactive HTML preview for custom providers (`main.js`, `index.html`):**
   - Both in-chat interactive HTML previews and file card HTML viewers now work seamlessly in Custom Providers mode (OpenAI, Claude, DeepSeek, MiMo, etc.), removing the Gemini-only `jetski-generative-ui` flag dependency.
 - **Response regeneration & conversation branching into projects (`main.js`, `agy_ru.js`):**

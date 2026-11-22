@@ -1503,6 +1503,77 @@
       row.appendChild(tx);
       c2.appendChild(row);
     });
+
+    /* ── Поддержка разработчика ── */
+    var hrD = document.createElement("hr");
+    hrD.style.cssText = "border:0;border-top:1px solid " + BORDER + ";margin:14px 0";
+    c2.appendChild(hrD);
+
+    var donateText = document.createElement("div");
+    donateText.style.cssText = "font-size:13px;line-height:1.55;color:#999;margin-bottom:12px";
+    donateText.textContent = T(
+      "Если хотите поддержать развитие приложения — можно купить мне кофе или сделать разовый донат. Буду благодарен за любую помощь: она помогает делать обновления чаще. Спасибо!",
+      "If you'd like to support the app's development, you can buy me a coffee or make a one-off donation. Any help is appreciated — it helps me ship updates more often. Thank you!"
+    );
+    c2.appendChild(donateText);
+
+    var donateBtns = document.createElement("div");
+    donateBtns.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px";
+
+    var btnCoffee = document.createElement("button");
+    btnCoffee.textContent = "☕ " + T("Купить кофе", "Buy me a coffee");
+    btnCoffee.style.cssText = "padding:9px 16px;border-radius:10px;border:0;background:" + ACCENT + ";color:#fff;font-size:13px;font-weight:500;cursor:pointer";
+    btnCoffee.onclick = function () { window.open("https://github.com/sponsors/Leostrange", "_blank"); };
+    donateBtns.appendChild(btnCoffee);
+
+    var cardNumber = "2202205368121221";
+    var btnCopyCard = document.createElement("button");
+    var btnCopyCardTxt = "💳 " + T("Скопировать карту", "Copy card");
+    btnCopyCard.textContent = btnCopyCardTxt;
+    btnCopyCard.style.cssText = "padding:9px 16px;border-radius:10px;border:1px solid " + BORDER + ";background:transparent;color:var(--foreground,#eee);font-size:13px;cursor:pointer";
+    btnCopyCard.onclick = function () {
+      copyText(cardNumber);
+      btnCopyCard.textContent = "✓ " + T("Скопировано", "Copied");
+      setTimeout(function () { btnCopyCard.textContent = btnCopyCardTxt; }, 1500);
+    };
+    donateBtns.appendChild(btnCopyCard);
+    c2.appendChild(donateBtns);
+
+    var reqBox = document.createElement("div");
+    reqBox.style.cssText = "background:rgba(127,127,127,.06);border:1px solid " + BORDER + ";border-radius:12px;padding:2px 12px";
+    [
+      { label: T("Получатель", "Recipient"), value: "Соболев Алексей Игоревич", copy: "Соболев Алексей Игоревич" },
+      { label: T("Карта (Сбер, Озон)", "Card (Sber, Ozon)"), value: "2202 2053 6812 1221", copy: cardNumber }
+    ].forEach(function (rw) {
+      var line = document.createElement("div");
+      line.style.cssText = "display:flex;align-items:center;gap:10px;padding:9px 0";
+
+      var lab = document.createElement("div");
+      lab.style.cssText = "font-size:12px;color:#888;width:118px;flex-shrink:0";
+      lab.textContent = rw.label;
+      line.appendChild(lab);
+
+      var val = document.createElement("div");
+      val.style.cssText = "flex:1;font-size:13px;color:var(--foreground,#ddd);font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all";
+      val.textContent = rw.value;
+      line.appendChild(val);
+
+      var cp = document.createElement("button");
+      cp.title = T("Скопировать", "Copy");
+      cp.style.cssText = "width:30px;height:30px;border-radius:8px;background:transparent;border:1px solid " + BORDER + ";color:#aaa;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0";
+      cp.innerHTML = '<svg width="14" height="14" fill="none" stroke="#aaa" stroke-width="1.5" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
+      cp.onclick = function () {
+        copyText(rw.copy);
+        cp.innerHTML = '<svg width="14" height="14" fill="none" stroke="#4ade80" stroke-width="2" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>';
+        setTimeout(function () {
+          cp.innerHTML = '<svg width="14" height="14" fill="none" stroke="#aaa" stroke-width="1.5" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
+        }, 1200);
+      };
+      line.appendChild(cp);
+
+      reqBox.appendChild(line);
+    });
+    c2.appendChild(reqBox);
     wrap.appendChild(c2);
 
     /* ── Card 3: Обновления + Changelog ── */
