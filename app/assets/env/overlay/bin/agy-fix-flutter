@@ -29,12 +29,16 @@ CACHE="$FSDK/bin/cache"
 if [ ! -d "$FSDK" ]; then
     warn "flutter_sdk not found at $FSDK (skip dart-sdk swap)"
 elif [ -L "$CACHE/dart-sdk" ]; then
+    pkg_ver="$("$PREFIX/bin/dart" --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
+    glibc_ver="$(cat "$CACHE/dart-sdk.glibc/version" 2>/dev/null || true)"
+    cache_mm="${glibc_ver%.*}"
+    pkg_mm="${pkg_ver%.*}"
     if [ "$(readlink "$CACHE/dart-sdk")" != "$PREFIX/lib/dart-sdk" ] || [ ! -x "$CACHE/dart-sdk/bin/dart" ]; then
         warn "Flutter Dart symlink is unexpected or broken; inspect it before continuing"
     elif [ ! -s "$CACHE/engine.stamp" ] || [ ! -s "$CACHE/engine-dart-sdk.stamp" ] || ! cmp -s "$CACHE/engine.stamp" "$CACHE/engine-dart-sdk.stamp"; then
         warn "Flutter engine/Dart cache stamps are missing or differ; inspect compatibility before continuing"
-    elif [ ! -s "$CACHE/dart-sdk.glibc/version" ] || [ "$(cat "$CACHE/dart-sdk.glibc/version")" != "$("$PREFIX/bin/dart" --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)" ]; then
-        warn "Dart package version does not match the saved Flutter SDK; inspect compatibility before continuing"
+    elif [ ! -s "$CACHE/dart-sdk.glibc/version" ] || { [ "$glibc_ver" != "$pkg_ver" ] && [ "$cache_mm" != "$pkg_mm" ]; }; then
+        warn "Dart package version ($pkg_ver) does not match the saved Flutter SDK ($glibc_ver); inspect compatibility before continuing"
     else
         ok "dart-sdk already a symlink -> $(readlink "$CACHE/dart-sdk")"
     fi
@@ -47,14 +51,16 @@ else
     else
         cache_ver="$(cat "$CACHE/dart-sdk/version" 2>/dev/null || true)"
         pkg_ver="$("$PREFIX/bin/dart" --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
-        if [ -z "$cache_ver" ] || [ "$cache_ver" != "$pkg_ver" ]; then
+        cache_mm="${cache_ver%.*}"
+        pkg_mm="${pkg_ver%.*}"
+        if [ -z "$cache_ver" ] || { [ "$cache_ver" != "$pkg_ver" ] && [ "$cache_mm" != "$pkg_mm" ]; }; then
             warn "Dart versions differ (cache=${cache_ver:-?} pkg=${pkg_ver:-?}) — NOT swapping; install the matching 'pkg install dart'"
         else
             if [ -e "$CACHE/dart-sdk.glibc" ]; then
                 warn "Existing dart-sdk.glibc backup preserved; inspect it before swapping Dart"
             elif mv "$CACHE/dart-sdk" "$CACHE/dart-sdk.glibc"; then
                 if ln -s "$PKG_DART_DIR" "$CACHE/dart-sdk"; then
-                    did "dart-sdk glibc -> bionic symlink (original kept as dart-sdk.glibc, v$cache_ver)"
+                    did "dart-sdk glibc -> bionic symlink (original kept as dart-sdk.glibc, v$cache_ver, pkg v$pkg_ver)"
                     NEED_SNAPSHOT=1
                 else
                     mv "$CACHE/dart-sdk.glibc" "$CACHE/dart-sdk" || true

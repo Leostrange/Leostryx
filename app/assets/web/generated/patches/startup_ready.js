@@ -41,6 +41,15 @@ try {
 } catch (e) {}
 
 function signal(reason) {
+  if (state.signalled || state.paintPending) return;
+  state.paintPending = true;
+  // Let WebView present the mounted page before fading its cover.
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () { finishSignal(reason); });
+  });
+}
+
+function finishSignal(reason) {
   if (state.signalled) return;
   state.signalled = true;
   try {
@@ -137,7 +146,8 @@ function isUiRendered() {
 
     // 2. Has the input area appeared?
     var hasInput = !!root.querySelector('textarea, [contenteditable="true"], [role="textbox"], button[type="submit"]');
-    var hasContentNow = hasInput || !!root.firstElementChild;
+    var hasVisibleContent = !!(root.innerText || '').trim() && root.getBoundingClientRect().height > 0;
+    var hasContentNow = hasInput || hasVisibleContent;
     if (!hasContentNow) { state.inputSeenAt = 0; return false; }
     if (!state.inputSeenAt) state.inputSeenAt = Date.now();
     if (Date.now() - state.inputSeenAt < 1500) return false;

@@ -902,13 +902,6 @@
     return /context[-_\s]length[-_\s]exceeded|maximum context length|prompt is too long|context window|max_tokens/i.test(text);
   }
 
-  function slicePromptHistory(messages, compactionState, options) {
-    if (compactor && typeof compactor.slicePromptHistory === "function") {
-      return compactor.slicePromptHistory(messages, compactionState, options);
-    }
-    return Array.isArray(messages) ? messages.slice() : [];
-  }
-
   function handleOverflowRecovery(params) {
     if (compactor && typeof compactor.handleOverflowRecovery === "function") {
       return compactor.handleOverflowRecovery(params);
@@ -936,7 +929,6 @@
     validateVisionSupport: validateVisionSupport,
     maskMediaInLogs: maskMediaInLogs,
     isContextOverflowError: isContextOverflowError,
-    slicePromptHistory: slicePromptHistory,
     handleOverflowRecovery: handleOverflowRecovery,
     CompactionManager: compactor ? (compactor.CompactionManager || compactor) : null,
     AgyCompactor: compactor ? (compactor.AgyCompactor || compactor) : null

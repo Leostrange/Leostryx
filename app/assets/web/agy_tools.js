@@ -50,7 +50,11 @@
       { id: "apksigner", kind: "pkg", ru: "apksigner", en: "apksigner", dru: "Подпись APK v1–v4.", den: "APK signing v1–v4.", verify: "apksigner" },
       { id: "android-tools", kind: "pkg", ru: "adb / fastboot", en: "adb / fastboot", dru: "Отладка по Wi-Fi и через Shizuku.", den: "Debugging over Wi-Fi and via Shizuku.", verify: "adb" },
       { id: "apktool", kind: "pkg", ru: "apktool", en: "apktool", dru: "Разбор и сборка APK.", den: "Decode and rebuild APKs.", verify: "apktool" },
-      { id: "jadx", kind: "pkg", ru: "jadx", en: "jadx", dru: "Декомпилятор DEX → Java.", den: "DEX → Java decompiler.", verify: "jadx" }
+      { id: "jadx", kind: "pkg", ru: "jadx", en: "jadx", dru: "Декомпилятор DEX → Java.", den: "DEX → Java decompiler.", verify: "jadx" },
+      // smali/baksmali are not in the Termux archive: the app ships its own
+      // local package repository (see tools/build_local_debs.py), which is why
+      // this entry can be installed like any other.
+      { id: "smali", kind: "pkg", ru: "smali / baksmali", en: "smali / baksmali", dru: "Разбор DEX в smali и обратная сборка. Нужен для правки уже собранных классов (например, LocalAccount или AgyResponses).", den: "Disassemble DEX into smali and assemble it back. Needed to patch classes that exist only inside a built dex, such as LocalAccount or AgyResponses.", verify: "smali,baksmali" }
     ] },
     { id: "sdk", ru: "Android SDK", en: "Android SDK", note: { ru: "Загружается с dl.google.com через sdkmanager. Нужен OpenJDK — поставится сам. x86-бинарники build-tools заменяются нативными aapt/aapt2/zipalign.", en: "Downloaded from dl.google.com with sdkmanager. Needs OpenJDK (installed automatically). x86 build-tools binaries are replaced with native aapt/aapt2/zipalign." }, items: [
       { id: "platforms;android-37.1", kind: "sdk", ru: "Платформа Android 17 preview (API 37.1)", en: "Android 17 preview platform (API 37.1)", dru: "Canary-версия Android 17. Требуется --channel=3 в sdkmanager.", den: "Android 17 canary preview. Requires --channel=3 in sdkmanager." },
@@ -111,10 +115,18 @@
       { id: "ffmpeg", kind: "pkg", ru: "FFmpeg (ffmpeg + ffprobe)", en: "FFmpeg (ffmpeg + ffprobe)", dru: "Конвертация видео и звука, извлечение кадров и субтитров, работа с медиа для агента.", den: "Video and audio conversion, frame and subtitle extraction, media work for the agent.", verify: "ffmpeg,ffprobe" },
       { id: "tesseract", kind: "pkg", ru: "Tesseract OCR", en: "Tesseract OCR", dru: "Распознавание текста на изображениях и скриншотах.", den: "Text recognition on images and screenshots.", verify: "tesseract" },
       { id: "imagemagick", kind: "pkg", ru: "ImageMagick (magick, convert)", en: "ImageMagick (magick, convert)", dru: "Обрезка, масштабирование и конвертация изображений без графической программы.", den: "Crop, resize and convert images without a graphics app.", verify: "magick" },
+      { id: "python-pillow", kind: "pkg", ru: "Pillow (PIL)", en: "Pillow (PIL)", dru: "Рисование изображений и кадров GIF в Python.", den: "Draw images and GIF frames in Python.", verify: "pillow" },
+      { id: "gifsicle", kind: "pkg", ru: "Gifsicle", en: "Gifsicle", dru: "Сборка и оптимизация GIF.", den: "Assemble and optimize GIFs.", verify: "gifsicle" },
+      { id: "pycairo", kind: "pkg", ru: "PyCairo", en: "PyCairo", dru: "Рисование векторных иллюстраций в Python.", den: "Draw vector illustrations in Python.", verify: "pycairo" },
+      { id: "potrace", kind: "pkg", ru: "Potrace", en: "Potrace", dru: "Трассировка растра в вектор (SVG/EPS). Конвертирует PNG в кривые для логотипов и иконок.", den: "Trace bitmaps into vectors (SVG/EPS). Turns PNG into curves for logos and icons.", verify: "potrace" },
       { id: "python-numpy", kind: "pkg", ru: "NumPy", en: "NumPy", dru: "Массивы и математика для Python: нужен скриптам обработки изображений и данных.", den: "Arrays and maths for Python: needed by image and data processing scripts.", verify: "numpy" }
     ] }
   ];
   var PRESETS = [
+    { id: "image-generation", ru: "Генератор иллюстраций (Pillow)", en: "Illustration generator (Pillow)",
+      dru: "Локальное рисование PNG и GIF через Python. Для работы из чата установите навык «Иллюстрации в чате» из каталога плагинов.",
+      den: "Draw PNG and GIF locally with Python. For use in chat, install the Chat Illustrations skill from the plugin catalog.",
+      items: ["python", "python-pillow"] },
     { id: "plugins", ru: "Плагины приложения", en: "App plugins", dru: "Node.js LTS, Python, clang, make, openssl", den: "Node.js LTS, Python, clang, make, openssl",
       items: ["nodejs-lts", "python", "clang", "make", "pkg-config", "openssl-tool"] },
     { id: "apk", ru: "Android-приложение (Gradle)", en: "Android app (Gradle)", dru: "OpenJDK 17, Gradle, Kotlin, aapt2, d8, apksigner, apktool, jadx, openssl, SDK 35", den: "OpenJDK 17, Gradle, Kotlin, aapt2, d8, apksigner, apktool, jadx, openssl, SDK 35",
@@ -236,7 +248,7 @@
     var ov = document.createElement("div");
     ov.setAttribute("data-update-sheet", "");
     ov.setAttribute("data-agy-no-translate", "");
-    ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box";
+    ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:transparent;backdrop-filter:none;display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box";
     ov.onclick = function (e) { if (e.target === ov) closeUpdateSheet(); };
 
     var sheet = document.createElement("div");
@@ -325,7 +337,8 @@
     if (it.kind === "ndk") return special.ndk.length > 0;
     if (it.kind === "flutter") return !!special.flutter;
     if (it.kind === "npm") { var n = status["npm:" + it.id]; return !!(n && n.inst); }
-    if (it.kind === "gradle") return it.id === "gradle-auto" ? !!special.gradle : special.gradle === it.id.slice(7);
+    if (it.kind === "gradle") return it.id === "gradle-auto" ? !!special.gradle :
+      special.gradle === it.id.slice(7) || (special.gradlecached || []).indexOf(it.id.slice(7)) >= 0;
     if (it.kind === "agp") return special.agp === it.id.slice(4) || (special.agpcached || []).indexOf(it.id.slice(4)) >= 0;
     return false;
   }
@@ -354,7 +367,9 @@
     }
     job = { id: id, op: q.op, arg: q.arg, label: q.label, log: "", rc: "", after: q.after, continueOnFailure: q.continueOnFailure, t0: Date.now() };
     lastLogChange = Date.now();
-    store("agyToolsJob", JSON.stringify({ id: id, op: q.op, arg: q.arg, label: q.label, t0: job.t0 }));
+    if (!QUIET[q.op]) {
+      store("agyToolsJob", JSON.stringify({ id: id, op: q.op, arg: q.arg, label: q.label, t0: job.t0 }));
+    }
 
     poll();
   }
@@ -372,7 +387,12 @@
     if (r.rc !== undefined && r.rc !== "") { job.rc = r.rc; finish(); return; }
     var now = Date.now();
     var jobAge = job.t0 ? (now - job.t0) : 0;
-    var stallTime = lastLogChange ? (now - lastLogChange) : jobAge;
+    if (job.op === "status" && jobAge >= 8000) {
+      job.rc = "1";
+      job.log += "\n" + T("Проверка не ответила за 8 секунд. Можно продолжить работу или повторить проверку.", "Check did not respond within 8 seconds. You can keep working or retry.");
+      finish();
+      return;
+    }
     // Silent package and SDK operations may take minutes. A UI-only timeout
     // cannot stop the native process and must not start the next queued job.
     renderLog();
@@ -430,22 +450,34 @@
     try { c = JSON.parse(store("agyToolsCache") || "null"); } catch (e) {}
     if (!c) return false;
     status = c.status || {}; special = c.special || special; checks = c.checks || {};
-    hasIndex = c.hasIndex !== false || Object.keys(status).length > 0;
+    hasIndex = c.hasIndex !== false;
     loaded = true;
     return true;
   }
 
-  function refresh(withVerify, afterStatus) {
+  function refreshStatus(afterStatus) {
     var names = [];
     GROUPS.forEach(function (g) { g.items.forEach(function (it) { if (it.kind === "pkg") names.push(it.id); }); });
-    run("status", names.join(","), T("Обновление состояния", "Refreshing status"), function () {
-      loaded = true;
-      if (afterStatus) afterStatus();
-      if (!withVerify) return;
-      var v = [];
-      GROUPS.forEach(function (g) { g.items.forEach(function (it) { if (it.verify && installed(it)) v = v.concat(it.verify.split(",")); }); });
-      v = v.filter(function (x, i) { return v.indexOf(x) === i; });
-      if (v.length) run("verify", v.join(","), T("Самопроверка", "Self-test"));
+    run("status", names.join(","), T("Быстрая проверка", "Quick check"), function (result) {
+      if (String(result.rc) === "0") loaded = true;
+      if (afterStatus) afterStatus(result);
+    });
+  }
+  /* Run the real tool checks for the given items. A component counts as checked
+     only once `verify` has actually run: `status` reports what the package
+     database says is installed, not whether the tool starts. */
+  function verifyIds(ids, afterVerify) {
+    var names = [], seen = {};
+    (ids || []).forEach(function (id) {
+      var it = ITEMS[id];
+      if (!it || !it.verify) return;
+      it.verify.split(",").forEach(function (v) {
+        if (v && !seen[v]) { seen[v] = 1; names.push(v); }
+      });
+    });
+    if (!names.length) { if (afterVerify) afterVerify(); return; }
+    run("verify", names.join(","), T("Проверка инструментов", "Verifying tools"), function () {
+      if (afterVerify) afterVerify();
     });
   }
 
@@ -457,7 +489,7 @@
   }
   function installIds(ids) {
     var conflict = nodeConflict(ids); if (conflict) { alert(conflict); return; }
-    batchLog = ""; logOpen = true;
+    batchLog = T("Выбрано компонентов: ", "Selected components: ") + ids.length + "\n"; logOpen = true;
     var pk = [], sdk = [], npm = [], ndk = false, flutter = false, gradles = [], agps = [];
     var failures = [];
     function recordFailure(j) {
@@ -468,7 +500,11 @@
     }
     ids.forEach(function (id) {
       var it = ITEMS[id]; if (!it) return;
-      if (it.kind === "pkg") { if (availability(it)) pk.push(id); }
+      if (it.kind === "pkg") {
+        // Cached availability may be stale; let pkg refresh its index and report
+        // the real error rather than silently omitting a selected component.
+        pk.push(id);
+      }
       else if (it.kind === "sdk") sdk.push(id);
       else if (it.kind === "npm") npm.push(id);
       else if (it.kind === "ndk") ndk = true;
@@ -476,18 +512,35 @@
       else if (it.kind === "gradle") gradles.push(it.id.slice(7));
       else if (it.kind === "agp") agps.push(it.id.slice(4));
     });
-    if (pk.length) run("install", pk.join(" "), T("Установка: ", "Install: ") + pk.join(", "), recordFailure, true);
-    if (npm.length) run("npm", npm.join(" "), "npm -g " + npm.join(" "), recordFailure, true);
-    if (sdk.length) run("sdk", sdk.join(" "), "sdkmanager " + sdk.join(" "), recordFailure, true);
+    // Install Node.js before npm tools, then process each package independently.
+    pk.sort(function (a, b) { return (/^nodejs/.test(b) ? 1 : 0) - (/^nodejs/.test(a) ? 1 : 0); });
+    pk.forEach(function (id) { run("install", id, T("Установка: ", "Install: ") + id, recordFailure, true); });
+    npm.forEach(function (id) { run("npm", id, "npm -g " + id, recordFailure, true); });
+    sdk.forEach(function (id) { run("sdk", id, "sdkmanager " + id, recordFailure, true); });
     if (ndk) run("ndk", "", T("Полный NDK", "Full NDK"), recordFailure, true);
     if (flutter) run("flutter", "", T("Flutter SDK", "Flutter SDK"), recordFailure, true);
-    if (gradles.length) run("gradle", gradles.join(" "), T("Gradle: ", "Gradle: ") + gradles.join(", "), recordFailure, true);
-    if (agps.length) run("agp", agps.join(" "), "AGP: " + agps.join(", "), recordFailure, true);
-    refresh(true, function () {
+    gradles.forEach(function (id) { run("gradle", id, "Gradle: " + id, recordFailure, true); });
+    agps.forEach(function (id) { run("agp", id, "AGP: " + id, recordFailure, true); });
+    var finalizeInstall = function (check) {
+      if (String(check.rc) !== "0") {
+        failures.push(T("Итоговая проверка пакетов не завершилась. Повторите «Проверить».", "Final package check did not finish. Run Check again."));
+      } else {
+        ids.forEach(function (id) {
+          var it = ITEMS[id];
+          if (it && !installed(it)) failures.push(T("Не установлено: ", "Not installed: ") + id);
+          else if (it && it.verify && it.kind !== "agp" && !verified(it)) failures.push(T("Не прошёл проверку: ", "Verification failed: ") + id);
+        });
+      }
       if (batchLog) {
-        lastDone = {op: "install", label: failures.length ? T("Ошибки установки", "Installation errors") : T("Установка завершена", "Installation complete"), rc: failures.length ? "1" : "0", log: batchLog};
+        lastDone = {op: "install", label: failures.length ? T("Установлено не всё", "Some components failed") : T("Установка завершена", "Installation complete"), rc: failures.length ? "1" : "0", log: batchLog + (failures.length ? "\n== " + T("Не установлено / ошибки", "Missing / failed") + "\n" + failures.join("\n\n") : "\n== " + T("Все выбранные компоненты проверены", "All selected components verified"))};
         logOpen = true;
       }
+    };
+    refreshStatus(function (check) {
+      // `status` only refreshes the package database. Without a real run the
+      // checks map is still empty and every tool would look broken.
+      if (String(check.rc) !== "0") { finalizeInstall(check); return; }
+      verifyIds(ids, function () { finalizeInstall(check); });
     });
   }
   function removeId(id) {
@@ -498,14 +551,16 @@
     else if (it.kind === "flutter") run("flutterremove", "", T("Удаление Flutter SDK", "Remove Flutter SDK"));
     else if (it.kind === "gradle") run("gradleremove", "", T("Возврат пакетного Gradle", "Restore packaged Gradle"));
     else return;
-    refresh(true);
+    refreshStatus();
   }
 
   /* ------------------------------------------------------------ render */
   function verified(it) {
     if (!installed(it)) return false;
     if (!it.verify) return true;
-    return it.verify.split(",").every(function (v) { return checks[v] && checks[v].ok; });
+    // No record means "not checked yet", not "broken": only an explicit failed
+    // check may turn this red.
+    return it.verify.split(",").every(function (v) { return !checks[v] || checks[v].ok; });
   }
   function needsPresetInstall(it) {
     if (!installed(it)) return true;
@@ -516,13 +571,14 @@
       return '<span class="agy-t-badge run">' + esc(T("Устанавливается…", "Installing…")) + "</span>";
     if (it.kind === "pkg") {
       var s = status[it.id];
-      if (!loaded || !s) return '<span class="agy-t-badge">…</span>';
+      if (!loaded || !s) return '<span class="agy-t-badge">' + esc(T("Не проверено", "Unchecked")) + "</span>";
       if (s.inst !== "-" && it.verify && it.verify.split(",").some(function (v) { return checks[v] && !checks[v].ok; })) return '<span class="agy-t-badge off">' + esc(T("Ошибка проверки", "Check failed")) + "</span>";
       if (s.inst !== "-") return '<span class="agy-t-badge ok">' + esc(T("Установлено ", "Installed ") + s.inst) + "</span>";
+      if (!hasIndex && s.avail === "-") return '<span class="agy-t-badge">' + esc(T("Нет данных индекса", "Index unavailable")) + "</span>";
       if (s.avail === "-") return '<span class="agy-t-badge off">' + esc(T("Нет в репозитории", "Not in repository")) + "</span>";
       return '<span class="agy-t-badge">' + esc(T("Доступно ", "Available ") + s.avail) + "</span>";
     }
-    if (!loaded) return '<span class="agy-t-badge">…</span>';
+    if (!loaded) return '<span class="agy-t-badge">' + esc(T("Не проверено", "Unchecked")) + "</span>";
     if (it.kind === "gradle") {
       if (it.id === "gradle-auto") return installed(it) ? '<span class="agy-t-badge ok">' + esc(T("Активна: ", "Active: ") + special.gradle) + '</span>' : '<span class="agy-t-badge">' + esc(T("Не активна", "Not active")) + '</span>';
       if (installed(it)) return '<span class="agy-t-badge ok">' + esc(T("Активна", "Active")) + '</span>';
@@ -571,7 +627,7 @@
       '<div class="agy-t-jfacts"></div>' +
       '<div class="agy-t-jrow"><span class="agy-t-jtail"></span><button type="button" class="agy-t-jlog" data-act="log"></button><button type="button" data-act="copy-log">' + esc(T("Копировать", "Copy")) + '</button></div>' +
       '<pre class="agy-t-log" hidden></pre></div>';
-    if (loaded && !hasIndex && Object.keys(status).length === 0) h += '<div class="agy-t-warn">' + esc(T("Список пакетов ещё не загружен — состояние неполное.", "Package list is not downloaded yet — status is incomplete.")) +
+    if (loaded && !hasIndex) h += '<div class="agy-t-warn">' + esc(T("Список пакетов ещё не загружен — состояние неполное.", "Package list is not downloaded yet — status is incomplete.")) +
       ' <button type="button" class="agy-t-btn" data-act="index"' + (busy ? " disabled" : "") + ">" + esc(T("Загрузить", "Download")) + "</button></div>";
     if (!bridge()) h += '<div class="agy-t-warn">' + esc(T("Нативный мост недоступен в этой сборке.", "Native bridge is not available in this build.")) + "</div>";
     if (loaded && special.sdkhome && special.sdkhome.mode === "shared") h += '<div class="agy-t-warn">' +
@@ -772,13 +828,13 @@
     var act = b.getAttribute("data-act");
     if (act === "tools-menu") openToolsMenu();
     else if (act === "selftest-save") { try { selftestSave15(); } catch (e15) { alert("selftest error: " + e15); } } /* AGY-P1-5-SELFTEST */
-    else if (act === "refresh") refresh(true);
-    else if (act === "repairbt") { run("repairbt", "", T("Починка build-tools", "Repairing build-tools")); refresh(true); }
-    else if (act === "selfheal") { run("selfheal", "", T("Починка окружения", "Repairing environment")); refresh(true); }
+    else if (act === "refresh") refreshStatus();
+    else if (act === "repairbt") { run("repairbt", "", T("Починка build-tools", "Repairing build-tools")); refreshStatus(); }
+    else if (act === "selfheal") { run("selfheal", "", T("Починка окружения", "Repairing environment")); refreshStatus(); }
     /* AGY-P2-11: предпоказ объёма и подтверждение перед pkg upgrade */
     else if (act === "upgrade") {
       var b11 = bridge();
-      var doUpgrade = function () { run("upgrade", "", T("Обновление пакетов", "Upgrading packages")); refresh(true); };
+      var doUpgrade = function () { run("upgrade", "", T("Обновление пакетов", "Upgrading packages")); refreshStatus(); };
       if (!b11 || !b11.start) { doUpgrade(); return; }
       var statsId = b11.start("pkgstats", "");
       if (!statsId || /^ERR/.test(statsId)) { doUpgrade(); return; }
@@ -803,12 +859,12 @@
         } else {
           msg = T("Будет обновлено пакетов: ", "Packages to upgrade: ") + n + (mb > 0 ? ("\n" + T("Объём загрузки: ~", "Download size: ~") + mb + T(" МиБ", " MiB")) : "") + "\n\n" + T("Это может занять 10+ минут. Продолжить?", "This may take 10+ minutes. Continue?");
         }
-        if (confirm(msg)) doUpgrade();
+        window.__agyConfirm(msg, doUpgrade);
       };
       poll11(0);
     }
     else if (act === "install-sel") { var ids = Object.keys(selected).filter(function (k) { return selected[k]; }); selected = {}; installIds(ids); }
-    else if (act === "index") { run("index", "", T("Загрузка списка пакетов", "Downloading package list")); refresh(false); }
+    else if (act === "index") { run("index", "", T("Загрузка списка пакетов", "Downloading package list")); refreshStatus(); }
     else if (act === "log") { logOpen = !logOpen; renderLog(); }
     else if (act === "copy-log") {
       var shown = job && !QUIET[job.op] ? job : lastDone;
@@ -855,8 +911,8 @@
   function modalBox(title, body) {
     closeToolsModal();
     modal = document.createElement("div");
-    modal.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px";
-    modal.innerHTML = '<div data-card style="box-sizing:border-box;background:#1c1c1e;color:#eee;border:1px solid #555;border-radius:16px;padding:16px;width:min(100%,680px);max-height:88vh;overflow:hidden;display:flex;flex-direction:column"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><strong>' + esc(title) + '</strong><button type="button" data-modal="close">✕</button></div>' + body + '</div>';
+    modal.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:transparent;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;";
+    modal.innerHTML = '<div data-card style="box-sizing:border-box;background:var(--card, #1c1c1e);color:var(--foreground, #eee);border:1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3)));border-radius:18px;padding:18px;width:min(100%,680px);max-height:88vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--agy-glass-shadow, 0 16px 40px rgba(0,0,0,.5))"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border, rgba(127,127,127,.2))"><strong style="font-size:15px;color:var(--foreground,#eee)">' + esc(title) + '</strong><button type="button" data-modal="close" style="background:transparent;border:none;color:var(--muted-foreground,#888);font-size:18px;line-height:1;cursor:pointer;padding:4px 8px;border-radius:6px">✕</button></div>' + body + '</div>';
     document.body.appendChild(modal);
     modal.addEventListener("click", function(e) { if (e.target===modal || e.target.getAttribute("data-modal")==="close") closeToolsModal(); });
     /* AGY-P2-22: пока окно открыто, чат позади не листается вообще */
@@ -866,13 +922,14 @@
     scroller.addEventListener("scroll", lock, { passive: true });
     modal.__agyUnlockScroll = function () { try { scroller.removeEventListener("scroll", lock); } catch (_) {} };
     modal.addEventListener("touchmove", function (e) {
+      if (e.target.closest && e.target.closest("[data-donation-cards]")) return;
       var pane = e.target.closest && e.target.closest("[data-history],[data-terminal]");
       if (!pane) e.preventDefault();
     }, { passive: false });
     return modal;
   }
   function openToolsMenu() {
-    var m=modalBox(T("Инструменты", "Tools"), '<div style="display:grid;gap:10px;margin-top:16px"><button type="button" data-modal="history">' + esc(T("История ошибок", "Error history")) + '</button><button type="button" data-modal="terminal">' + esc(T("Консоль приложения", "App console")) + '</button></div>');
+    var m=modalBox(T("Инструменты", "Tools"), '<div style="display:grid;gap:12px;margin-top:16px"><button type="button" data-modal="history" style="display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:14px 18px;border-radius:12px;background:var(--muted, #2a2a2e);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.3));font-size:14px;font-weight:500;cursor:pointer;transition:background .15s">📜 ' + esc(T("История ошибок", "Error history")) + '</button><button type="button" data-modal="terminal" style="display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:14px 18px;border-radius:12px;background:var(--muted, #2a2a2e);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.3));font-size:14px;font-weight:500;cursor:pointer;transition:background .15s">💻 ' + esc(T("Консоль приложения", "App console")) + '</button></div>');
     m.querySelector('[data-modal="history"]').onclick=openErrorHistory;
     m.querySelector('[data-modal="terminal"]').onclick=openToolsTerminal;
   }
@@ -897,15 +954,17 @@
   /* AGY-P2-18: clipboard API first (execCommand мёртв в Android WebView) */
   function copyText(txt) {
     var fail=function(){ alert(T("Не удалось скопировать; выделите текст вручную.", "Copy failed; select the text manually.")); };
+    var legacyCopy=function(){
+      var a=document.createElement("textarea"); a.value=txt; a.style.cssText="position:fixed;left:-9999px";
+      document.body.appendChild(a); a.select();
+      var ok=false; try { ok=document.execCommand("copy"); } catch (_) {} a.remove();
+      if (!ok) fail();
+    };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).catch(function(){
-        var a=document.createElement("textarea"); a.value=txt; a.style.cssText="position:fixed;left:-9999px"; document.body.appendChild(a); a.select();
-        var ok=false; try { ok=document.execCommand("copy"); } catch (_) {} a.remove();
-        if (!ok) fail();
-      });
+      navigator.clipboard.writeText(txt).catch(legacyCopy);
       return;
     }
-    fail();
+    legacyCopy();
   }
 
   /* AGY-P2-21: видимый ползунок внутри окна (Android WebView не рисует ::-webkit-scrollbar) */
@@ -970,12 +1029,12 @@
     var m=modalBox(T("История ошибок", "Error history"),
       '<div data-toolbar style="display:flex;gap:8px;align-items:center;margin:12px 0 8px"></div>' +
       '<div data-pane style="position:relative;flex:1 1 auto;min-height:200px">' +
-      '<pre data-history style="position:absolute;inset:0;white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:scroll;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:#101012;padding:10px 18px 10px 10px;margin:0;border-radius:10px"></pre></div>');
+      '<pre data-history style="position:absolute;inset:0;white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:scroll;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:var(--muted, #101012);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.25));padding:10px 18px 10px 10px;margin:0;border-radius:10px;font-family:monospace;font-size:12px"></pre></div>');
     var bar=m.querySelector('[data-toolbar]');
     function toolBtn(label, title) {
       var b=document.createElement("button");
       b.type="button"; b.textContent=label; b.title=title;
-      b.style.cssText="background:#2a2a2e;color:#eee;border:1px solid #555;border-radius:8px;padding:6px 10px;font-size:13px";
+      b.style.cssText="background:var(--muted, #2a2a2e);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.3));border-radius:8px;padding:6px 12px;font-size:13px;cursor:pointer";
       bar.appendChild(b); return b;
     }
     var btnCopy=toolBtn("⧉  " + T("Копировать всё", "Copy all"), T("Копировать всё", "Copy all"));
@@ -985,10 +1044,11 @@
     output.textContent=T("Загрузка истории…", "Loading history…");
     btnCopy.onclick=function(){ copyText(historyText); btnCopy.textContent="✓  " + T("Скопировано", "Copied"); setTimeout(function(){ btnCopy.textContent="⧉  " + T("Копировать всё", "Copy all"); }, 1200); };
     btnClear.onclick=function(){
-      if (!confirm(T("Очистить журнал ошибок?", "Clear the error log?"))) return;
-      var id=bridge().start("histclear","");
-      if (!id || /^ERR/.test(id)) { alert(String(id)); return; }
-      pollAux(id, function(){ historyText=""; output.textContent=T("Ошибок пока нет.","No errors yet."); }, 0);
+      window.__agyConfirm(T("Очистить журнал ошибок?", "Clear the error log?"), function () {
+        var id=bridge().start("histclear","");
+        if (!id || /^ERR/.test(id)) { alert(String(id)); return; }
+        pollAux(id, function(){ historyText=""; output.textContent=T("Ошибок пока нет.","No errors yet."); }, 0);
+      }, T("Очистка журнала", "Clear Log"));
     };
     var userMoved=false, ignoreScroll=0;
     output.addEventListener("scroll", function(){ if (!ignoreScroll) userMoved=true; }, {passive:true});
@@ -1024,15 +1084,15 @@
     var m=modalBox(T("Консоль приложения", "App console"),
       '<div data-toolbar style="display:flex;gap:8px;align-items:center;margin:10px 0 8px"></div>' +
       '<div data-pane style="position:relative;flex:1 1 auto;min-height:200px">' +
-      '<pre data-terminal style="position:absolute;inset:0;white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:scroll;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:#101012;padding:10px 18px 10px 10px;margin:0;border-radius:10px"></pre></div>' +
-      '<div style="display:flex;gap:8px;margin-top:8px"><input data-command style="flex:1;min-width:0;background:#101012;color:#eee;border:1px solid #555;border-radius:8px;padding:8px" placeholder="' + esc(T("Команда для логов приложения", "Command for app logs")) + '">' +
-      '<button type="button" data-send style="background:#0b84ff;color:#fff;border:0;border-radius:8px;padding:8px 14px">▶</button></div>' +
-      '<div style="margin-top:6px;color:#888;font-size:12px">' + esc(T("Это не терминал открытого проекта: команда выполняется в окружении приложения и сразу завершается.", "This is not the open project terminal: the command runs in the app environment and then exits.")) + '</div>');
+      '<pre data-terminal style="position:absolute;inset:0;white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:scroll;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:var(--muted, #101012);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.25));padding:10px 18px 10px 10px;margin:0;border-radius:10px;font-family:monospace;font-size:12px"></pre></div>' +
+      '<div style="display:flex;gap:8px;margin-top:8px"><input data-command style="flex:1;min-width:0;background:var(--card, #101012);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.3));border-radius:8px;padding:8px 12px" placeholder="' + esc(T("Команда для логов приложения", "Command for app logs")) + '">' +
+      '<button type="button" data-send style="background:var(--primary, #0b84ff);color:#fff;border:0;border-radius:8px;padding:8px 16px;font-weight:600;cursor:pointer">▶</button></div>' +
+      '<div style="margin-top:6px;color:var(--muted-foreground, #888);font-size:12px">' + esc(T("Это не терминал открытого проекта: команда выполняется в окружении приложения и сразу завершается.", "This is not the open project terminal: the command runs in the app environment and then exits.")) + '</div>');
     var bar=m.querySelector('[data-toolbar]');
     function toolBtn(label, title) {
       var b=document.createElement("button");
       b.type="button"; b.textContent=label; b.title=title;
-      b.style.cssText="background:#2a2a2e;color:#eee;border:1px solid #555;border-radius:8px;padding:6px 10px;font-size:13px";
+      b.style.cssText="background:var(--muted, #2a2a2e);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.3));border-radius:8px;padding:6px 12px;font-size:13px;cursor:pointer";
       bar.appendChild(b); return b;
     }
     var out=m.querySelector('[data-terminal]'), input=m.querySelector('[data-command]');
@@ -1209,7 +1269,7 @@
         var elapsed = Math.round((Date.now() - t0) / 1000);
         var emin = Math.floor(elapsed / 60), esec = elapsed % 60;
         var timeStr = (emin > 0 ? emin + T(" мин ", " min ") : "") + esec + T(" с", " s");
-        var m = /@@BACKUP (\S+) (\d+) (\d+)/.exec(r.log || "");
+        var m = /^@@BACKUP[ \t]+(.+?)[ \t]+(\d+)[ \t]+(\d+)[ \t]*\r?$/m.exec(r.log || "");
         if (String(r.rc) === "0" && m) {
           var mb = Math.round(parseInt(m[2], 10) / 1048576);
           desc.textContent = T(
@@ -1237,9 +1297,9 @@
         var lines = (r.log || "").split("\n").filter(function (l) { return l.trim() && l.indexOf(".zip") >= 0; });
         if (!lines.length) { alert(T("Нет файлов бэкапа в папке Leostryx Backup.", "No backup files found.")); return; }
         var overlay = document.createElement("div");
-        overlay.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px";
+        overlay.className = "agy-backup-picker-overlay";
         var box = document.createElement("div");
-        box.style.cssText = "background:#1c1c1e;border:1px solid #555;border-radius:16px;padding:16px;width:min(100%,500px);max-height:80vh;overflow-y:auto";
+        box.className = "agy-backup-picker";
         var title = document.createElement("div");
         title.style.cssText = "margin-bottom:10px;font-weight:600";
         title.textContent = T("Выберите бэкап:", "Choose backup:");
@@ -1248,7 +1308,7 @@
           var name = line.trim().split("/").pop();
           var btn = document.createElement("button");
           btn.textContent = name;
-          btn.style.cssText = "display:block;width:100%;text-align:left;padding:10px 12px;margin:4px 0;border:1px solid #444;border-radius:8px;background:#222;color:#eee;cursor:pointer;font-size:12px";
+          btn.className = "agy-backup-picker-item";
           btn.onclick = function () {
             overlay.remove();
             btnImport.disabled = true;
@@ -1271,7 +1331,7 @@
         });
         var cancel = document.createElement("button");
         cancel.textContent = T("Отмена", "Cancel");
-        cancel.style.cssText = "display:block;width:100%;padding:10px;margin:10px 0 0;border:1px solid #555;border-radius:8px;background:transparent;color:#aaa;cursor:pointer";
+        cancel.className = "agy-backup-picker-item agy-backup-picker-cancel";
         cancel.onclick = function () { overlay.remove(); };
         box.appendChild(cancel);
         overlay.appendChild(box);
@@ -1330,10 +1390,10 @@
           var info = document.createElement("div");
           info.style.cssText = "flex:1;min-width:0";
           var nameEl = document.createElement("div");
-          nameEl.style.cssText = "font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eee";
+          nameEl.style.cssText = "font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--foreground, inherit)";
           nameEl.textContent = fname.replace("agy-backup-", "").replace(".zip", "");
           var meta = document.createElement("div");
-          meta.style.cssText = "font-size:11px;color:#888;margin-top:2px;display:flex;gap:8px;align-items:center";
+          meta.style.cssText = "font-size:11px;color:var(--foreground, inherit);margin-top:2px;display:flex;gap:8px;align-items:center";
           var dateIcon = '<svg width="12" height="12" fill="none" stroke="#888" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>';
           var sizeIcon = '<svg width="12" height="12" fill="none" stroke="#888" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>';
           meta.innerHTML = dateIcon + ' ' + ts + ' <span style="opacity:.5">·</span> ' + sizeIcon + ' ' + mb + ' ' + esc(T("МБ", "MB"));
@@ -1343,17 +1403,24 @@
 
           /* delete button */
           var btnDel = document.createElement("button");
+          btnDel.type = "button";
           btnDel.title = T("Удалить", "Delete");
-          btnDel.style.cssText = "width:32px;height:32px;border-radius:8px;background:transparent;border:1px solid rgba(214,69,69,.2);color:#d64545;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s;flex-shrink:0";
-          btnDel.innerHTML = '<svg width="14" height="14" fill="none" stroke="#d64545" stroke-width="1.5" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14M10 11v6M14 11v6"/></svg>';
+          btnDel.style.cssText = "padding:0;width:32px;height:32px;border-radius:8px;background:transparent;border:1px solid rgba(214,69,69,.2);color:#d64545;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s;flex-shrink:0";
+          btnDel.innerHTML = '<svg aria-hidden="true" style="flex:none;width:18px;height:18px" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14M10 11v6M14 11v6"/></svg>';
           btnDel.onmouseenter = function() { btnDel.style.background = "rgba(214,69,69,.15)"; };
           btnDel.onmouseleave = function() { btnDel.style.background = "transparent"; };
           btnDel.onclick = function () {
-            if (!confirm(T("Удалить бэкап от ", "Delete backup from ") + ts + "?")) return;
-            row.style.opacity = "0.4";
-            var did = b.start("bkdelete", fname);
-            if (!did || /^ERR/.test(did)) { row.style.opacity = "1"; alert(String(did)); return; }
-            pollStandalone(did, function () { refreshBkList(); }, 0);
+            var confirmation = modalBox(T("Удаление бэкапа", "Delete Backup"),
+              '<p style="color:var(--foreground);line-height:1.45">' + esc(T("Удалить бэкап от ", "Delete backup from ") + ts + "?") + '</p>' +
+              '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px"><button type="button" data-backup-cancel class="agy-t-btn sec">' + esc(T("Отмена", "Cancel")) + '</button><button type="button" data-backup-delete class="agy-t-btn">' + esc(T("Удалить", "Delete")) + '</button></div>');
+            confirmation.querySelector('[data-backup-cancel]').onclick = closeToolsModal;
+            confirmation.querySelector('[data-backup-delete]').onclick = function () {
+              closeToolsModal();
+              row.style.opacity = "0.4";
+              var did = b.start("bkdelete", fname);
+              if (!did || /^ERR/.test(did)) { row.style.opacity = "1"; alert(String(did)); return; }
+              pollStandalone(did, function () { refreshBkList(); }, 0);
+            };
           };
           row.appendChild(btnDel);
           listWrap.appendChild(row);
@@ -1472,6 +1539,59 @@
     );
     c2.appendChild(devDesc);
 
+    var coffee = document.createElement("button");
+    coffee.type = "button";
+    coffee.textContent = "☕ " + T("Купить кофе", "Buy me a coffee");
+    coffee.style.cssText = "display:inline-flex;align-items:center;justify-content:center;padding:9px 16px;margin:0 0 14px;border:0;border-radius:10px;background:" + ACCENT + ";color:#fff;font-size:13px;font-weight:600;cursor:pointer";
+    coffee.onclick = function () {
+      var m = modalBox(T("Поддержать разработку", "Support development"),
+        '<p style="color:var(--foreground);line-height:1.45">' +
+        T("Если хотите поддержать развитие Leostryx, можно сделать добровольный перевод. Перед отправкой проверьте имя получателя: Соболев Алексей Игоревич.",
+          "If you would like to support Leostryx, you can make a voluntary transfer. Before sending, verify the recipient: Alexey Igorevich Sobolev.") + '</p>' +
+        '<div data-donation-cards style="display:grid;gap:10px"></div>' +
+        '<button type="button" data-donation-close class="agy-t-btn sec" style="align-self:flex-end;margin-top:12px">' + T("Закрыть", "Close") + '</button>');
+      var list = m.querySelector('[data-donation-cards]');
+      [
+        {name: T("Сбер", "Sber"), number: "2202205368121221"},
+        {name: T("Озон Банк", "Ozon Bank"), number: "2204320148219787"},
+        {name: "WebMoney", number: "Z234711855752", wallet: true}
+      ].forEach(function (bank) {
+        var row = document.createElement("div");
+        row.style.cssText = "padding:12px;border:1px solid var(--border,rgba(127,127,127,.3));border-radius:10px;background:var(--muted,var(--background));color:var(--foreground)";
+        var label = document.createElement("div");
+        label.textContent = bank.name + " · " + bank.number;
+        label.style.cssText = "font-size:14px;font-weight:600;overflow-wrap:anywhere;margin-bottom:8px";
+        row.appendChild(label);
+        var actions = document.createElement("div");
+        actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
+        var copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "agy-t-btn sec";
+        copy.textContent = bank.wallet ? T("Скопировать кошелёк", "Copy wallet") : T("Скопировать номер", "Copy card number");
+        copy.style.cssText = "min-height:44px;touch-action:manipulation;pointer-events:auto;position:relative;z-index:1";
+        copy.addEventListener("click", function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          var copied = false;
+          try {
+            copied = !!(window.AgyTools && window.AgyTools.copyDonationCard &&
+              window.AgyTools.copyDonationCard(bank.number));
+          } catch (_) {}
+          if (!copied) { copyText(bank.number); return; }
+          copy.textContent = T("✓ Скопировано", "✓ Copied");
+          clearTimeout(copy.__resetTimer);
+          copy.__resetTimer = setTimeout(function () {
+            copy.textContent = bank.wallet ? T("Скопировать кошелёк", "Copy wallet") : T("Скопировать номер", "Copy card number");
+          }, 1800);
+        });
+        actions.appendChild(copy);
+        row.appendChild(actions);
+        list.appendChild(row);
+      });
+      m.querySelector('[data-donation-close]').onclick = closeToolsModal;
+    };
+    c2.appendChild(coffee);
+
     var contacts = [
       { icon: '<svg width="15" height="15" fill="#888" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>',
         text: "GitHub · Leostrange", url: "https://github.com/Leostrange" },
@@ -1503,77 +1623,6 @@
       row.appendChild(tx);
       c2.appendChild(row);
     });
-
-    /* ── Поддержка разработчика ── */
-    var hrD = document.createElement("hr");
-    hrD.style.cssText = "border:0;border-top:1px solid " + BORDER + ";margin:14px 0";
-    c2.appendChild(hrD);
-
-    var donateText = document.createElement("div");
-    donateText.style.cssText = "font-size:13px;line-height:1.55;color:#999;margin-bottom:12px";
-    donateText.textContent = T(
-      "Если хотите поддержать развитие приложения — можно купить мне кофе или сделать разовый донат. Буду благодарен за любую помощь: она помогает делать обновления чаще. Спасибо!",
-      "If you'd like to support the app's development, you can buy me a coffee or make a one-off donation. Any help is appreciated — it helps me ship updates more often. Thank you!"
-    );
-    c2.appendChild(donateText);
-
-    var donateBtns = document.createElement("div");
-    donateBtns.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px";
-
-    var btnCoffee = document.createElement("button");
-    btnCoffee.textContent = "☕ " + T("Купить кофе", "Buy me a coffee");
-    btnCoffee.style.cssText = "padding:9px 16px;border-radius:10px;border:0;background:" + ACCENT + ";color:#fff;font-size:13px;font-weight:500;cursor:pointer";
-    btnCoffee.onclick = function () { window.open("https://github.com/sponsors/Leostrange", "_blank"); };
-    donateBtns.appendChild(btnCoffee);
-
-    var cardNumber = "2202205368121221";
-    var btnCopyCard = document.createElement("button");
-    var btnCopyCardTxt = "💳 " + T("Скопировать карту", "Copy card");
-    btnCopyCard.textContent = btnCopyCardTxt;
-    btnCopyCard.style.cssText = "padding:9px 16px;border-radius:10px;border:1px solid " + BORDER + ";background:transparent;color:var(--foreground,#eee);font-size:13px;cursor:pointer";
-    btnCopyCard.onclick = function () {
-      copyText(cardNumber);
-      btnCopyCard.textContent = "✓ " + T("Скопировано", "Copied");
-      setTimeout(function () { btnCopyCard.textContent = btnCopyCardTxt; }, 1500);
-    };
-    donateBtns.appendChild(btnCopyCard);
-    c2.appendChild(donateBtns);
-
-    var reqBox = document.createElement("div");
-    reqBox.style.cssText = "background:rgba(127,127,127,.06);border:1px solid " + BORDER + ";border-radius:12px;padding:2px 12px";
-    [
-      { label: T("Получатель", "Recipient"), value: "Соболев Алексей Игоревич", copy: "Соболев Алексей Игоревич" },
-      { label: T("Карта (Сбер, Озон)", "Card (Sber, Ozon)"), value: "2202 2053 6812 1221", copy: cardNumber }
-    ].forEach(function (rw) {
-      var line = document.createElement("div");
-      line.style.cssText = "display:flex;align-items:center;gap:10px;padding:9px 0";
-
-      var lab = document.createElement("div");
-      lab.style.cssText = "font-size:12px;color:#888;width:118px;flex-shrink:0";
-      lab.textContent = rw.label;
-      line.appendChild(lab);
-
-      var val = document.createElement("div");
-      val.style.cssText = "flex:1;font-size:13px;color:var(--foreground,#ddd);font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all";
-      val.textContent = rw.value;
-      line.appendChild(val);
-
-      var cp = document.createElement("button");
-      cp.title = T("Скопировать", "Copy");
-      cp.style.cssText = "width:30px;height:30px;border-radius:8px;background:transparent;border:1px solid " + BORDER + ";color:#aaa;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0";
-      cp.innerHTML = '<svg width="14" height="14" fill="none" stroke="#aaa" stroke-width="1.5" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
-      cp.onclick = function () {
-        copyText(rw.copy);
-        cp.innerHTML = '<svg width="14" height="14" fill="none" stroke="#4ade80" stroke-width="2" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>';
-        setTimeout(function () {
-          cp.innerHTML = '<svg width="14" height="14" fill="none" stroke="#aaa" stroke-width="1.5" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
-        }, 1200);
-      };
-      line.appendChild(cp);
-
-      reqBox.appendChild(line);
-    });
-    c2.appendChild(reqBox);
     wrap.appendChild(c2);
 
     /* ── Card 3: Обновления + Changelog ── */
@@ -1672,7 +1721,7 @@
       var ov = document.createElement("div");
       ov.setAttribute("data-changelog-modal", "");
       ov.setAttribute("data-agy-no-translate", "");
-      ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box";
+      ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:transparent;backdrop-filter:none;display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box";
       ov.onclick = function (e) { if (e.target === ov) closeChangelog(); };
 
       var sheet = document.createElement("div");
@@ -2161,7 +2210,6 @@
   window.__agyFeedbackMount = openFeedbackSection;
 
   window.__agyToolsMount = function (el) {
-    syncShellLang();
     if (!el) return;
     host = el;
     if (root && root.parentElement === el && el.children.length === 1) return;
@@ -2175,19 +2223,22 @@
     if (!job) {
       var saved = null;
       try { saved = JSON.parse(store("agyToolsJob") || "null"); } catch (e) {}
-      if (saved && saved.id && bridge()) {
+      if (saved && QUIET[saved.op]) {
+        // Older builds saved read-only checks. Their jobs may have died without an exit code.
+        store("agyToolsJob", null);
+      } else if (saved && saved.id && bridge()) {
         job = { id: saved.id, op: saved.op, arg: saved.arg, label: saved.label, log: "", rc: "", t0: saved.t0 || Date.now() };
         lastLogChange = Date.now();
         logOpen = true;
         poll();
       }
     }
-    render();
+    // Opening the catalog uses the saved snapshot; checks are user initiated.
     if (!loaded) loadCache();
     render();
-    // Opening this page only refreshes installed status; verification is explicit.
-    if (!job) refresh(false);
   };
+  var openToolsHost = document.querySelector(".agy-tools-host");
+  if (openToolsHost) window.__agyToolsMount(openToolsHost);
 })();
 
 

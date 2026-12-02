@@ -55,10 +55,12 @@
       if (typeof window !== "undefined" && o.engine == null && window.AgyProviders && window.AgyProviders.load) {
         try {
           var old = JSON.parse(window.AgyProviders.load() || "{}");
-          if (old.sttEngine === "system" || old.sttEngine === "vosk") d.engine = old.sttEngine;
+          if (old.sttEngine === "system") d.engine = old.sttEngine;
         } catch (ignore) {}
       }
       for (var k in d) if (o[k] == null) o[k] = d[k];
+      if (o.engine === "whisper") o.engine = "auto";
+      if (!["auto", "parakeet", "gigaam", "system"].includes(o.engine)) o.engine = "auto";
       return o;
     } catch (e) {
       return defaults();
@@ -73,12 +75,123 @@
     } catch (e) {}
   }
 
-  function voskPresent() {
-    return typeof window !== "undefined" && !!(window.AgyVosk && window.AgyVosk.available);
+  function modelStatus(key) {
+    try { return window.AgyLocalStt?.modelStatus(key) || "unavailable"; }
+    catch (_) { return "unavailable"; }
   }
 
-  function voskReady() {
-    try { return voskPresent() && window.AgyVosk.available(); } catch (e) { return false; }
+  function formatDictatedText(text, prevText) {
+    if (!text || typeof text !== "string") return "";
+    var s = text.trim();
+    if (!s) return "";
+
+    var B = "(?<=^|[^\\p{L}\\p{N}_])";
+    var E = "(?=$|[^\\p{L}\\p{N}_])";
+
+    // 1. Spoken case commands (Russian & English)
+    s = s.replace(new RegExp(B + "(?:с\\s+большой\\s+буквы|с\\s+заглавной\\s+буквы|большая\\s+буква|заглавная\\s+буква)\\s+([\\p{L}\\p{N}_-]+)" + E, "giu"), function (_, w) {
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    });
+    s = s.replace(new RegExp(B + "(?:с\\s+маленькой\\s+буквы|с\\s+прописной\\s+буквы|маленькая\\s+буква|строчная\\s+буква)\\s+([\\p{L}\\p{N}_-]+)" + E, "giu"), function (_, w) {
+      return w.toLowerCase();
+    });
+    s = s.replace(new RegExp(B + "(?:все\\s+большие|все\\s+заглавные|капсом)\\s+([\\p{L}\\p{N}_-]+)" + E, "giu"), function (_, w) {
+      return w.toUpperCase();
+    });
+    s = s.replace(new RegExp(B + "(?:capital|capitalize)\\s+([\\p{L}\\p{N}_-]+)" + E, "giu"), function (_, w) {
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    });
+    s = s.replace(new RegExp(B + "lowercase\\s+([\\p{L}\\p{N}_-]+)" + E, "giu"), function (_, w) {
+      return w.toLowerCase();
+    });
+    s = s.replace(new RegExp(B + "(?:all\\s+caps|uppercase)\\s+([\\p{L}\\p{N}_-]+)" + E, "giu"), function (_, w) {
+      return w.toUpperCase();
+    });
+
+    // 2. Multi-word spoken punctuation
+    s = s.replace(new RegExp(B + "(?:точка\\s+с\\s+запятой)" + E, "giu"), ";");
+    s = s.replace(new RegExp(B + "(?:вопросительный\\s+знак|вопросительный)" + E, "giu"), "?");
+    s = s.replace(new RegExp(B + "(?:восклицательный\\s+знак|восклицательный)" + E, "giu"), "!");
+    s = s.replace(new RegExp(B + "(?:многоточие|три\\s+точки)" + E, "giu"), "...");
+    s = s.replace(new RegExp(B + "(?:двоеточие)" + E, "giu"), ":");
+    s = s.replace(new RegExp(B + "(?:новая\\s+строка|с\\s+новой\\s+строки|новый\\s+абзац|с\\s+нового\\s+абзаца|перенос\\s+строки)" + E, "giu"), "\n");
+    s = s.replace(new RegExp(B + "(?:открыть\\s+скобку|открывающаяся\\s+скобка|открывается\\s+скобка|левая\\s+скобка)" + E, "giu"), " (");
+    s = s.replace(new RegExp(B + "(?:закрыть\\s+скобку|закрывающаяся\\s+скобка|закрывается\\s+скобка|правая\\s+скобка)" + E, "giu"), ") ");
+    s = s.replace(new RegExp(B + "(?:открыть\\s+кавычки|открывающиеся\\s+кавычки|кавычки\\s+открываются)" + E, "giu"), " «");
+    s = s.replace(new RegExp(B + "(?:закрыть\\s+кавычки|закрывающиеся\\s+кавычки|кавычки\\s+закрываются)" + E, "giu"), "» ");
+    s = s.replace(new RegExp(B + "(?:тире|дефис)" + E, "giu"), " — ");
+
+    // Single-word Russian punctuation
+    s = s.replace(new RegExp(B + "(?:точка|точку)" + E, "giu"), ".");
+    s = s.replace(new RegExp(B + "(?:запятая|запятую)" + E, "giu"), ",");
+
+    // English punctuation
+    s = s.replace(new RegExp(B + "semicolon" + E, "giu"), ";");
+    s = s.replace(new RegExp(B + "colon" + E, "giu"), ":");
+    s = s.replace(new RegExp(B + "question\\s+mark" + E, "giu"), "?");
+    s = s.replace(new RegExp(B + "(?:exclamation\\s+mark|exclamation\\s+point)" + E, "giu"), "!");
+    s = s.replace(new RegExp(B + "(?:ellipsis|dot\\s+dot\\s+dot)" + E, "giu"), "...");
+    s = s.replace(new RegExp(B + "(?:new\\s+line|newline|new\\s+paragraph)" + E, "giu"), "\n");
+    s = s.replace(new RegExp(B + "(?:open\\s+parenthesis|open\\s+paren)" + E, "giu"), " (");
+    s = s.replace(new RegExp(B + "(?:close\\s+parenthesis|close\\s+paren)" + E, "giu"), ") ");
+    s = s.replace(new RegExp(B + "(?:open\\s+quote|quote\\s+open)" + E, "giu"), ' "');
+    s = s.replace(new RegExp(B + "(?:close\\s+quote|quote\\s+close)" + E, "giu"), '" ');
+    s = s.replace(new RegExp(B + "(?:dash|hyphen)" + E, "giu"), " — ");
+    s = s.replace(new RegExp(B + "(?:period|full\\s+stop)" + E, "giu"), ".");
+    s = s.replace(new RegExp(B + "comma" + E, "giu"), ",");
+
+    // Spacing normalization around punctuation
+    s = s.replace(/\s+([.,!?:;»)])/g, "$1");
+    s = s.replace(/([«(])\s+/g, "$1");
+    s = s.replace(/([.,!?:;])([^\s0-9.,!?:;»)"'\n])/g, "$1 $2");
+    s = s.replace(/\s*—\s*/g, " — ");
+    s = s.replace(/[,;:]+([.!?])/g, "$1");
+    s = s.replace(/\.{4,}/g, "...");
+    s = s.replace(/[ \t]+/g, " ");
+    s = s.replace(/[ \t]*\n[ \t]*/g, "\n");
+
+    // Capitalization (большая буква)
+    var needCapitalFirst = true;
+    if (prevText && typeof prevText === "string") {
+      var trimmedPrev = prevText.trim();
+      if (trimmedPrev.length > 0) {
+        var lastChar = trimmedPrev.slice(-1);
+        if (lastChar !== "." && lastChar !== "!" && lastChar !== "?" && lastChar !== "\n") {
+          needCapitalFirst = false;
+        }
+      }
+    }
+    if (needCapitalFirst && s.length > 0) {
+      s = s.charAt(0).toUpperCase() + s.slice(1);
+    }
+
+    s = s.replace(/([.!?\n]\s*)([\p{L}])/gu, function (_, sep, ch) {
+      return sep + ch.toUpperCase();
+    });
+
+    return s.trim();
+  }
+
+  function finishLocalSentence(text, lang) {
+    const clean = text.trim();
+    if (!clean || /[.!?…][»”"')\]]*$/.test(clean)) return clean;
+    if (/(?:^|\s)(?:точк[ау]|запятая|запятую|вопросительный(?: знак)?|восклицательный(?: знак)?|многоточие|двоеточие|точка с запятой|тире|дефис|новая строка|новый абзац|period|full stop|comma|question mark|exclamation (?:mark|point)|ellipsis|semicolon|colon|dash|hyphen|new line|new paragraph)$/iu.test(clean)) return clean;
+
+    const tail = clean.match(/[»”"')\]]+$/u)?.[0] || "";
+    let body = clean.slice(0, clean.length - tail.length).replace(/[,;:]+$/u, "").trimEnd();
+    if (!/[\p{L}\p{N}]/u.test(body)) return clean;
+
+    const turn = lang?.startsWith("en")
+      ? /^(?:who|what|when|where|why|how|which|are you|do you|can you|could you)(?:\s|$)/iu
+      : /^(?:кто|что|когда|где|куда|откуда|почему|зачем|сколько|како[йея]|как (?:дела|ты|вы|настроить|это)|можно ли)(?:\s|$)/iu;
+    if (!lang?.startsWith("en")) {
+      body = body.replace(/((?:^|[.!?]\s+)(?:привет|здравствуйте|добрый день)(?:,\s*(?:привет|здравствуйте))?),\s+(?=как дела(?:\s|$))/iu, "$1. ");
+    }
+    const lastClause = body.split(/(?<=[.!?…])\s+/u).at(-1);
+    const isQuestion = turn.test(lastClause.replace(/^[«“"'(]+/u, ""));
+    const closingQuote = /^[»”"']/.test(tail);
+    return closingQuote ? body + tail + (isQuestion ? "?" : ".") :
+      body + (isQuestion ? "?" : ".") + tail;
   }
 
   // ---- 7-State Dictation FSM Class ----
@@ -111,7 +224,6 @@
       this.onFinal = options.onFinal || null;
       this.onError = options.onError || null;
       this.pollTimer = null;
-      this.watchdogTimer = null;
       this.reprimeTimer = null;
       this.curEng = null;
       this.sawEvent = false;
@@ -161,7 +273,7 @@
       }
     }
 
-    startDictation({ chatId, continuous = true, onPartial, onFinal, onError, onStateChange, engine, lang } = {}) {
+    startDictation({ chatId, continuous = true, onPartial, onFinal, onError, onStateChange, onReady, onLevel, engine, lang } = {}) {
       if (this.destroyed) throw new Error('Dictation manager is destroyed');
       if (this.state !== 'idle') {
         this.cancelDictation(this.sessionId);
@@ -175,19 +287,24 @@
       this.startTime = Date.now();
       this.sawEvent = false;
 
-      if (onPartial) this.onPartial = onPartial;
-      if (onFinal) this.onFinal = onFinal;
-      if (onError) this.onError = onError;
-      if (onStateChange) this.onStateChange = onStateChange;
+      this.onPartial = onPartial || null;
+      this.onFinal = onFinal || null;
+      this.onError = onError || null;
+      this.onStateChange = onStateChange || null;
 
+      this.onReady = onReady || null;
+      this.onLevel = onLevel || null;
+      this.startError = null;
       this.transitionTo('preparing');
 
       this.engine = engine || this._pickEngine();
-      this.lang = lang || this._getLang();
+      this.lang = lang || null;
+      this.lang = this._getLang();
 
       const started = this._startHardware();
       if (!started) {
-        const err = new Error('Failed to initialize speech recognition hardware');
+        this._cancelHardware();
+        const err = new Error(this.startError || 'Failed to initialize speech recognition hardware');
         this.transitionTo('error', { error: err.message });
         if (this.onError) { try { this.onError(err, this.sessionId); } catch (e) {} }
         this.transitionTo('idle');
@@ -196,7 +313,6 @@
 
       this.transitionTo('recording');
       this._startPolling();
-      this._startWatchdog();
 
       return this.sessionId;
     }
@@ -212,33 +328,50 @@
       if (this.state === 'cancelled') {
         return Promise.reject(new Error('Session was cancelled'));
       }
-      if (this.state === 'processing' || this.state === 'ready') {
-        return Promise.resolve(this.buffer || '');
-      }
+      if (this.pendingStop) return this.pendingStop.promise;
+      if (this.state === 'ready') return Promise.resolve(this.buffer || '');
 
-      this._clearWatchdog();
-      this._stopPolling();
       if (this.reprimeTimer) { clearTimeout(this.reprimeTimer); this.reprimeTimer = null; }
-      this._stopHardware();
-
-      if (this.state === 'preparing') {
-        this.transitionTo('recording');
-      }
+      if (this.state === 'preparing') this.transitionTo('recording');
       this.transitionTo('processing');
 
-      // Commit buffered and partial text
-      const finalText = (this.buffer + ' ' + this.partialText).trim();
+      const pending = { timer: null, resolve: null };
+      pending.promise = new Promise(resolve => { pending.resolve = resolve; });
+      this.pendingStop = pending;
+
+      // Android SpeechRecognizer delivers its final result asynchronously after stop().
+      pending.timer = setTimeout(() => {
+        this._drainBridgeEvents();
+        this._finishStop();
+      }, this.curEng?.local ? 45000 : 3000);
+      try {
+        if (this.curEng?.stop) this.curEng.stop();
+        else this._finishStop();
+      } catch (_) {
+        this._finishStop();
+      }
+      return pending.promise;
+    }
+
+    _finishStop() {
+      const pending = this.pendingStop;
+      if (!pending) return;
+      this.pendingStop = null;
+      clearTimeout(pending.timer);
+      const local = !!this.curEng?.local;
+      this._stopPolling();
+      this._cancelHardware();
+
+      const text = (this.buffer + ' ' + this.partialText).trim();
+      const finalText = local ? finishLocalSentence(text, this.lang) : text;
       this.buffer = finalText;
       this.partialText = '';
-
       this.transitionTo('ready');
       if (this.onFinal) {
-        try { this.onFinal(finalText, this.sessionId); } catch (e) {}
+        try { this.onFinal(finalText, this.sessionId); } catch (_) {}
       }
-
-      const committed = this.buffer;
       this.transitionTo('idle');
-      return Promise.resolve(committed);
+      pending.resolve(finalText);
     }
 
     cancelDictation(sessionId) {
@@ -248,10 +381,15 @@
       }
       if (this.state === 'idle') return;
 
-      this._clearWatchdog();
       this._stopPolling();
       if (this.reprimeTimer) { clearTimeout(this.reprimeTimer); this.reprimeTimer = null; }
       this._cancelHardware();
+      if (this.pendingStop) {
+        const pending = this.pendingStop;
+        this.pendingStop = null;
+        clearTimeout(pending.timer);
+        pending.resolve('');
+      }
 
       this.buffer = '';
       this.partialText = '';
@@ -274,11 +412,19 @@
         return; // Dropped: cross-chat isolation
       }
 
+      if (eventTag === 'L') {
+        if (this.state === 'recording' && this.onLevel) this.onLevel(Number(text), !!this.curEng?.local);
+        return;
+      }
       this.sawEvent = true;
+
+      if (this.state === 'processing' && (eventTag === 'E' || eventTag === 'X')) {
+        this._finishStop();
+        return;
+      }
 
       if (eventTag === 'E') {
         if (this.state === 'preparing' || this.state === 'recording' || this.state === 'processing') {
-          this._clearWatchdog();
           this._stopPolling();
           if (this.reprimeTimer) { clearTimeout(this.reprimeTimer); this.reprimeTimer = null; }
           this._stopHardware();
@@ -298,9 +444,10 @@
         if (this.onPartial) {
           try { this.onPartial(this.partialText, this.sessionId); } catch (e) {}
         }
-      } else if (eventTag === 'F') {
+      } else if (eventTag === 'F' || eventTag === 'S') {
         if (text && text.trim()) {
-          this.buffer = (this.buffer ? this.buffer + ' ' : '') + text.trim();
+          const combined = (this.buffer ? this.buffer + ' ' : '') + text.trim();
+          this.buffer = eventTag === 'S' ? finishLocalSentence(combined, this.lang) : combined;
         }
         this.partialText = '';
         if (this.onPartial) {
@@ -308,8 +455,9 @@
         }
       } else if (eventTag === 'R' || eventTag === 'B') {
         this.partialText = '';
+        if (this.state === 'recording' && this.onReady) this.onReady();
       } else if (eventTag === 'X') {
-        if (this.continuous) {
+        if (this.continuous && !this.curEng?.local) {
           // Continuous Speech Auto-Repriming Loop
           if (this.partialText && this.partialText.trim()) {
             this.buffer = (this.buffer ? this.buffer + ' ' : '') + this.partialText.trim();
@@ -373,9 +521,9 @@
       try {
         var cfg = loadCfg();
         if (cfg.engine === 'system') return 'system';
-        if (cfg.engine === 'vosk') return 'vosk';
+        if (cfg.engine === 'parakeet' || cfg.engine === 'gigaam') return cfg.engine;
       } catch (e) {}
-      return 'vosk';
+      return 'auto';
     }
 
     _getLang() {
@@ -397,16 +545,38 @@
       if (this.options && this.options.simulateFailure) return false;
       if (typeof window === 'undefined') return true;
 
-      var VOSK = window.AgyVosk && window.AgyVosk.available && window.AgyVosk.available() ? window.AgyVosk : null;
-      var SYS = window.AgySTT || null;
-      var eng = this.engine === 'system' ? (SYS || VOSK) : (VOSK || SYS);
-      if (!eng) return true;
+      const bridge = window.AgyLocalStt;
+      const preferred = this.lang?.startsWith("ru") ? "gigaam" : "parakeet";
+      const selected = this.engine === "auto"
+        ? (modelStatus(preferred) === "ready" ? preferred : "system") : this.engine;
+      let eng = window.AgySTT;
+      if (selected !== "system") {
+        if (modelStatus(selected) !== "ready") {
+          this.startError = "ERR_MODEL_MISSING";
+          return false;
+        }
+        eng = {
+          local: true,
+          start: () => bridge.start(selected, selected === "parakeet" ? "en-US" : "ru-RU"),
+          stop: () => bridge.stop(),
+          cancel: () => bridge.cancel(),
+          pollStt: () => bridge.pollStt(),
+          level: () => bridge.level()
+        };
+      }
+      if (!eng) {
+        this.startError = "ERR_STT_UNAVAILABLE";
+        return false;
+      }
 
       this.curEng = eng;
-      try { if (eng.ensurePermission) eng.ensurePermission(); } catch (e) {}
       try {
-        var r = eng.start(this._getLang());
-        return !(typeof r === 'string' && r.indexOf('ERR') === 0);
+        var r = eng.start(this.lang || this._getLang());
+        if (typeof r === 'string' && r.indexOf('ERR') === 0) {
+          this.startError = r;
+          return false;
+        }
+        return true;
       } catch (e) {
         return false;
       }
@@ -416,7 +586,10 @@
       if (typeof window === 'undefined' || !this.curEng) return;
       try {
         if (this.curEng.ensurePermission) this.curEng.ensurePermission();
-        if (this.curEng.start) this.curEng.start(this._getLang());
+        if (this.curEng.start) {
+          var result = this.curEng.start(this.lang || this._getLang());
+          if (typeof result === "string" && result.indexOf("ERR") === 0) this.dispatchBridgeEvent(this.sessionId, this.chatId, "E", result);
+        }
       } catch (e) {}
     }
 
@@ -436,8 +609,7 @@
             }
           }
         } catch (err) {}
-        try { if (this.curEng.stop) this.curEng.stop(); } catch (e) {}
-        this.curEng = null;
+        this._cancelHardware();
       }
     }
 
@@ -451,18 +623,27 @@
       }
     }
 
+    _drainBridgeEvents() {
+      const engine = this.curEng;
+      const session = this.sessionId;
+      for (let i = 0; engine && this.curEng === engine && this.sessionId === session && i < 32; i++) {
+        let event;
+        try { event = engine.pollStt(); } catch (_) { break; }
+        if (!event) break;
+        this.dispatchBridgeEvent(session, this.chatId, event.charAt(0), event.length > 2 ? event.slice(2) : '');
+      }
+    }
+
     _startPolling() {
       if (this.pollTimer || typeof window === 'undefined' || !this.curEng) return;
-      var self = this;
-      this.pollTimer = setInterval(function () {
-        if (self.state !== 'recording' && self.state !== 'processing') return;
-        var evt = '';
-        try { evt = self.curEng ? self.curEng.pollStt() : ''; } catch (e) { evt = ''; }
-        if (!evt) return;
-        var tag = evt.charAt(0);
-        var text = evt.length > 2 ? evt.slice(2) : '';
-        self.dispatchBridgeEvent(self.sessionId, self.chatId, tag, text);
-      }, 120);
+      this.pollTimer = setInterval(() => {
+        if (this.state === 'recording' || this.state === 'processing') {
+          if (this.state === 'recording' && this.curEng?.local && this.onLevel) {
+            this.onLevel(this.curEng.level(), true);
+          }
+          this._drainBridgeEvents();
+        }
+      }, 100);
     }
 
     _stopPolling() {
@@ -472,28 +653,6 @@
       }
     }
 
-    _startWatchdog() {
-      if (this.watchdogTimer || typeof window === 'undefined') return;
-      var self = this;
-      var VOSK = window.AgyVosk;
-      var SYS = window.AgySTT;
-      if (this.curEng === VOSK && SYS) {
-        this.watchdogTimer = setTimeout(function () {
-          if (self.state === 'recording' && !self.sawEvent) {
-            try { if (VOSK.stop) VOSK.stop(); } catch (e) {}
-            self.curEng = SYS;
-            try { SYS.start(self._getLang()); } catch (e) {}
-          }
-        }, 4500);
-      }
-    }
-
-    _clearWatchdog() {
-      if (this.watchdogTimer) {
-        clearTimeout(this.watchdogTimer);
-        this.watchdogTimer = null;
-      }
-    }
   }
 
   // Global Singleton Instance
@@ -505,10 +664,10 @@
       agyDictationInstance.cleanupOnVisibilityChange(document.visibilityState !== 'visible');
     });
     window.addEventListener('pagehide', function () {
-      agyDictationInstance.destroy();
+      agyDictationInstance.cleanupOnVisibilityChange(true);
     });
     window.addEventListener('beforeunload', function () {
-      agyDictationInstance.destroy();
+      agyDictationInstance.cleanupOnVisibilityChange(true);
     });
   }
 
@@ -519,9 +678,39 @@
       '<span class="agy-dc-optmain"><b>' + esc(label) + "</b>" + (hint ? '<span class="agy-dc-opthint">' + esc(hint) + "</span>" : "") + "</span></label>";
   }
 
+  function downloadRow(key, label) {
+    return '<div class="agy-dc-opt"><span class="agy-dc-optmain"><b>' + esc(label) +
+      '</b><span class="agy-dc-opthint" data-model-status="' + key + '"></span></span>' +
+      '<button type="button" class="agy-dc-download" data-download-model="' + key + '"></button></div>';
+  }
+
+  function refreshDownloads(host) {
+    let downloading = false;
+    for (const key of ["parakeet", "gigaam"]) {
+      const action = host.querySelector('[data-download-model="' + key + '"]');
+      const status = host.querySelector('[data-model-status="' + key + '"]');
+      if (!action || !status) continue;
+      const value = modelStatus(key);
+      const progress = /^downloading:(\d+)$/.exec(value);
+      downloading ||= !!progress;
+      action.disabled = !!progress || value === "ready" || value === "unavailable";
+      action.textContent = value === "ready" ? T("Скачано", "Installed") :
+        progress ? progress[1] + "%" : value === "error" ? T("Повторить", "Retry") : T("Скачать", "Download");
+      status.textContent = value === "ready" ? T("Готово к работе офлайн", "Ready to use offline") :
+        progress ? T("Загрузка", "Downloading") :
+        value === "error" ? T("Загрузка не удалась", "Download failed") :
+        value === "unavailable" ? T("Модуль недоступен", "Engine unavailable") : "";
+    }
+    if (downloading && host.isConnected && !host.agyDownloadTimer) {
+      host.agyDownloadTimer = setTimeout(() => {
+        host.agyDownloadTimer = null;
+        refreshDownloads(host);
+      }, 500);
+    }
+  }
+
   function render(host) {
     var c = loadCfg();
-    var vok = voskReady();
     var h = '<div class="agy-dictation">' +
       '<div class="agy-dc-title">' + esc(T("Распознавание речи", "Speech recognition")) + "</div>" +
       '<div class="agy-dc-sub">' + esc(T(
@@ -535,12 +724,20 @@
     // Engine
     h += '<div class="agy-dc-group"><div class="agy-dc-gtitle">' + esc(T("Движок распознавания", "Recognition engine")) + "</div>";
     h += radioRow("engine", "auto", c.engine, T("Авто", "Auto"),
-      vok ? T("Офлайн Vosk, если доступен, иначе системный", "Offline Vosk if available, else system") : T("Системный распознаватель", "System recogniser"));
-    h += radioRow("engine", "vosk", c.engine, T("Офлайн (Vosk)", "Offline (Vosk)"),
-      vok ? T("На устройстве, без интернета, непрерывно", "On-device, no internet, continuous") : T("Модель не встроена в этот билд", "Model not bundled in this build"));
-    h += radioRow("engine", "system", c.engine, T("Системный", "System"),
-      T("Android SpeechRecognizer (одна фраза за нажатие)", "Android SpeechRecognizer (one phrase per tap)"));
+      T("Готовая офлайн-модель или Android Speech", "Installed offline model or Android Speech"));
+    h += radioRow("engine", "parakeet", c.engine, "Parakeet 110M INT8",
+      T("Английский с пунктуацией, офлайн", "English with punctuation, offline"));
+    h += radioRow("engine", "gigaam", c.engine, "GigaAM v3 E2E INT8",
+      T("Русский с пунктуацией, офлайн", "Russian with punctuation, offline"));
+    h += radioRow("engine", "system", c.engine, "Android Speech",
+      T("Системный распознаватель", "System recognizer"));
     h += "</div>";
+
+    h += '<div class="agy-dc-group"><div class="agy-dc-gtitle">' + esc(T("Скачать модели", "Download models")) + '</div>';
+    h += downloadRow("parakeet", "Parakeet · 104 MB");
+    h += downloadRow("gigaam", "GigaAM · 320 MB");
+    h += '<div class="agy-dc-note">' + esc(T("Интернет нужен только для скачивания. API-ключи не нужны.",
+      "Internet is only required for the download. No API keys needed.")) + '</div></div>';
 
     // Language
     h += '<div class="agy-dc-group"><div class="agy-dc-gtitle">' + esc(T("Язык", "Language")) + "</div>";
@@ -554,6 +751,7 @@
       "In standard mode (non-provider) dictation goes through the core and ignores these settings.")) + "</div>";
     h += "</div>";
     host.innerHTML = h;
+    refreshDownloads(host);
   }
 
   function onChange(host, e) {
@@ -579,16 +777,31 @@
     host.__agyMounted = true;
     render(host);
     host.addEventListener("change", function (e) { onChange(host, e); });
+    host.addEventListener("click", function (e) {
+      const button = e.target.closest?.("[data-download-model]");
+      if (!button || button.disabled) return;
+      window.AgyLocalStt?.downloadModel(button.getAttribute("data-download-model"));
+      refreshDownloads(host);
+    });
   };
+
+  DictationFSM.formatText = formatDictatedText;
+  DictationFSM.prototype.formatText = formatDictatedText;
+  agyDictationInstance.formatText = formatDictatedText;
+  if (typeof window !== "undefined") {
+    window.__agyFormatDictation = formatDictatedText;
+  }
 
   return {
     DictationFSM: DictationFSM,
     AgyDictation: agyDictationInstance,
+    formatDictatedText: formatDictatedText,
     __agyDictationCfg: loadCfg,
     __agyDictationMount: agyDictationMount,
     default: {
       DictationFSM: DictationFSM,
       AgyDictation: agyDictationInstance,
+      formatDictatedText: formatDictatedText,
       __agyDictationCfg: loadCfg,
       __agyDictationMount: agyDictationMount
     }

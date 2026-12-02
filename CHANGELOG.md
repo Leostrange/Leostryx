@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.2)
-# Changelog — Leostryx (3.2)
+# Список изменений — Leostryx (3.2.1)
+# Changelog — Leostryx (3.2.1)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,94 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.2.1 — 2026-12-02 (Stable Release, build 95: вход в ChatGPT через браузер, Responses API, голосовой ввод Sherpa-ONNX, инструменты и стабильность)
+
+<!-- RU -->
+### Добавлено
+**Аккаунты и провайдеры**
+- **Вход в ChatGPT через браузер с локальным OAuth-сервером:** стабильная работа сервера, запуск браузера из контекста приложения с fallback на chooser, автовосстановление ключа AndroidKeyStore, ответ после реального обмена токена, точные коды ошибок (`LOCAL_HTTP_*`, `LOCAL_PLAN_SCOPE_REQUIRED`, `LOCAL_NETWORK_ERROR`, `LOCAL_BROWSER_UNAVAILABLE`).
+- **Кнопка «Обновить модели»** в заголовке «Добавленных моделей».
+- **Полная поддержка OpenAI Responses API** со сквозным стримингом reasoning-сводок.
+
+**Голосовой ввод**
+- **Распознавание речи на Sherpa-ONNX** (модели GigaAM/Parakeet) вместо Vosk: голосовые команды пунктуации и регистра, автоматическая капитализация.
+
+**Стабильность и сеть**
+- **Плашка «Нет интернета»** на нативном канале `net.status` — пропадает сразу после восстановления сети.
+
+**Инструменты**
+- **Каталог «Настройки → Инструменты»:** новые пакеты `smali` (вместе с `baksmali`) и `potrace` — установка из приложения через `pkg install`, работает офлайн (`.deb` и индекс пакета входят в состав APK).
+
+### Исправлено
+- **Инструменты:** `verify` показывает реальные версии `smali`, `baksmali` и `potrace` вместо пути к файлу и проверяет их в `verify all`; служебные строки JVM (`Picked up JAVA_TOOL_OPTIONS`) больше не заслоняют вывод; `pkg remove` теперь действительно удаляет файлы пакета; локальный пакет подключён отдельным слотом индекса `repo.90` — `pkg update` больше не затирает индекс Termux.
+- **Инструменты чата:** команды «Действия» и «Браузер» в меню «+ → Добавить контекст» сохраняются при переключении на пользовательского провайдера.
+- **Гифка и звук по окончании задачи** с переключателем в настройках — функция существовала, но была сломана (в тестах); починена.
+- **Старый флаг звука задачи** мигрируется автоматически: звук по завершении больше не «залипает».
+- **Шлюз локального API:** ошибки `400 agy-gateway: bad request json` на `/chat/completions` из-за конфликта `reasoning_effort`/`reasoning.effort` (модели `gpt-6.1-terra` и др.); честные `413` при превышении лимита размера и `411` на chunked-запросах с указанием реальной причины ошибки.
+- **Стриминг Responses API:** устранён `NoClassDefFoundError`, корректный стартовый `role: "assistant"` в SSE, поддержка `reasoning_summary_text.delta`.
+- **Сборка патченных классов в dex:** правки `LocalAccount.java` и `AgyResponses.java` теперь реально попадают в APK — конвейер `javac` + `d8` → `baksmali`/`smali` переносит патченные классы в dex и проверяет, что изменились только они.
+- **Круг контекста** больше не «прыгает» между расчётом по сообщениям и ответом API.
+- **Поле ввода** больше не выдавливается за экран фоновыми задачами.
+- **Интерактивное удаление чипов «/».**
+- **Экран MCP и палитра цветов:** убрано размытие экрана MCP и промежуточная «узкая полоска» палитры; заливка и ширина выпадающих списков соответствуют активной теме.
+- **Пункт «Xiaomi MiMo»** убран из списка «Типа API» — существующие настройки продолжают работать.
+
+### Удалённое управление
+Модуль подключения по SSH для работы с VPS: профили серверов удалённого управления, сессии агентов (Claude Code / Codex / OpenCode), SSH-мост.
+
+⚠️ Функционал ещё сырой — находится в разработке, возможны сбои и изменения.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.2.1-standard.apk`: `76cdcf57eae50af9ca53c13eeaaf1810321fa621703f93f30da5acac74daca9f`
+- `Leostryx-3.2.1-bypass.apk`: `cd7f18c34b7d2d4f223d55b32513a1b4cce29b846c87d5bd8732c7771d2671f8`
+- `Leostryx-repo-part1.zip`: `d23166a1475e8f1a3ea345652adf4999c7a65e98b0c7dfc7869a12e7fd393b97`
+- `Leostryx-repo-part2.zip`: `de6b34eb24debd30e750c5b25a3fbd6f127aef61b981ad03b49e3cb74744cec0`
+- `Leostryx-repo-part3.zip`: `585ef706e1eebfcec99e26b8c33e51e660e4a473daa297ef9a9f16afef9b5dac`
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+**Accounts and providers**
+- **ChatGPT sign-in through the browser with a local OAuth server:** stable server operation, the browser launches from the app context with a chooser fallback, automatic recovery of the AndroidKeyStore key, the response is delivered after the token exchange actually completes, precise error codes (`LOCAL_HTTP_*`, `LOCAL_PLAN_SCOPE_REQUIRED`, `LOCAL_NETWORK_ERROR`, `LOCAL_BROWSER_UNAVAILABLE`).
+- **A "Refresh models" button** in the header of the "Added models" row.
+- **Full OpenAI Responses API support** with end-to-end streaming of reasoning summaries.
+
+**Voice input**
+- **Speech recognition on Sherpa-ONNX** (GigaAM/Parakeet models) instead of Vosk: voice commands for punctuation and capitalisation, automatic capitalisation.
+
+**Stability and networking**
+- **The "No internet" banner** on the native `net.status` channel — disappears as soon as the network is back.
+
+**Tools**
+- **The "Settings → Tools" catalogue:** new packages `smali` (together with `baksmali`) and `potrace` — installed from the app via `pkg install`, works offline (`.deb` files and the package index ship inside the APK).
+
+### Fixed
+- **Tools:** `verify` shows the real versions of `smali`, `baksmali` and `potrace` instead of a file path and checks them in `verify all`; JVM service lines (`Picked up JAVA_TOOL_OPTIONS`) no longer obscure the output; `pkg remove` now actually deletes the package files; the local package is wired through a separate index slot `repo.90` — `pkg update` no longer wipes the Termux index.
+- **Chat tools:** the "Actions" and "Browser" commands in the "+ → Add context" menu are preserved when switching to a custom provider.
+- **The GIF and sound on task completion** with a settings toggle — the feature existed but was broken (in tests); it has been fixed.
+- **The old task sound flag** migrates automatically: the completion sound no longer gets stuck.
+- **Local API gateway:** `400 agy-gateway: bad request json` errors on `/chat/completions` caused by the `reasoning_effort`/`reasoning.effort` conflict (`gpt-6.1-terra` and others); honest `413` when the size limit is exceeded and `411` on chunked requests, with the real cause stated.
+- **Responses API streaming:** `NoClassDefFoundError` eliminated, correct initial `role: "assistant"` in SSE, support for `reasoning_summary_text.delta`.
+- **Building patched classes into dex:** edits to `LocalAccount.java` and `AgyResponses.java` now actually make it into the APK — the `javac` + `d8` → `baksmali`/`smali` pipeline moves the patched classes into the dex and verifies that only they changed.
+- **The context round** no longer "jumps" between the message-based estimate and the API response.
+- **The input field** is no longer pushed off the screen by background tasks.
+- **Interactive removal of "/" chips.**
+- **The MCP screen and the colour palette:** the MCP screen blur and the intermediate "thin strip" of the palette are gone; dropdown fill and width match the active theme.
+- **The "Xiaomi MiMo" item** removed from the "API type" list — existing settings keep working.
+
+### Remote control
+An SSH connection module for working with a VPS: remote management server profiles, agent sessions (Claude Code / Codex / OpenCode), an SSH bridge.
+
+⚠️ The feature is still rough — it is under development; breakage and changes are possible.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.2.1-standard.apk`: `76cdcf57eae50af9ca53c13eeaaf1810321fa621703f93f30da5acac74daca9f`
+- `Leostryx-3.2.1-bypass.apk`: `cd7f18c34b7d2d4f223d55b32513a1b4cce29b846c87d5bd8732c7771d2671f8`
+- `Leostryx-repo-part1.zip`: `d23166a1475e8f1a3ea345652adf4999c7a65e98b0c7dfc7869a12e7fd393b97`
+- `Leostryx-repo-part2.zip`: `de6b34eb24debd30e750c5b25a3fbd6f127aef61b981ad03b49e3cb74744cec0`
+- `Leostryx-repo-part3.zip`: `585ef706e1eebfcec99e26b8c33e51e660e4a473daa297ef9a9f16afef9b5dac`
+<!-- /EN -->
 
 ## v3.2 — 2026-11-22 (Stable Release, build 47: интерактивный HTML, ветвление и проекты, MCP Everything RU, типографика, плотные меню и стабильность)
 

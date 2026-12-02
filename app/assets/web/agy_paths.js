@@ -575,11 +575,10 @@
     if (e.key === "Escape" && sheet) closeSheet();
   }, true);
 
-  // Системный Back (натив зовёт __agyBack) должен закрывать карточку первым.
-  var prevBack = window.__agyBack;
-  window.__agyBack = function () {
-    if (sheet) { closeSheet(); return true; }
-    return typeof prevBack === "function" ? prevBack.apply(this, arguments) : false;
+  window.__agyPathsClose = function () {
+    if (!sheet) return false;
+    closeSheet();
+    return true;
   };
 
   window.__agyPaths = {

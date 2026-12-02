@@ -26,7 +26,7 @@
     return x;
   }
   function get(key) { var x = api(); return x ? x.store.getState().getPrefValue(x.Ui[key]) : undefined; }
-  function set(key, v) { var x = api(); if (x) x.store.getState().setPrefValue(x.Ui[key], v); }
+  function set(key, v) { var x = api(); return x ? x.store.getState().setPrefValue(x.Ui[key], v) : Promise.reject(new Error("Settings unavailable")); }
 
   function osGroup(x) { var os = x.qq(); return os === "macos" || os === "linux" ? "macos_linux" : "windows"; }
 
@@ -54,6 +54,7 @@
   function ovAll() { try { return JSON.parse(window.localStorage.getItem(OVK) || "{}"); } catch (e) { return {}; } }
   function ovGet(id) { var o = ovAll(); return o[id]; }
   function ovSet(id, v) { try { var o = ovAll(); o[id] = v; window.localStorage.setItem(OVK, JSON.stringify(o)); } catch (e) {} }
+  function ovDelete(id) { try { var o = ovAll(); delete o[id]; window.localStorage.setItem(OVK, JSON.stringify(o)); } catch (e) {} }
   var pickAt = {};   // section id -> ms timestamp of the last user pick
   var SECTIONS_CFG = {
     file: { field: "nonWorkspaceFileAccessPolicy", prefix: "AGENT_SETTING_POLICY" },
@@ -70,7 +71,17 @@
     if (cfg.bool) return String(s).toLowerCase() === "true";
     return normEnum(s, cfg.E);
   }
+  var policyWrites = Promise.resolve();
+  var policyError = "";
   function bridgePolicy(arg, done) {
+    // Each job replaces the whole config.json. Serialize writes from presets.
+    policyWrites = policyWrites.catch(function () {}).then(function () {
+      return new Promise(function (resolve) { runPolicy(arg, function (result) {
+        try { if (done) done(result); } finally { resolve(); }
+      }); });
+    });
+  }
+  function runPolicy(arg, done) {
     var b = window.AgyTools;
     if (!b || typeof b.start !== "function") { if (done) done(null); return; }
     var id;
@@ -104,7 +115,11 @@
     policyLoading = true;
     bridgePolicy("init," + fields.join(","), function (r) {
       policyLoading = false;
-      if (!r || !r.log || String(r.rc) !== "0") { if (pop) render(); return; }
+      if (!r || !r.log || String(r.rc) !== "0") {
+        policyError = T("Не удалось прочитать настройки ядра. Показанные значения могут быть устаревшими.", "Could not read core settings. Displayed values may be stale.");
+        if (pop) render(); return;
+      }
+      policyError = "";
       var changed = false;
       (String(r.log).match(/@@kv \S+ \S*/g) || []).forEach(function (line) {
         var m = /^@@kv (\S+) (\S*)$/.exec(line); if (!m) return;
@@ -122,7 +137,17 @@
     var cfg = SECTIONS_CFG[id]; if (!cfg) return;
     pickAt[id] = Date.now();
     ovSet(id, v);
-    bridgePolicy(cfg.field + "=" + cfgStr(cfg, v));
+    bridgePolicy(cfg.field + "=" + cfgStr(cfg, v), function (r) {
+      if (!r || String(r.rc) !== "0") {
+        ovDelete(id);
+        policyError = T("Не удалось сохранить настройку. Проверьте состояние ядра.", "Could not save the setting. Check the core state.");
+        if (pop) render();
+        console.warn("Shield setting was not saved:", cfg.field);
+      } else {
+        policyError = "";
+        if (pop) render();
+      }
+    });
   }
 
   function sections() {
@@ -157,49 +182,49 @@
     presetOpts.push({ v: "custom", label: T("Пользовательский", "Custom"), desc: T("Настройте отдельные параметры вручную.", "Manually customize individual settings."), passive: true });
     return [
       { id: "preset", title: T("Профиль безопасности", "Security preset"), value: cur, opts: presetOpts,
-        pick: function (v) {
+        pick: async function (v) {
           var p = x.gEa[v]; if (!p) return;
-          set("ENABLE_TERMINAL_SANDBOX", p.sandboxMode);
-          set("CASCADE_AUTO_EXECUTION_POLICY", p.terminal);
-          set("NON_WORKSPACE_FILE_ACCESS_POLICY", p.fileAccess);
+          await set("ENABLE_TERMINAL_SANDBOX", p.sandboxMode);
+          await set("CASCADE_AUTO_EXECUTION_POLICY", p.terminal);
+          await set("NON_WORKSPACE_FILE_ACCESS_POLICY", p.fileAccess);
         } },
       { id: "file", title: T("Доступ к файлам вне папок", "Non-workspace file access"), value: file, opts: [
           { v: ASP.ASK, label: T("Всегда спрашивать", "Always ask") },
           { v: ASP.ALLOW, label: T("Разрешить", "Allow") },
           { v: ASP.DENY, label: T("Запретить", "Deny") }],
-        pick: function (v) { set("NON_WORKSPACE_FILE_ACCESS_POLICY", v); } },
+        pick: function (v) { return set("NON_WORKSPACE_FILE_ACCESS_POLICY", v); } },
       { id: "net", title: T("Доступ в интернет", "Internet access"), value: net, opts: [
           { v: ASP.ASK, label: T("Всегда спрашивать", "Always ask") },
           { v: ASP.ALLOW, label: T("Разрешить", "Allow") },
           { v: ASP.DENY, label: T("Запретить", "Deny") }],
-        pick: function (v) { set("INTERNET_ACCESS_POLICY", v); } },
+        pick: function (v) { return set("INTERNET_ACCESS_POLICY", v); } },
       { id: "term", title: T("Автовыполнение команд терминала", "Terminal auto execution"), value: term, opts: [
           { v: CAE.OFF, label: T("Требовать подтверждение", "Request review") },
           { v: CAE.PROCEED_IN_SANDBOX, label: T("Выполнять в песочнице", "Proceed in sandbox") },
           { v: CAE.EAGER, label: T("Не спрашивать", "Always proceed") }],
-        pick: function (v) {
-          set("CASCADE_AUTO_EXECUTION_POLICY", v);
+        pick: async function (v) {
+          await set("CASCADE_AUTO_EXECUTION_POLICY", v);
           // Android has no bwrap: a sandboxed command fails and falls back to
           // "run outside sandbox", which always asks. "Always proceed" therefore
           // also turns the sandbox off; "Proceed in sandbox" turns it on.
           if (v === CAE.EAGER) {
-            set("ENABLE_TERMINAL_SANDBOX", false);
+            await set("ENABLE_TERMINAL_SANDBOX", false);
             mirrorPick("sbx", false);
           }
           if (v === CAE.PROCEED_IN_SANDBOX) {
-            set("ENABLE_TERMINAL_SANDBOX", true);
+            await set("ENABLE_TERMINAL_SANDBOX", true);
             mirrorPick("sbx", true);
           }
         } },
       { id: "sbx", title: T("Песочница", "Sandbox"), value: sandbox === true, opts: [
           { v: false, label: T("Выключена", "Off"), desc: T("Команды выполняются напрямую. Нужно для работы без подтверждений на Android.", "Commands run directly. Required for no-approval mode on Android.") },
           { v: true, label: T("Включена", "On"), desc: T("На Android не работает (нет bwrap): каждая команда будет запрашивать запуск вне песочницы.", "Does not work on Android (no bwrap): every command will ask to run outside the sandbox.") }],
-        pick: function (v) { set("ENABLE_TERMINAL_SANDBOX", v); } },
+        pick: function (v) { return set("ENABLE_TERMINAL_SANDBOX", v); } },
       { id: "js", title: T("JavaScript в браузере", "Browser JavaScript"), value: js, opts: [
           { v: JS.DISABLED, label: T("Отключено", "Disabled") },
           { v: JS.ALWAYS_ASK, label: T("Запрашивать подтверждение", "Ask first") },
           { v: JS.TURBO, label: T("Не спрашивать", "Always run") }],
-        pick: function (v) { set("BROWSER_JS_EXECUTION_POLICY", v); } }
+        pick: function (v) { return set("BROWSER_JS_EXECUTION_POLICY", v); } }
     ];
   }
 
@@ -235,37 +260,32 @@
       }
       h += "</div>";
     });
+    if (policyError) h += '<p class="agy-sh-error" role="status">' + esc(policyError) + '</p>';
     pop.innerHTML = h;
     place();
   }
 
+  const panels = window.__agyComposerPopovers;
+  let shieldAnchor = null;
+  let stopWatchingShield = null;
+
   function place() {
-    if (!pop) return;
-    var box = document.querySelector(BOX);
-    if (!box) { close(); return; }
-    var r = box.getBoundingClientRect();
-    // Strictly the width of the context (input) box — both edges aligned with
-    // it. The old 360px cap made the popover fall short on the right whenever
-    // the box was wider (the projects screen).
-    var vw = window.innerWidth || document.documentElement.clientWidth;
-    var w = Math.min(r.width, vw - 8);
-    var left = Math.max(4, Math.min(r.left, vw - w - 4));
-    pop.style.setProperty("width", Math.round(w) + "px", "important");
-    pop.style.setProperty("max-width", Math.round(w) + "px", "important");
-    pop.style.setProperty("min-width", Math.round(w) + "px", "important");
-    pop.style.setProperty("left", Math.round(left) + "px", "important");
-    pop.style.setProperty("right", "auto", "important");
-    pop.style.setProperty("bottom", Math.round(window.innerHeight - r.top + 6) + "px", "important");
-    pop.style.setProperty("max-height", Math.max(160, Math.round(r.top - 64)) + "px", "important");
+    if (pop && !panels.place(pop,shieldAnchor)) close();
   }
 
-  function open(btn) {
+  function toggleShield(btn) {
     if (pop) { close(); return; }
+    if (ctxPop) closeCtx();
+    panels.request(btn,".agy-shield-btn",open);
+  }
+
+  function open(btn,box) {
+    shieldAnchor = box;
     pop = document.createElement("div");
     pop.id = "agy-shield";
     pop.setAttribute("data-agy-no-translate", "");
     pop.addEventListener("pointerdown", function (e) { e.preventDefault(); });
-    pop.addEventListener("click", function (e) {
+    pop.addEventListener("click", async function (e) {
       var b = e.target.closest("button"); if (!b) return;
       var id = b.getAttribute("data-sec");
       if (b.classList.contains("agy-sh-head")) { openId = openId === id ? null : id; render(); return; }
@@ -274,7 +294,10 @@
       var o = s && s.opts[+b.getAttribute("data-i")];
       if (!o || o.passive || policyLoading) return;
       openId = null; // Close before writing: the settings store may re-render synchronously.
-      try { s.pick(o.v); } catch (err) {}
+      policyLoading = true;
+      try { await s.pick(o.v); }
+      catch (err) { console.warn("Shield setting failed:", err); policyError = T("Не удалось сохранить настройку ядра.", "Could not save the core setting."); render(); return; }
+      finally { policyLoading = false; }
       if (s.id === "preset") {
         // preset pick writes three fields at once — mirror all of them
         var xx = api(), pp = xx && xx.gEa && xx.gEa[o.v];
@@ -290,7 +313,9 @@
       }
       setTimeout(render, 30);
     });
+    if (!panels.place(pop,box)) { close(); return; }
     document.body.appendChild(pop);
+    stopWatchingShield = panels.watch(box,place);
     btn.setAttribute("aria-expanded", "true");
     var x = api();
     if (x && x.store.onDidChange) { var d = x.store.onDidChange(function () { render(); }); unsub = function () { try { d.dispose(); } catch (e) {} }; }
@@ -299,21 +324,35 @@
   }
 
   var ctxPop = null;
+  var ctxAnchor = null;
+  var stopWatchingContext = null;
 
   function close() {
+    stopWatchingShield?.();
+    stopWatchingShield = null;
     if (unsub) { unsub(); unsub = null; }
     if (pop) { pop.remove(); pop = null; }
     openId = null;
-    var b = document.querySelector(".agy-shield-btn"); if (b) b.setAttribute("aria-expanded", "false");
+    shieldAnchor?.querySelector(".agy-shield-btn")?.setAttribute("aria-expanded","false");
+    shieldAnchor = null;
   }
   window.__agyShieldClose = function () { if (!pop) return false; close(); return true; };
 
   function closeCtx() {
+    stopWatchingContext?.();
+    stopWatchingContext = null;
     if (ctxPop) { ctxPop.remove(); ctxPop = null; }
-    var b = document.querySelector(".agy-ctx-circle-btn");
-    if (b) b.setAttribute("aria-expanded", "false");
+    if (ctxAnchor) {
+      var btn = ctxAnchor.querySelector(".agy-ctx-circle-btn");
+      if (btn) btn.setAttribute("aria-expanded", "false");
+      ctxAnchor = null;
+    }
   }
-  window.__agyContextClose = function () { if (!ctxPop) return false; closeCtx(); return true; };
+  window.__agyContextClose = function () {
+    if (!ctxPop) return false;
+    closeCtx();
+    return true;
+  };
 
   function getActiveModel() {
     var trigger = document.querySelector(BOX + " [data-testid='model-selector-trigger'] > span:first-child");
@@ -335,9 +374,13 @@
         for (var i = 0; i < (st.connections || []).length; i++) {
           var c = st.connections[i];
           if ((c.selected || []).indexOf(id) >= 0 || (c.models || []).indexOf(id) >= 0) {
+            var meta = (c.modelMeta && c.modelMeta[id]) ? c.modelMeta[id] : {};
             return {
-              name: c.name || (c.type === "openai" ? "OpenAI-совместимый" : c.type === "anthropic" ? "Claude (Anthropic)" : "Gemini"),
-              baseUrl: c.baseUrl || ""
+              name: c.name || (c.type === "openai" ? "OpenAI-совместимый" : c.type === "anthropic" ? "Claude (Anthropic)" : c.type === "mimo" ? "Xiaomi MiMo" : "Gemini"),
+              baseUrl: c.baseUrl || "",
+              meta: meta,
+              ctx: Number(meta.reportedCtx) || Number(meta.ctx) || 0,
+              maxOutput: Number(meta.reportedMaxOutput) || Number(meta.maxOutput) || 0
             };
           }
         }
@@ -347,6 +390,62 @@
   }
 
   var tokenCacheByChat = {};
+  var TOKEN_CACHE_PREFIX = "agy_token_usage_v2_";
+  function positiveToken(n) { n = Number(n); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; }
+  function readTokenCache(chatId) {
+    if (tokenCacheByChat[chatId]) return tokenCacheByChat[chatId];
+    var entry = {used:0, inputTokens:0, outputTokens:0, lifetimeTokens:0, stepCount:0, isExact:false};
+    try {
+      var saved = JSON.parse(localStorage.getItem(TOKEN_CACHE_PREFIX + chatId) || "null");
+      if (saved && saved.version === 3) {
+        entry.used = positiveToken(saved.used);
+        entry.inputTokens = positiveToken(saved.inputTokens);
+        entry.outputTokens = positiveToken(saved.outputTokens);
+        entry.lifetimeTokens = positiveToken(saved.lifetimeTokens);
+        entry.stepCount = positiveToken(saved.stepCount);
+        entry.isExact = !!saved.isExact;
+      }
+    } catch (e) {}
+    return tokenCacheByChat[chatId] = entry;
+  }
+  function saveTokenCache(chatId, entry) {
+    try {
+      localStorage.setItem(TOKEN_CACHE_PREFIX + chatId, JSON.stringify({
+        version:3, used:entry.used, inputTokens:entry.inputTokens,
+        outputTokens:entry.outputTokens,
+        stepCount:entry.stepCount, isExact:entry.isExact, savedAt: Date.now()
+      }));
+      var keys = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf(TOKEN_CACHE_PREFIX) === 0) keys.push(k);
+      }
+      if (keys.length > 48) {
+        keys.sort(function (a, b) {
+          var aa = 0, bb = 0;
+          try { aa = JSON.parse(localStorage.getItem(a) || "null").savedAt || 0; } catch (e) {}
+          try { bb = JSON.parse(localStorage.getItem(b) || "null").savedAt || 0; } catch (e) {}
+          return aa - bb;
+        });
+        while (keys.length > 48) {
+          var drop = keys.shift();
+          localStorage.removeItem(drop);
+          delete tokenCacheByChat[drop.slice(TOKEN_CACHE_PREFIX.length)];
+        }
+      }
+    } catch (e) {}
+  }
+  function aggregateUsage(steps) {
+    if (!Array.isArray(steps)) return null;
+    var latest = null;
+    for (var i = 0; i < steps.length; i++) {
+      var step = steps[i], mu = step && (step.metadata?.modelUsage || step.modelUsage);
+      if (!mu) continue;
+      var inp = positiveToken(mu.inputTokens), out = positiveToken(mu.outputTokens);
+      if (inp || out) latest = inp && out ? {input: inp, lastOutput: out, current: inp + out} : null;
+    }
+    return latest;
+  }
 
   function declRu(n, one, two, five) {
     n = Math.abs(Number(n) || 0) % 100;
@@ -366,23 +465,31 @@
           var cs = st.conversation.convoState;
           if (cs.type === "active" && cs.cascadeId) return cs.cascadeId;
           if (cs.type === "subagent") return cs.childConversationId || cs.parentConversationId || "";
+          if (cs.type === "idle") return "idle";
         }
+      }
+    } catch (e) {}
+    try {
+      var domCv = document.querySelector("[data-testid='conversation-view'][data-cascade-id]");
+      if (domCv) {
+        var cid = domCv.getAttribute("data-cascade-id");
+        if (cid && cid !== "conversation") return cid;
       }
     } catch (e) {}
     var hashMatch = (window.location.hash || "").match(/\/c\/([a-zA-Z0-9_-]+)/);
     if (hashMatch) return hashMatch[1];
     var pathMatch = (window.location.pathname || "").match(/\/c\/([a-zA-Z0-9_-]+)/);
     if (pathMatch) return pathMatch[1];
-    return "active_session";
+    return "idle";
   }
 
   function getCompactorStats(chatId) {
     var enabled = true, threshold = 16, keepRecent = 8;
     try {
-      var raw = localStorage.getItem("agyGatewaySettings");
+      var raw = localStorage.getItem("agyProviders");
       if (raw) {
         var g = JSON.parse(raw);
-        if (g.compactEnabled === false) enabled = false;
+        if (g.compactHistory === false) enabled = false;
         if (Number(g.compactThreshold) > 0) threshold = Number(g.compactThreshold);
         if (Number(g.compactKeepRecent) > 0) keepRecent = Number(g.compactKeepRecent);
       }
@@ -391,168 +498,130 @@
     var compState = null;
     try {
       if (window.AgyCompactor && typeof window.AgyCompactor.getCompactionState === "function") {
-        compState = window.AgyCompactor.getCompactionState(chatId || "main") ||
-                    window.AgyCompactor.getCompactionState("main");
+        compState = chatId && chatId !== "idle" ? window.AgyCompactor.getCompactionState(chatId) : null;
       }
     } catch (e) {}
 
-    var usage = getContextUsage(1048576);
+    if (compState && typeof compState.summary === "string" && compState.summary.indexOf("Контекст оптимизирован пользователем вручную.") === 0) compState = null;
+    var usage = getContextUsage(resolveActiveModelInfo().maxCtx);
     return {
       enabled: enabled,
       threshold: threshold,
       keepRecent: keepRecent,
       count: usage.messages,
-      compacted: compState && compState.firstKeptEntryId ? true : false,
+      compacted: false,
       keptId: compState ? compState.firstKeptEntryId : null,
       savedTokens: compState ? compState.estimatedTokensSaved : 0,
+      compactedAt: compState ? Number(compState.compactedAt) || 0 : 0,
       summary: compState ? compState.summary : ""
     };
   }
 
   /* Calculate context tokens spent in the active chat with per-chat monotonicity */
   function getContextUsage(maxCtx) {
+    var max = Number(maxCtx) > 0 ? Number(maxCtx) : 0;
     var chatId = getActiveChatId();
-    var inputTokens = 0;
-    var outputTokens = 0;
-    var totalTokens = 0;
+
+    // 0. Check DOM for message turns and character content
     var stepCount = 0;
-    var isExact = false;
-
+    var charCount = 0;
+    var renderedCount = 0;
     try {
-      var store = window.__agyReduxStore || (window.__agySettings && window.__agySettings.store);
-      if (store && typeof store.getState === "function") {
-        var state = store.getState();
-        if (state) {
-          // 1. Check trajectory summaries for this specific chatId
-          if (state.trajectorySummaries && state.trajectorySummaries.summaries) {
-            var sm = state.trajectorySummaries.summaries[chatId];
-            if (sm) {
-              if (Number(sm.stepCount) > 0) stepCount = Math.max(stepCount, Number(sm.stepCount));
-              if (sm.tokenUsage) {
-                var tu = sm.tokenUsage;
-                var tot = Number(tu.totalTokens) || 0;
-                var inp = Number(tu.inputTokens) || 0;
-                var out = Number(tu.outputTokens) || 0;
-                if (tot > 0 || inp > 0) {
-                  totalTokens = tot || (inp + out);
-                  inputTokens = inp;
-                  outputTokens = out;
-                  isExact = true;
-                }
-              }
-            }
-          }
-
-          // 2. Check RTK Query queries for the matching conversation
-          if (state.api && state.api.queries) {
-            for (var qk in state.api.queries) {
-              var q = state.api.queries[qk];
-              if (!q || !q.data) continue;
-              var isCurrentChat = false;
-              if (q.originalArgs) {
-                var o = q.originalArgs;
-                if (o.conversationId === chatId || o.cascadeId === chatId) isCurrentChat = true;
-              } else if (qk.indexOf(chatId) >= 0) {
-                isCurrentChat = true;
-              }
-              if (isCurrentChat || (!chatId && !isExact)) {
-                var traj = q.data.trajectory || q.data;
-                var steps = traj.steps || traj.stepsInSlice || (Array.isArray(traj) ? traj : null);
-                if (Array.isArray(steps) && steps.length > 0) {
-                  stepCount = Math.max(stepCount, steps.length);
-                  for (var si = steps.length - 1; si >= 0; si--) {
-                    var s = steps[si];
-                    if (!s || !s.metadata) continue;
-                    var mu = s.metadata.modelUsage;
-                    if (mu) {
-                      var sTot = Number(mu.totalTokens) || 0;
-                      var sInp = Number(mu.inputTokens) || 0;
-                      var sOut = Number(mu.outputTokens) || 0;
-                      if (sTot > 0 || sInp > 0) {
-                        if (totalTokens === 0) {
-                          totalTokens = sTot || (sInp + sOut);
-                          inputTokens = sInp;
-                          outputTokens = sOut;
-                          isExact = true;
-                        }
-                        break;
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-
-          // 3. Fallback state scan if still 0
-          if (!isExact && totalTokens === 0) {
-            try {
-              var scan = function (obj, depth) {
-                if (!obj || depth > 3 || typeof obj !== "object") return;
-                if (obj.modelUsage) {
-                  var m = obj.modelUsage;
-                  var t = Number(m.totalTokens) || ((Number(m.inputTokens) || 0) + (Number(m.outputTokens) || 0));
-                  if (t > totalTokens) {
-                    totalTokens = t;
-                    inputTokens = Number(m.inputTokens) || 0;
-                    outputTokens = Number(m.outputTokens) || 0;
-                    isExact = true;
-                  }
-                }
-                for (var k in obj) {
-                  if (obj[k] && typeof obj[k] === "object") scan(obj[k], depth + 1);
-                }
-              };
-              scan(state, 0);
-            } catch (e) {}
-          }
+      var vList = document.querySelector("[data-testid='virtuoso-item-list'], [data-testid='virtuoso-scroller']");
+      if (vList) {
+        var items = vList.querySelectorAll("[data-item-index], [data-index]");
+        renderedCount = items.length;
+        for (var vi = 0; vi < items.length; vi++) {
+          var idx = parseInt(items[vi].getAttribute("data-item-index") || items[vi].getAttribute("data-index"), 10);
+          if (!isNaN(idx)) stepCount = Math.max(stepCount, idx + 1);
+          var txt = items[vi].textContent || "";
+          charCount += txt.length;
+        }
+      }
+      if (stepCount === 0) {
+        var turns = document.querySelectorAll("[data-testid='chat-message'], [class*='message-turn'], [data-turn-content]");
+        stepCount = turns.length;
+        renderedCount = turns.length;
+        for (var ti = 0; ti < turns.length; ti++) {
+          var ttxt = turns[ti].textContent || "";
+          charCount += ttxt.length;
         }
       }
     } catch (e) {}
 
-    // 4. Check DOM for message turns if stepCount is 0
-    if (stepCount === 0) {
-      try {
-        var vList = document.querySelector("[data-testid='virtuoso-item-list'], [data-testid='virtuoso-scroller']");
-        if (vList) {
-          var items = vList.querySelectorAll("[data-item-index], [data-index]");
-          for (var vi = 0; vi < items.length; vi++) {
-            var idx = parseInt(items[vi].getAttribute("data-item-index") || items[vi].getAttribute("data-index"), 10);
-            if (!isNaN(idx)) stepCount = Math.max(stepCount, idx + 1);
-          }
-        }
-        if (stepCount === 0) {
-          var turns = document.querySelectorAll("[data-testid='chat-message'], [class*='message-turn'], [data-turn-content]");
-          stepCount = turns.length;
-        }
-      } catch (e) {}
+    /* Virtuoso only renders the visible rows, so charCount undercounts a long
+       chat. Extrapolate the per-turn average across the real turn count so the
+       estimate tracks the whole conversation, not just what is on screen. */
+    var estChars = charCount;
+    if (renderedCount > 0 && stepCount > renderedCount) {
+      estChars = Math.round((charCount / renderedCount) * stepCount);
     }
 
-    if (!tokenCacheByChat[chatId]) {
-      tokenCacheByChat[chatId] = {
-        used: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        stepCount: 0,
-        isExact: false
-      };
+    if (!chatId || chatId === "idle") {
+      return {used:0,inputTokens:0,outputTokens:0,lifetimeTokens:0,max:max,
+        percent:0,isExact:true,messages:0,chatId:"idle"};
     }
-    var entry = tokenCacheByChat[chatId];
-    if (stepCount > 0) entry.stepCount = Math.max(entry.stepCount, stepCount);
-    else stepCount = entry.stepCount;
 
-    if (isExact && totalTokens > 0) {
-      entry.used = Math.max(entry.used, totalTokens);
-      entry.inputTokens = Math.max(entry.inputTokens, inputTokens);
-      entry.outputTokens = Math.max(entry.outputTokens, outputTokens);
+    var inputTokens = 0;
+    var outputTokens = 0;
+    var totalTokens = 0;
+    var isExact = false;
+    var domStepCount = stepCount;
+
+    // Read the full trajectory where available. A virtualized DOM is only a fallback.
+    var aggregated = null;
+    try {
+      var trajCtx = window.__agyTrajContext;
+      var prov = trajCtx?.peek?.(chatId) || trajCtx?.peek?.("conversation");
+      if (!prov && trajCtx?.getAgentStates) {
+        var states = trajCtx.getAgentStates();
+        prov = states?.get?.(chatId)?.provider || states?.get?.("conversation")?.provider;
+      }
+      var agState = prov?.getState?.();
+      var slice = agState?.trajectorySlice || agState?.agentState?.trajectorySlice;
+      aggregated = aggregateUsage(slice?.stepsInSlice);
+    } catch (e) {}
+    try {
+      var store = window.__agyReduxStore || window.__agySettings?.store;
+      var state = store?.getState?.();
+      if (!aggregated && state?.conversation) {
+        var convo = state.conversation, cascades = convo.cascades || convo.activeCascades;
+        var cData = cascades && (cascades[chatId] || (convo.convoState?.cascadeId === chatId ? cascades : null));
+        aggregated = aggregateUsage(cData?.steps);
+      }
+      if (!aggregated && chatId !== "active_session") {
+        var tu = state?.trajectorySummaries?.summaries?.[chatId]?.tokenUsage;
+        if (tu && (positiveToken(tu.inputTokens) || positiveToken(tu.outputTokens))) {
+          var inp = positiveToken(tu.inputTokens), out = positiveToken(tu.outputTokens);
+          aggregated = {input:inp,lastOutput:out,outputSum:out,current:inp+out,lifetime:inp+out};
+        }
+      }
+    } catch (e) {}
+    if (aggregated) {
+      inputTokens = aggregated.input;
+      outputTokens = aggregated.lastOutput;
+      totalTokens = aggregated.current;
+      isExact = true;
+    }
+
+    var entry = readTokenCache(chatId);
+    entry.stepCount = Math.max(entry.stepCount, domStepCount);
+    if (aggregated && totalTokens > 0) {
+      // Current window may decrease after core compaction. Lifetime only increases.
+      entry.used = totalTokens;
+      entry.inputTokens = inputTokens;
+      entry.outputTokens = outputTokens;
+      entry.lifetimeTokens = 0;
       entry.isExact = true;
-    } else if (entry.used === 0 && stepCount > 0) {
-      entry.used = stepCount * 650;
-      entry.inputTokens = Math.round(entry.used * 0.82);
-      entry.outputTokens = Math.round(entry.used * 0.18);
+    } else if (!entry.isExact && domStepCount > 0) {
+      var rawEst = estChars > 0 ? Math.round(estChars / 3.2) : Math.round(Math.min(domStepCount, 60) * 480);
+      entry.used = rawEst;
+      entry.inputTokens = 0;
+      entry.outputTokens = 0;
+      entry.lifetimeTokens = 0;
     }
+    saveTokenCache(chatId, entry);
 
-    var max = Number(maxCtx) > 0 ? Number(maxCtx) : 1048576;
     var used = entry.used;
     var pct = max > 0 ? Math.min(100, Math.round((used / max) * 1000) / 10) : 0;
 
@@ -560,6 +629,7 @@
       used: used,
       inputTokens: entry.inputTokens,
       outputTokens: entry.outputTokens,
+      lifetimeTokens: entry.lifetimeTokens,
       max: max,
       percent: pct,
       isExact: entry.isExact,
@@ -567,53 +637,84 @@
       chatId: chatId
     };
   }
+  window.__agyShield = true;
+  window.__agyGetContextUsage = getContextUsage;
+  window.__agyGetActiveChatId = getActiveChatId;
+  window.__agyResetContextCache = function (chatId) {
+    if (chatId) { delete tokenCacheByChat[chatId]; try { localStorage.removeItem(TOKEN_CACHE_PREFIX + chatId); } catch (e) {} }
+    else tokenCacheByChat = {};
+  };
 
-  function updateCircleBtn(ctxBtn) {
-    if (!ctxBtn) return;
+  function resolveActiveModelInfo() {
     var modelName = getActiveModel();
     var prov = getModelProvider(modelName);
     var catalogFn = window.AgyModelCatalog;
     var info = catalogFn ? catalogFn(prov ? prov.baseUrl : "", modelName) : null;
-    var usage = getContextUsage(info ? info.ctx : 1048576);
-    var pct = usage.percent;
-    var color = pct > 80 ? "#ef4444" : pct > 50 ? "#f59e0b" : "#22c55e";
-    var circ = 50.26; // 2 * PI * 8
-    var offset = Math.max(0, circ * (1 - Math.min(100, Math.max(2, pct)) / 100));
-    var labelText = pct >= 1 ? (pct >= 10 ? Math.round(pct) + "%" : pct.toFixed(1) + "%") : "";
+    info = info ? Object.assign({}, info) : {};
+    if (prov && prov.meta) {
+      if (prov.meta.reportedCtx) info.ctx = Number(prov.meta.reportedCtx);
+      if (prov.meta.reportedMaxOutput) info.maxOutput = Number(prov.meta.reportedMaxOutput);
+      if (prov.meta.inputModes) info.inputModes = prov.meta.inputModes;
+      if (prov.meta.reasoningReported !== undefined) info.reasoning = prov.meta.reasoningReported;
+      if (prov.meta.thinking !== undefined) info.reasoning = prov.meta.thinking;
+      if (prov.meta.effort) info.effort = prov.meta.effort;
+      if (prov.meta.efforts) info.efforts = prov.meta.efforts;
+      if (prov.meta.factsSource) info.source = prov.meta.factsSource;
+      if (prov.meta.source) info.source = prov.meta.source;
+    }
+    if (!info.ctx && prov && prov.ctx) info.ctx = prov.ctx;
+    if (!info.maxOutput && prov && prov.maxOutput) info.maxOutput = prov.maxOutput;
+    var specs = window.__agyProviderSpecs ? window.__agyProviderSpecs() : [];
+    var selectedSpec = specs.find(function (spec) {
+      return spec.label === modelName || spec.modelName === modelName || spec.rawModelId === modelName;
+    });
+    if (selectedSpec) {
+      var ctx = Number(selectedSpec.maxTokens), out = Number(selectedSpec.maxOutputTokens);
+      if (ctx > 0) {
+        info.ctx = ctx - out > 32000 && out > 0
+          ? Math.min(Math.floor(ctx * .75), ctx - out - 4096) : ctx;
+        info.source = "Leostryx configured budget";
+      }
+      if (out > 0) info.maxOutput = out;
+    }
+    if (!info.ctx || info.ctx <= 0) {
+      info.ctx = 0;
+      info.source = "Unknown";
+    }
+    return { modelName: modelName, prov: prov, info: info, maxCtx: info.ctx, selectedSpec: selectedSpec };
+  }
+  window.__agyResolveActiveModelInfo = resolveActiveModelInfo;
 
-    var svg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" style="display:block;transform:rotate(-90deg);pointer-events:none;">' +
-      '<circle cx="12" cy="12" r="8" stroke="rgba(127,127,127,0.22)" stroke-width="2.4"/>' +
-      '<circle cx="12" cy="12" r="8" stroke="' + color + '" stroke-width="2.4" stroke-dasharray="' + circ + '" stroke-dashoffset="' + offset.toFixed(2) + '" stroke-linecap="round"/>' +
-      (pct < 1 ? '<circle cx="12" cy="12" r="2.5" fill="currentColor" opacity="0.6"/>' : '') +
+  function updateCircleBtn(ctxBtn) {
+    if (!ctxBtn) return;
+    var res = resolveActiveModelInfo();
+    var usage = getContextUsage(res.maxCtx);
+    var pct = usage.percent;
+    var color = "var(--primary, currentColor)";
+    var trackColor = "color-mix(in srgb, var(--primary, currentColor) 22%, transparent)";
+    var circ = 50.26; // 2 * PI * 8
+    var offset = Math.max(0, circ * (1 - Math.min(100, Math.max(pct > 0 ? 4 : 0, pct)) / 100));
+
+    var svg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" style="display:block;transform:rotate(-90deg);pointer-events:none;">' +
+      '<circle cx="12" cy="12" r="8" stroke="' + trackColor + '" stroke-width="2.4"/>' +
+      (pct > 0 ? '<circle cx="12" cy="12" r="8" stroke="' + color + '" stroke-width="2.4" stroke-dasharray="' + circ + '" stroke-dashoffset="' + offset.toFixed(2) + '" stroke-linecap="round"/>' : '') +
       '</svg>';
 
-    ctxBtn.innerHTML = svg + (labelText ? '<span class="agy-ctx-circle-pct" style="color:' + color + ';">' + labelText + '</span>' : '');
-    ctxBtn.setAttribute("title", T("Контекст: ", "Context: ") + Number(usage.used).toLocaleString() + " / " + Number(usage.max).toLocaleString() + " (" + pct + "% " + T("потрачено", "spent") + ")");
+    ctxBtn.innerHTML = svg;
+    ctxBtn.setAttribute("title", T("Оценка контекста: ", "Estimated context: ") + Number(usage.used).toLocaleString() + (usage.max > 0 ? " / " + Number(usage.max).toLocaleString() + " (" + pct + "% " + T("потрачено", "spent") + ")" : " · " + T("лимит неизвестен", "limit unknown")));
   }
 
   function placeCtx() {
-    if (!ctxPop) return;
-    var box = document.querySelector(BOX); if (!box) return;
-    var r = box.getBoundingClientRect();
-    var vw = window.innerWidth || document.documentElement.clientWidth;
-    var w = Math.min(360, vw - 16);
-    var left = Math.max(8, Math.min(r.right - w - 8, vw - w - 8));
-    ctxPop.style.setProperty("width", Math.round(w) + "px", "important");
-    ctxPop.style.setProperty("max-width", Math.round(w) + "px", "important");
-    ctxPop.style.setProperty("min-width", Math.round(w) + "px", "important");
-    ctxPop.style.setProperty("left", Math.round(left) + "px", "important");
-    ctxPop.style.setProperty("right", "auto", "important");
-    ctxPop.style.setProperty("bottom", Math.round(window.innerHeight - r.top + 6) + "px", "important");
-    ctxPop.style.setProperty("max-height", Math.max(220, Math.round(r.top - 64)) + "px", "important");
+    if (ctxPop && !panels.place(ctxPop,ctxAnchor)) closeCtx();
   }
 
   function renderCtx() {
     if (!ctxPop) return;
-    var modelName = getActiveModel();
-    var prov = getModelProvider(modelName);
-    var catalogFn = window.AgyModelCatalog;
-    var info = catalogFn ? catalogFn(prov ? prov.baseUrl : "", modelName) : null;
-    var maxCtx = (info && info.ctx > 0) ? info.ctx : 1048576;
+    var res = resolveActiveModelInfo();
+    var modelName = res.modelName || T("Модель", "Model");
+    var prov = res.prov || null;
+    var info = res.info;
+    var maxCtx = res.maxCtx;
     var usage = getContextUsage(maxCtx);
     var cmp = getCompactorStats(usage.chatId);
 
@@ -621,8 +722,8 @@
     var modes = info && Array.isArray(info.inputModes) ? info.inputModes : ["text", "image"];
     function hasMode(m) { return modes.indexOf(m) >= 0; }
 
-    var ctxFormatted = Number(maxCtx).toLocaleString() + " " + T("токенов", "tokens");
-    var maxOutputStr = (info && Number(info.maxOutput) > 0) ? Number(info.maxOutput).toLocaleString() + " " + T("токенов", "tokens") : T("8 192 токенов", "8,192 tokens");
+    var ctxFormatted = maxCtx > 0 ? Number(maxCtx).toLocaleString() + " " + T("токенов", "tokens") : T("Лимит неизвестен", "Limit unknown");
+    var maxOutputStr = (info && Number(info.maxOutput) > 0) ? Number(info.maxOutput).toLocaleString() + " " + T("токенов", "tokens") : T("Неизвестно", "Unknown");
     var srcMap = {
       "xiaomi-docs": T("официальная документация Xiaomi", "official Xiaomi documentation"),
       "anthropic-spec": T("спецификация Anthropic Claude", "Anthropic Claude specification"),
@@ -637,9 +738,16 @@
       "xai-spec": T("спецификация xAI Grok", "xAI Grok specification"),
       "minimax-spec": T("спецификация MiniMax", "MiniMax specification"),
       "provider-api": T("ответ API провайдера", "provider API response"),
+      "user-configured": T("пользовательская конфигурация", "user-configured"),
+      "provider-configured": T("конфигурация провайдера", "provider-configured"),
       "auto-detected": T("каталог характеристик моделей", "model capability catalog")
     };
+    var isAccount = !!(res.selectedSpec && res.selectedSpec.connectionId === "leostryx-chatgpt-account");
     var src = (info && srcMap[info.source]) || (info && info.source) || T("каталог характеристик моделей", "model capability catalog");
+    var compactionNote = cmp.keptId && cmp.compactedAt
+      ? T("Граница сжатия: ", "Compaction boundary: ") + String(cmp.keptId).replace(/^turn_/, "#") +
+        " · " + T("Последний срез: ", "Last slice: ") + new Date(cmp.compactedAt).toLocaleString()
+      : "";
     var color = usage.percent > 80 ? "#ef4444" : usage.percent > 50 ? "#f59e0b" : "#22c55e";
 
     var h = '<div class="agy-ctx-head">' +
@@ -655,24 +763,24 @@
     '</div>' +
     '<div class="agy-ctx-usage-card">' +
       '<div class="agy-ctx-usage-head">' +
-        '<span class="agy-ctx-usage-title">' + esc(T("Расход контекста диалога", "Conversation context usage")) + '</span>' +
-        '<span class="agy-ctx-usage-val" style="color:' + color + ';">' + esc(Number(usage.used).toLocaleString() + " / " + Number(usage.max).toLocaleString() + " (" + usage.percent + "%)") + '</span>' +
+        '<span class="agy-ctx-usage-title">' + esc((usage.isExact ? T("Последний ответ провайдера", "Last provider response") : T("Примерный контекст", "Estimated context"))) + '</span>' +
+        '<span class="agy-ctx-usage-val" style="color:' + color + ';">' + esc(Number(usage.used).toLocaleString() + (usage.max > 0 ? " / " + Number(usage.max).toLocaleString() + " (" + usage.percent + "%)" : " / —")) + '</span>' +
       '</div>' +
       '<div class="agy-ctx-prog-track">' +
-        '<div class="agy-ctx-prog-fill" style="width:' + Math.min(100, Math.max(1, usage.percent)) + '%; background-color:' + color + ';"></div>' +
+        '<div class="agy-ctx-prog-fill" style="width:' + (usage.max > 0 ? Math.min(100, Math.max(1, usage.percent)) : 0) + '%; background-color:' + color + ';"></div>' +
       '</div>' +
       '<div class="agy-ctx-metrics-grid">' +
         '<div class="agy-ctx-metric-item">' +
           '<span class="agy-ctx-metric-lbl">' + esc(T("Промпт (вход):", "Prompt (in):")) + '</span>' +
-          '<span class="agy-ctx-metric-val">' + esc(Number(usage.inputTokens || Math.round(usage.used * 0.82)).toLocaleString()) + '</span>' +
+          '<span class="agy-ctx-metric-val">' + esc(usage.isExact ? Number(usage.inputTokens).toLocaleString() : "—") + '</span>' +
         '</div>' +
         '<div class="agy-ctx-metric-item">' +
           '<span class="agy-ctx-metric-lbl">' + esc(T("Ответы (вывод):", "Output:")) + '</span>' +
-          '<span class="agy-ctx-metric-val">' + esc(Number(usage.outputTokens || Math.round(usage.used * 0.18)).toLocaleString()) + '</span>' +
+          '<span class="agy-ctx-metric-val">' + esc(usage.isExact ? Number(usage.outputTokens).toLocaleString() : "—") + '</span>' +
         '</div>' +
         '<div class="agy-ctx-metric-item">' +
           '<span class="agy-ctx-metric-lbl">' + esc(T("Свободно:", "Free:")) + '</span>' +
-          '<span class="agy-ctx-metric-val">' + esc(Number(Math.max(0, usage.max - usage.used)).toLocaleString()) + '</span>' +
+          '<span class="agy-ctx-metric-val">' + esc(usage.max > 0 ? Number(Math.max(0, usage.max - usage.used)).toLocaleString() : "—") + '</span>' +
         '</div>' +
         '<div class="agy-ctx-metric-item">' +
           '<span class="agy-ctx-metric-lbl">' + esc(T("В диалоге:", "In chat:")) + '</span>' +
@@ -681,18 +789,12 @@
       '</div>' +
     '</div>' +
     '<div class="agy-ctx-compactor-box">' +
-      '<div class="agy-ctx-c-title">' +
-        '<span>' + esc(T("Авто-сжатие контекста:", "Context Compaction:")) + '</span>' +
-        '<span style="color:' + (cmp.enabled ? '#a3e635' : '#ef4444') + ';font-weight:600;">' + esc(cmp.enabled ? T("Активно", "Active") : T("Выключено", "Disabled")) + '</span>' +
-      '</div>' +
+      '<div class="agy-ctx-c-title">' + esc(isAccount ? T("Сжатие истории ядром", "Core history compaction") : T("Сжатие шлюза", "Gateway compaction")) + '</div>' +
       '<div style="opacity:.85;margin-top:2px;">' +
-        (cmp.compacted ?
-          esc(T("Сжато в саммари · сэкономлено ~", "Compacted to summary · saved ~") + Number(cmp.savedTokens || 0).toLocaleString() + " " + T("токенов", "tokens")) :
-          esc(T("Порог: ", "Threshold: ") + cmp.threshold + ' · ' + T("Окно свежих: ", "Recent window: ") + cmp.keepRecent + (cmp.count > 0 ? ' · ' + T("Реплик: ", "Turns: ") + cmp.count : ''))) +
+        esc(isAccount ? T("Статус сжатия здесь не отслеживается. Расход токенов — оценка.", "Compaction status is not tracked here. Token usage is an estimate.") :
+          (cmp.enabled ? T("Включено", "Enabled") : T("Выключено", "Disabled")) + ' · ' + T("Порог: ", "Threshold: ") + cmp.threshold + ' · ' + T("Окно свежих: ", "Recent window: ") + cmp.keepRecent) +
       '</div>' +
-      '<div class="agy-ctx-compact-act">' +
-        '<button type="button" class="agy-ctx-compact-btn" data-act="compact-now">' + esc(T("⚡ Сжать контекст сейчас", "⚡ Compact context now")) + '</button>' +
-      '</div>' +
+      (compactionNote ? '<div style="opacity:.85;margin-top:3px;">' + esc(compactionNote) + '</div>' : '') +
     '</div>' +
     '<div class="agy-ctx-rows">' +
       '<div class="agy-ctx-row"><span class="agy-ctx-lbl">' + esc(T("Контекстное окно:", "Context window:")) + '</span><span class="agy-ctx-val">' + esc(ctxFormatted) + '</span></div>' +
@@ -711,72 +813,67 @@
     '<button type="button" class="agy-ctx-btn" data-act="providers">' + esc(T("Настройки провайдеров и моделей →", "Providers & model settings →")) + '</button>';
 
     ctxPop.innerHTML = h;
-    placeCtx();
   }
 
   function toggleContext(btn) {
     if (ctxPop) { closeCtx(); return; }
     if (pop) close();
+    panels.request(btn,".agy-ctx-circle-btn",openContext);
+  }
+
+  function openContext(btn,box) {
+    ctxAnchor = box;
     ctxPop = document.createElement("div");
     ctxPop.id = "agy-ctx-popup";
     ctxPop.setAttribute("data-agy-no-translate", "");
-    ctxPop.addEventListener("pointerdown", function (e) { e.preventDefault(); });
+    ctxPop.addEventListener("pointerdown", function (e) {
+      e.stopPropagation();
+    });
     ctxPop.addEventListener("click", function (e) {
-      var actEl = e.target.closest("[data-act]");
+      var t = e.target && e.target.nodeType === 3 ? e.target.parentElement : e.target;
+      var actEl = t && t.closest ? t.closest("[data-act]") : null;
       if (!actEl) return;
       var act = actEl.getAttribute("data-act");
       if (act === "close") { closeCtx(); }
-      else if (act === "compact-now") {
-        var cid = getActiveChatId();
-        if (window.AgyCompactor && typeof window.AgyCompactor.saveCompactionState === "function") {
-          var curUsage = getContextUsage(1048576);
-          var turns = curUsage.messages || 0;
-          var saved = Math.round((curUsage.used || 0) * 0.6);
-          window.AgyCompactor.saveCompactionState(cid || "main", {
-            firstKeptEntryId: "turn_" + Math.max(0, turns - 8),
-            summary: "Контекст оптимизирован пользователем вручную. Удержано последних 8 реплик.",
-            estimatedTokensSaved: saved > 0 ? saved : 12000,
-            compactedAt: Date.now(),
-            chatId: cid
-          });
-          actEl.textContent = T("✓ Контекст сжат", "✓ Context compacted");
-          actEl.classList.add("done");
-          setTimeout(function () { renderCtx(); }, 350);
-        }
-      }
       else if (act === "providers") {
         closeCtx();
-        if (window.AgyProviders && typeof window.AgyProviders.open === "function") {
-          window.AgyProviders.open();
+        if (typeof window.__agyOpenSettings === "function") {
+          window.__agyOpenSettings("Providers");
         } else {
           var sBtn = document.querySelector("[data-testid='settings-button'], [aria-label*='Settings'], [aria-label*='Настройки']");
           if (sBtn) sBtn.click();
+          setTimeout(function () {
+            var pItem = document.querySelector("[data-testid='settings-nav-item-Providers']");
+            if (pItem) pItem.click();
+          }, 350);
         }
       }
     });
-    document.body.appendChild(ctxPop);
-    btn.setAttribute("aria-expanded", "true");
     renderCtx();
+    if (!panels.place(ctxPop,box)) { closeCtx(); return; }
+    document.body.appendChild(ctxPop);
+    stopWatchingContext = panels.watch(box,placeCtx);
+    btn.setAttribute("aria-expanded", "true");
   }
 
   document.addEventListener("pointerdown", function (e) {
-    if (pop && !e.target.closest("#agy-shield") && !e.target.closest(".agy-shield-btn")) {
+    var el = (e.target && e.target.nodeType === 3) ? e.target.parentElement : e.target;
+    if (!el || !el.closest) return;
+    if (pop && !el.closest("#agy-shield") && !el.closest(".agy-shield-btn")) {
       close();
     }
-    if (ctxPop && !e.target.closest("#agy-ctx-popup") && !e.target.closest(".agy-ctx-circle-btn")) {
+    if (ctxPop && !el.closest("#agy-ctx-popup") && !el.closest(".agy-ctx-circle-btn")) {
       closeCtx();
     }
   }, true);
-  window.addEventListener("resize", function () { if (pop) place(); if (ctxPop) placeCtx(); });
-
   /* Кнопка живёт в React-футере окна ввода, поэтому вставляем её только когда
    * редактор НЕ в фокусе: вставка узла в перерисовываемую строку заставляет
    * React пересобрать композер, фокус теряется и клавиатура закрывается
    * (симметрично attachSubagentButton в agy_ru.js). */
-  function editorFocused() {
+  function editorFocused(box) {
     var ae = document.activeElement;
     if (!ae || ae === document.body || !ae.closest) return false;
-    if (!ae.closest(BOX)) return false;
+    if (box ? !box.contains(ae) : !ae.closest(BOX)) return false;
     return !!(ae.isContentEditable || ae.tagName === "TEXTAREA" ||
       ae.getAttribute("contenteditable") === "true");
   }
@@ -802,7 +899,7 @@
       shieldBtn.setAttribute("aria-expanded", "false");
       shieldBtn.innerHTML = SVG;
       shieldBtn.addEventListener("pointerdown", function (e) { e.preventDefault(); });
-      shieldBtn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); if (ctxPop) closeCtx(); open(shieldBtn); });
+      shieldBtn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); toggleShield(shieldBtn); });
       group.insertBefore(shieldBtn, group.firstChild);
     }
 
@@ -822,16 +919,43 @@
     updateCircleBtn(ctxBtn);
   }
   var raf = 0;
-  function schedule() { if (!raf) raf = requestAnimationFrame(function () { raf = 0; ensureButton(); if (pop) place(); if (ctxPop) placeCtx(); }); }
+  function schedule() {
+    if (!raf) {
+      var rafFn = typeof requestAnimationFrame === "function" ? requestAnimationFrame : function (cb) { return setTimeout(cb, 16); };
+      raf = rafFn(function () {
+        raf = 0;
+        ensureButton();
+        if (pop) place();
+        if (ctxAnchor && !ctxAnchor.isConnected) closeCtx();
+      });
+    }
+  }
   function start() {
-    new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+    if (typeof MutationObserver !== "undefined" && document && document.body) {
+      new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+    }
     schedule();
   }
-  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start, { once: true });
+  if (document && document.body) start(); else if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("DOMContentLoaded", start, { once: true });
 
   // Редактор отпустил фокус — возвращаем кнопку сразу, не дожидаясь мутации.
-  document.addEventListener("focusout", function (e) {
-    var t = e.target;
-    if (t && t.closest && t.closest(BOX)) setTimeout(schedule, 0);
-  }, true);
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("focusout", function (e) {
+      var t = e.target;
+      if (t && t.closest && t.closest(BOX)) setTimeout(schedule, 0);
+    }, true);
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+      getActiveChatId: getActiveChatId,
+      getContextUsage: getContextUsage,
+      resolveActiveModelInfo: resolveActiveModelInfo,
+      getModelProvider: getModelProvider,
+      resetContextCache: function (chatId) {
+        if (chatId) delete tokenCacheByChat[chatId];
+        else tokenCacheByChat = {};
+      }
+    };
+  }
 })();

@@ -31,6 +31,7 @@
   };
 
   var CSS = [
+    ":is(html[style*='color-scheme: light'], html.theme-light, body.theme-light) .agy-load__sweep,html[style*='color-scheme: light'] .agy-load__fill:after,html.theme-light .agy-load__fill:after,body.theme-light .agy-load__fill:after{display:none!important;animation:none!important}",
     ".agy-load{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;",
     "--agy-bg:var(--bg-main,var(--background,#0b0e17));",
     "--agy-fg:var(--text-primary,var(--foreground,#f1f5f9));",
@@ -178,8 +179,8 @@
       "With Shizuku the agent collects logcat, installs APKs and checks permissions — no PC needed."),
     T("В терминале доступен pkg: ставьте python, git, nodejs прямо в песочнице Android.",
       "The terminal has pkg: install python, git, nodejs right inside the Android sandbox."),
-    T("Логотип (Рысь, Сова, LSX, Угловой X) и акцентный цвет выбираются в «Настройки › Внешний вид».",
-      "Logo (Lynx, Owl, LSX, Angular X) and accent colour are chosen in Settings › Appearance."),
+    T("Логотип (Рысь, Сова, Волк, Медведь) и акцентный цвет выбираются в «Настройки › Внешний вид».",
+      "Logo (Lynx, Owl, Wolf, Bear) and accent colour are chosen in Settings › Appearance."),
     T("Самовосстановление вернёт вас в последний проект, если сессия упадёт.",
       "Self-recovery brings you back to the last project if a session crashes."),
     T("Долгий тап по кодовому блоку копирует его целиком или отправляет в буфер.",
@@ -418,6 +419,11 @@
       '</div>';
   }
 
+  function installedVersion() {
+    try { return window.Android.installedVersionName() || ""; }
+    catch (_) { return ""; }
+  }
+
   function build() {
     styleOnce();
     var box = document.createElement("div");
@@ -437,8 +443,10 @@
         '<span class="agy-load__target"></span></div>' +
         '<div class="agy-load__tip"><b>' + T("Совет", "Tip") + '</b><span></span></div>' +
         '<div class="agy-load__foot"><span>' + T("Перезапуск ядра", "Core restart") + '</span>' +
-        '<span>' + T("Версия", "Version") + ' ' + (window.__agyAppVersion || "3.1.14") + '</span></div>' +
+        '<span class="agy-load__version"></span></div>' +
       '</div>';
+    var version = installedVersion();
+    if (version) box.querySelector(".agy-load__version").textContent = T("Версия", "Version") + " " + version;
     return box;
   }
 

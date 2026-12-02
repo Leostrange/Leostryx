@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <!-- Экран перезапуска ядра: грузим первым и показываем немедленно,
          не дожидаясь DOMContentLoaded (его откладывает defer-бандл). -->
-    <script src="./agy_loading.js?v=3.1.14"></script>
+    <script src="./generated/boot/theme-bootstrap.js?v=ink47e"></script>
+    <script src="./agy_loading.js?v=theme-sync47c"></script>
     <title>Jetski Web</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, interactive-widget=resizes-content" />
     <!-- Preconnect secondary CDNs for dynamic UI icons (Drive, Docs, Colab) -->
@@ -17,7 +18,7 @@
     <link rel="icon" type="image/png" href="./antigravity-icon.png" />
     <link rel="stylesheet" href="./jetbox.css?v=3.1.0" />
     <link rel="stylesheet" href="./compiled_tailwind.css?v=3.1.0" />
-    <link rel="stylesheet" href="./agy_ru.css?v=3.1.14" />
+    <link rel="stylesheet" href="./agy_ru.css?v=leostryx-3.2.1" />
 
     <!-- Возврат в текущий чат после перезапуска ядра.
          Переключение ядра останавливает core, а UI грузится с него же — WebView
@@ -62,7 +63,7 @@
     <!-- Workaround for custom elements in overlay bundle -->
     <script src="./generated/boot/custom-elements-guard.js?v=3.1.0"></script>
     <!-- Fast theme bootstrap: honors light/dark from ?hostTheme / __AG_HOST_THEME__. -->
-    <script src="./generated/boot/theme-bootstrap.js?v=3.1.0"></script>
+
 
     <!-- Fast Dark Theme Skeleton & Sleek Loading Screen Styles -->
     <style>
@@ -118,26 +119,238 @@
     -->
     <script src="./generated/patches/web_optimizations.js?v=3.1.6"></script>
     <script src="./generated/patches/touch_model_menu.js?v=3.1.0"></script>
-    <script src="./generated/patches/theme_sync.js?v=3.1.0"></script>
+    <script src="./generated/patches/theme_sync.js?v=palette47d"></script>
     <script src="./generated/patches/provider_model_groups.js?v=3.1.0"></script>
     <script src="./generated/patches/brand_logo.js?v=3.1.0"></script>
     <script src="./generated/bridge.core.js?v=3.1.0"></script>
     <script defer src="./prism_bundle.js?v=3.1.0"></script>
     <script src="./agy_export_session.js?v=3.2.0"></script>
-    <script defer src="./generated/main.js?v=3.2.0"></script>
-    <script defer src="./agy_ru.js?v=3.2.0"></script>
-    <script defer src="./agy_i18n.js?v=3.2.0"></script>
-    <script defer src="./agy_shield.js?v=3.2.0"></script>
-    <script defer src="./agy_tools.js?v=3.2.47-version-fix"></script>
-    <script defer src="./agy_providers.js?v=3.2.0"></script>
-    <script defer src="./agy_paths.js?v=3.2.0"></script>
+    <script>
+(function () {
+  "use strict";
+
+  var previousSource = null;
+  var previousTime = -Infinity;
+
+  function settingsBack() {
+    if (typeof window.__agySettingsStepBack === "function") {
+      window.__agySettingsStepBack();
+      return true;
+    }
+    // Settings can be in its entrance or exit animation before React mounts
+    // its mobile stack. In that interval Back must not pop browser history.
+    return new URLSearchParams(window.location.search).get("settingsOpen") === "true";
+  }
+
+  function chatBack() {
+    if (typeof window.__agyChatProjectsBack === "function") return window.__agyChatProjectsBack();
+    var arrow = document.querySelector("[data-testid='mobile-back-to-home']");
+    if (!arrow || arrow.disabled || !arrow.getClientRects().length) return false;
+    arrow.click();
+    return true;
+  }
+
+  function dispatchBack(source) {
+    var now = performance.now();
+    if (previousSource !== source && now - previousTime < 300) return true;
+    if (window.__agySshClose?.()) return true;
+    if (!window.__agyComposerPopovers?.cancel() && !window.__agyPathsClose?.() && !window.__agyContextClose?.() &&
+        !window.__agyShieldClose?.()) {
+      if (!window.__agySubagentsClose?.() && !settingsBack() && !chatBack()) return false;
+    }
+    previousSource = source;
+    previousTime = now;
+    return true;
+  }
+
+  window.__agyNavigateBack = function () { return dispatchBack("android"); };
+  window.__agyBack = window.__agyNavigateBack;
+
+  var gesture = null;
+  window.addEventListener("touchstart", function (event) {
+    gesture = null;
+    if (event.touches.length !== 1) return;
+    var touch = event.touches[0];
+    var direction = touch.clientX <= 35 ? 1 : touch.clientX >= window.innerWidth - 35 ? -1 : 0;
+    if (direction) gesture = { id:touch.identifier, x:touch.clientX, y:touch.clientY, direction:direction };
+  }, { capture:true, passive:true });
+
+  window.addEventListener("touchcancel", function () { gesture = null; }, { capture:true, passive:true });
+  window.addEventListener("touchend", function (event) {
+    var start = gesture;
+    gesture = null;
+    if (!start || event.touches.length) return;
+    var touch = Array.from(event.changedTouches).find(function (item) { return item.identifier === start.id; });
+    if (!touch) return;
+    var dx = (touch.clientX - start.x) * start.direction;
+    var dy = Math.abs(touch.clientY - start.y);
+    if (dx > 55 && dy < 70 && dx > dy * 1.5 && dispatchBack("swipe") && event.cancelable) {
+      event.preventDefault();
+    }
+  }, { capture:true, passive:false });
+})();
+    </script>
+    <script defer src="./agy_providers.js?v=leostryx-3.2.1"></script>
+    <link rel="stylesheet" href="./agy_remote_control.css?v=leostryx-r82-api-dropdown">
+    <script defer src="./agy_remote_session.js?v=remote-chat-47-r31"></script>
+    <script defer src="./agy_select.js?v=leostryx-r73"></script>
+    <script defer src="./agy_remote_control.js?v=leostryx-r74"></script>
+    <script defer src="./agy_ssh.js?v=leostryx-r89-models-refresh"></script>
+    <script defer src="./generated/main.js?v=leostryx-3.2.1"></script>
+    <script>
+(function () {
+  "use strict";
+
+  const boxSelector = "[data-testid='agent-input-box']";
+  let pending = null;
+  let requestId = 0;
+  let fullHeight = 0;
+  let baselineWidth = 0;
+
+  function focusedEditor() {
+    const el = document.activeElement;
+    return el?.closest(boxSelector) && (el.isContentEditable || el.matches("textarea,input")) ? el : null;
+  }
+
+  function viewport() {
+    const visual = window.visualViewport;
+    const top = visual?.offsetTop || 0;
+    return {
+      top, bottom: Math.min(window.innerHeight, top + (visual?.height || window.innerHeight)),
+      left: visual?.offsetLeft || 0, width: visual?.width || window.innerWidth
+    };
+  }
+
+  function rememberViewport() {
+    const {top,bottom,width} = viewport();
+    if (Math.abs(width - baselineWidth) > 20) {
+      baselineWidth = width;
+      fullHeight = 0;
+    }
+    fullHeight = Math.max(fullHeight,bottom-top);
+  }
+
+  function cancel() {
+    if (!pending) return false;
+    cancelAnimationFrame(pending.frame);
+    pending = null;
+    return true;
+  }
+
+  function waitForLayout(id) {
+    if (pending?.id !== id) return;
+    const state = pending;
+    if (!state.box.isConnected || performance.now() > state.deadline) { cancel(); return; }
+    const view = viewport();
+    const rect = state.box.getBoundingClientRect();
+    const layout = [view.top,view.bottom,view.width,rect.top,rect.left,rect.width].map(Math.round).join("|");
+    if (state.layout !== layout) {
+      state.layout = layout;
+      state.stableSince = performance.now();
+    }
+    const sameWidth = Math.abs(view.width - state.width) <= 20;
+    const recovered = !state.expectedHeight || view.bottom-view.top >= state.expectedHeight-80;
+    if (!sameWidth) { cancel(); return; }
+    if (state.imeHidden && recovered && rect.width > 0 && performance.now() - state.stableSince >= 70) {
+      const button = state.box.querySelector(state.selector);
+      cancel();
+      if (button) state.open(button,state.box);
+      return;
+    }
+    state.frame = requestAnimationFrame(() => waitForLayout(id));
+  }
+
+  window.__agyComposerImeClosed = function (id, hidden) {
+    if (pending?.id !== id) return;
+    if (!hidden) { cancel(); return; }
+    pending.imeHidden = true;
+    pending.stableSince = performance.now();
+  };
+
+  function request(button, selector, open) {
+    const box = button.closest(boxSelector);
+    if (!box) return;
+    const same = pending?.box === box && pending.selector === selector;
+    cancel();
+    if (same) return;
+    const editor = focusedEditor();
+    rememberViewport();
+    const view = viewport();
+    const reduced = view.bottom-view.top < fullHeight-80;
+    const native = window.Android?.dismissComposerKeyboard;
+    const token = window.__AG_NATIVE_BRIDGE_TOKEN__;
+    if (!native && !editor && !reduced) { open(button,box); return; }
+
+    requestId = requestId % 0x7ffffffe + 1;
+    const id = requestId;
+    pending = { id,box,selector,open,width:view.width,expectedHeight:reduced?fullHeight:0,
+      imeHidden:false,deadline:performance.now()+3000,stableSince:performance.now() };
+    editor?.blur();
+    let nativeAccepted = false;
+    try {
+      if (native && token) nativeAccepted = !!window.Android.dismissComposerKeyboard(token,id);
+    } catch (_) {}
+    if (!nativeAccepted) pending.imeHidden = true;
+    pending.frame = requestAnimationFrame(() => waitForLayout(id));
+  }
+
+  function place(panel,box) {
+    if (!box?.isConnected) return false;
+    const r = box.getBoundingClientRect();
+    const v = viewport();
+    const chat = box.closest("[data-testid='conversation-view']");
+    const top = Math.max(v.top,chat?.getBoundingClientRect().top ?? v.top)+8;
+    const bottom = Math.min(r.top-6,v.bottom-8);
+    const width = Math.floor(Math.min(r.width,v.width-8));
+    if (width <= 0 || bottom <= top) return false;
+    const left = Math.max(v.left+4,Math.min(r.left,v.left+v.width-width-4));
+    for (const [key,value] of Object.entries({
+      width:width+"px",left:Math.round(left)+"px",right:"auto",top:"auto",
+      bottom:Math.ceil(window.innerHeight-bottom)+"px","max-height":Math.floor(bottom-top)+"px"
+    })) panel.style.setProperty(key,value,"important");
+    return true;
+  }
+
+  function watch(box, update) {
+    const visual = window.visualViewport;
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(update) : null;
+    observer?.observe(box);
+    window.addEventListener("resize",update);
+    visual?.addEventListener("resize",update);
+    visual?.addEventListener("scroll",update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize",update);
+      visual?.removeEventListener("resize",update);
+      visual?.removeEventListener("scroll",update);
+    };
+  }
+
+  rememberViewport();
+  window.addEventListener("resize",rememberViewport,{passive:true});
+  window.visualViewport?.addEventListener("resize",rememberViewport,{passive:true});
+  document.addEventListener("pointerdown",event => {
+    if (pending && !event.target.closest?.(pending.selector)) cancel();
+  },true);
+  document.addEventListener("focusin",() => {
+    if (focusedEditor()) { cancel(); rememberViewport(); }
+  },true);
+  window.__agyComposerPopovers = { request,place,watch,cancel };
+})();
+    </script>
+    <script defer src="./agy_ru.js?v=leostryx-3.2.1"></script>
+    <script defer src="./agy_i18n.js?v=3.2.47-mcp"></script>
+    <script defer src="./agy_compactor.js?v=3.2.0"></script>
+    <script defer src="./agy_shield.js?v=leostryx-r85"></script>
+    <script defer src="./agy_tools.js?v=donation-copy-r63"></script>
+    <script defer src="./agy_paths.js?v=back-stack-47-r27"></script>
     <script defer src="./agy_media.js?v=3.2.0"></script>
     <script defer src="./agy_player.js?v=3.2.0"></script>
-    <script defer src="./agy_mcp.js?v=3.2.0"></script>
-    <script defer src="./agy_customizations.js?v=3.2.0"></script>
-    <script defer src="./agy_dictation.js?v=3.2.0"></script>
-    <script defer src="./agy_fun_notify.js?v=3.2.0"></script>
-    <script defer src="./agy_brand.js?v=3.2.0"></script>
-    <script defer src="./agy_resilient.js?v=3.2.0"></script>
+    <script defer src="./agy_mcp.js?v=settings-dialogs-47-r6"></script>
+    <script defer src="./agy_customizations.js?v=r87-subagent-models"></script>
+    <script defer src="./agy_dictation.js?v=dictation-47-r23"></script>
+    <script defer src="./agy_fun_notify.js?v=fun-migration-47-r5"></script>
+    <script defer src="./agy_brand.js?v=text47d"></script>
+    <script defer src="./agy_resilient.js?v=leostryx-r89-net-banner2"></script>
   </body>
 </html>

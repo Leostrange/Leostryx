@@ -345,7 +345,17 @@ AGY_PKG_FETCH_EOF
         fi
     fi
     while :; do
-        "$@" && return 0 || rc=$?
+        # Bound a stalled install in the native process, not just in the UI.
+        # The next queued item starts only after this command has exited.
+        if { [ "${1:-}" = pkg ] && [ "${2:-}" = install ]; } || { [ "${1:-}" = npm ] && [ "${2:-}" = install ]; }; then
+            timeout --signal=TERM --kill-after=15s 900 "$@" && return 0 || rc=$?
+        else
+            "$@" && return 0 || rc=$?
+        fi
+        if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            step "installation timed out; continuing with the next selected component"
+            return "$rc"
+        fi
         if [ "$rc" -eq 44 ]; then
             if [ "$refreshed" -eq 0 ] && [ "${1:-}" = pkg ] && [ "${2:-}" = install ]; then
                 refreshed=1
@@ -660,14 +670,11 @@ op_status() {
         say "@@agp-cached $ac"
     done
     local IDX="$PREFIX/var/lib/pkg/index" DB="$PREFIX/var/lib/pkg/installed"
-    # Ensure TSV index exists if Packages file is available; fetch index if missing
+    # Reuse the local package lists. Downloads are handled by install or index.
     if [ -z "$(ls "$IDX"/repo.*.tsv 2>/dev/null)" ]; then
         for f in "$IDX"/repo.*.Packages "$HOME"/.pkg/index/repo.*.Packages; do
             [ -s "$f" ] && awk -f "$PREFIX/libexec/pkg/lib/index.awk" "$f" > "${f%.Packages}.tsv" 2>/dev/null || true
         done
-    fi
-    if [ -z "$(ls "$IDX"/repo.*.tsv "$IDX"/repo.*.Packages 2>/dev/null)" ]; then
-        ensure_index 2>/dev/null || true
     fi
     local names="${ARG//,/ }"
     {
@@ -703,7 +710,6 @@ op_status() {
     if [ -x "$HOME/flutter_sdk/bin/flutter" ] && [ -x "$HOME/flutter_sdk/bin/cache/dart-sdk/bin/dart" ] && [ -f "$HOME/flutter_sdk/bin/cache/flutter_tools.snapshot" ]; then say "@@special flutter ok"; else say "@@special flutter -"; fi
     command -v pnpm >/dev/null 2>&1 && say "@@npm pnpm ok" || say "@@npm pnpm -"
     command -v tsc  >/dev/null 2>&1 && say "@@npm typescript ok" || say "@@npm typescript -"
-    scan_broken
     say "@@done"
 }
 op_index() { step "pkg update"; pkg_retry pkg update || fail "pkg update"; say "@@done"; }
@@ -832,7 +838,7 @@ op_npm() {
     done
     step "npm install -g$pkgs"
     # shellcheck disable=SC2086
-    pkg_retry npm install -g --fetch-retries=5 --fetch-retry-maxtimeout=60000$pkgs || fail "npm install"
+    pkg_retry npm install -g --fetch-retries=5 --fetch-retry-maxtimeout=60000 $pkgs || fail "npm install: $ARG"
     step "Fix paths in npm tools"
     agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" || fail "fix paths"
     refresh_bridges
@@ -1261,23 +1267,23 @@ agp_pick_auto() { # -> AGP version requested by the current project
 }
 gradle_pick_auto() { # -> prints version to stdout, rc!=0 on failure
     # 0) Явное закрепление версии проектом (.agy-toolchain)
-    local v
+    local v=""
     v="$(toolchain_pin gradle)"
     case "$v" in [0-9]*) echo "$v"; return 0 ;; esac
     # 1) Gradle wrapper проекта (в cwd или в AGY_PROJECT_DIR)
-    local props f
+    local props="" f=""
     for f in "$PWD/gradle/wrapper/gradle-wrapper.properties" "$(agy_project_dir)/gradle/wrapper/gradle-wrapper.properties"; do
         if [ -r "$f" ]; then
             props="$f"; break
         fi
     done
     if [ -n "$props" ]; then
-        local wv
+        local wv=""
         wv="$(sed -n 's|^distributionUrl=.*gradle-\([0-9][0-9.]*\)-.*zip$|\1|p' "$props" | head -n1)"
         case "$wv" in [0-9]*) echo "$wv"; return 0 ;; esac
     fi
     # 2) Заметка AGP (постоянный файл состояния -> AGENTS.md) -> минимальный Gradle
-    local agp gmin
+    local agp="" gmin=""
     agp="$(toolchain_pin agp)"
     [ -n "$agp" ] || agp="$(agp_read_state)"
     [ -n "$agp" ] || agp="$(sed -n 's/^# AGY-AGP: \([0-9][0-9.]*\)$/\1/p' "$AGENTS_TEMPLATE" 2>/dev/null | head -n1)"
@@ -1287,7 +1293,7 @@ gradle_pick_auto() { # -> prints version to stdout, rc!=0 on failure
     esac
     if [ -n "$gmin" ]; then echo "$gmin"; return 0; fi
     # 3) Последняя стабильная из официального реестра версий
-    local latest
+    local latest=""
     latest="$(curl -fsSL --max-time 20 https://services.gradle.org/versions/current 2>/dev/null \
         | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' | head -n1)"
     case "$latest" in [0-9]*) echo "$latest"; return 0 ;; esac
@@ -1374,8 +1380,11 @@ tasks.register('fetchAgp') {
 }
 AGY_AGP_BUILD
     log="$PREFIX/tmp/agy-agp-$agp.log"
-    "$GRDIST/gradle-$gv/bin/gradle" -p "$dir" fetchAgp --no-daemon --console=plain -q > "$log" 2>&1
-    rc=$?
+    # Stream Gradle progress to the job log. A silent background download used
+    # to look frozen in the UI, while later selected components waited behind it.
+    timeout --signal=TERM --kill-after=15s 1800 \
+        "$GRDIST/gradle-$gv/bin/gradle" -p "$dir" fetchAgp --no-daemon --console=plain --info 2>&1 | tee "$log"
+    rc=${PIPESTATUS[0]}
     if [ "$rc" -ne 0 ]; then
         say "$(L "Последние строки журнала Gradle:" "Last Gradle log lines:")"
         tail -n 15 "$log" 2>/dev/null
@@ -1556,8 +1565,18 @@ op_verify() {
         local name="$1"; shift
         local out code tmp="$PREFIX/tmp/agy-verify-$$-$name"
         mkdir -p "$PREFIX/tmp"
-        "$@" >"$tmp" 2>&1; code=$?
-        out="$(head -n 2 "$tmp" | tr '\n' ' ')"; rm -f "$tmp"
+        # A hanging tool (flutter's first run, a JVM waiting on a lock) used to
+        # block the whole queue: the panel stayed on "Checking…" with no way out.
+        if command -v timeout >/dev/null 2>&1; then
+            timeout 120 "$@" >"$tmp" 2>&1; code=$?
+        else
+            "$@" >"$tmp" 2>&1; code=$?
+        fi
+        # Every JVM tool prints "Picked up JAVA_TOOL_OPTIONS/_JAVA_OPTIONS" on
+        # stderr before its own output. Those two lines would fill the two
+        # lines reported here and hide the actual version, so drop them.
+        out="$(grep -v '^Picked up ' "$tmp" | head -n 2 | tr '\n' ' ')"; rm -f "$tmp"
+        if [ "$code" -eq 124 ]; then out="timed out after 120s"; fi
         if [ "$code" -eq 0 ]; then
             printf '@@ok %s %s\n' "$name" "$out"; ok=$((ok+1))
         else
@@ -1579,7 +1598,8 @@ op_verify() {
             local t v
             for t in node npm python python3 git curl openssl ffmpeg ffprobe tesseract \
                      magick convert numpy kotlin gradle mvn cmake clang aapt aapt2 aidl \
-                     zipalign d8 apksigner apktool jadx adb rustc go dart tsc pnpm flutter; do
+                     zipalign d8 apksigner apktool jadx smali baksmali potrace \
+                     adb rustc go dart tsc pnpm flutter; do
                 command -v "$t" >/dev/null 2>&1 && printf '%s\n' "$t"
             done
             for v in 17 21; do
@@ -1623,6 +1643,13 @@ op_verify() {
             apksigner) chk apksigner apksigner --version ;;
             apktool) chk apktool apktool -version ;;
             jadx)    chk jadx jadx --version ;;
+            # smali/baksmali/potrace used to fall through to the generic
+            # `command -v` branch, which printed a path and therefore passed
+            # even when the tool could not run. Both are JVM wrappers, so the
+            # version check also proves the launcher and jars resolve.
+            smali)   chk smali smali --version ;;
+            baksmali) chk baksmali baksmali --version ;;
+            potrace) chk potrace potrace --version ;;
             openssl) chk openssl openssl version ;;
             adb)     chk adb adb version ;;
             sdk)     chk sdk sdkmanager --sdk_root="$SDK" --version ;;
@@ -1635,6 +1662,9 @@ op_verify() {
             ffprobe) chk ffprobe ffprobe -version ;;
             tesseract) chk tesseract sh -c '[ -n "${TESSDATA_PREFIX:-}" ] || [ ! -d "$PREFIX/share/tessdata" ] || export TESSDATA_PREFIX="$PREFIX/share/tessdata"; tesseract --version 2>&1 | head -n1; langs="$(tesseract --list-langs 2>&1 | tail -n +2 | tr "\n" " " | sed "s/ *$//")"; [ -n "$langs" ] || { echo "no language data in ${TESSDATA_PREFIX:-<compiled-in path>}"; exit 1; }; echo "langs: $(echo $langs | cut -c1-80)"' ;;
             magick|imagemagick) chk magick sh -c 'magick -version 2>/dev/null | head -n1 || convert -version | head -n1; o="$PREFIX/tmp/agy-im-$$.png"; magick -size 16x16 xc:red "$o" 2>/dev/null || convert -size 16x16 xc:red "$o"; [ -s "$o" ] && rm -f "$o" && echo "render ok"' ;;
+            pillow) chk pillow python -c 'from PIL import Image; from io import BytesIO; Image.new("RGB", (2, 2)).save(BytesIO(), format="GIF"); print("GIF encode OK")' ;;
+            gifsicle) chk gifsicle gifsicle --version ;;
+            pycairo) chk pycairo python -c 'import cairo; from io import BytesIO; cairo.ImageSurface(cairo.FORMAT_ARGB32, 2, 2).write_to_png(BytesIO()); print("PNG encode OK")' ;;
             numpy)   chk numpy python -c 'import numpy; print("numpy", numpy.__version__)' ;;
             flutter) chk flutter sh -c '[ -x "$HOME/flutter_sdk/bin/flutter" ] && "$HOME/flutter_sdk/bin/flutter" --version 2>&1 | head -n1' ;;
             dart)    chk dart dart --version ;;
@@ -1657,6 +1687,10 @@ op_mcp() {
     local cfg="$HOME/.gemini/config/mcp_config.json"
     local node_exec="$HOME/runtime/bin/node"
     [ -x "$node_exec" ] || node_exec="$PREFIX/bin/node"
+    local npm_modules
+    npm_modules="$(npm root -g 2>/dev/null | head -n 1)"
+    [ -d "$npm_modules" ] || npm_modules="$PREFIX/lib/node_modules"
+    export AGY_MCP_NPM_ROOT="$npm_modules"
 
     case "$cmd" in
         status)
@@ -1685,18 +1719,18 @@ PYPROXY
             step "Checking MCP components and servers"
             command -v node >/dev/null 2>&1 && say "@@mcp_comp node ok $(node -v 2>/dev/null)" || say "@@mcp_comp node - missing"
             command -v npm >/dev/null 2>&1 && say "@@mcp_comp npm ok $(npm -v 2>/dev/null)" || say "@@mcp_comp npm - missing"
-            [ -f "$PREFIX/lib/node_modules/@modelcontextprotocol/server-sequential-thinking/dist/index.js" ] && say "@@mcp_comp sequential ok installed" || say "@@mcp_comp sequential - missing"
-            [ -f "$PREFIX/lib/node_modules/@modelcontextprotocol/server-memory/dist/index.js" ] && say "@@mcp_comp memory ok installed" || say "@@mcp_comp memory - missing"
-            [ -f "$PREFIX/lib/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js" ] && say "@@mcp_comp filesystem ok installed" || say "@@mcp_comp filesystem - missing"
-            [ -f "$PREFIX/lib/node_modules/@modelcontextprotocol/server-everything/dist/index.js" ] && say "@@mcp_comp everything ok installed" || say "@@mcp_comp everything - missing"
-            [ -f "$PREFIX/lib/node_modules/exa-mcp-server/dist/stdio.cjs" ] && say "@@mcp_comp exa ok installed" || say "@@mcp_comp exa - missing"
-            [ -f "$PREFIX/lib/node_modules/mcp-remote/dist/proxy.js" ] && say "@@mcp_comp remote ok installed" || say "@@mcp_comp remote - missing"
-            [ -f "$PREFIX/lib/node_modules/@modelcontextprotocol/server-github/dist/index.js" ] && say "@@mcp_comp github ok installed" || say "@@mcp_comp github - missing"
-            [ -f "$PREFIX/lib/node_modules/@upstash/context7-mcp/dist/index.js" ] && say "@@mcp_comp context7 ok installed" || say "@@mcp_comp context7 - missing"
-            [ -f "$PREFIX/lib/node_modules/@modelcontextprotocol/server-brave-search/dist/index.js" ] && say "@@mcp_comp brave ok installed" || say "@@mcp_comp brave - missing"
-            [ -f "$PREFIX/lib/node_modules/@utcp/mcp-bridge/dist/index.js" ] && say "@@mcp_comp utcp_bridge ok installed" || say "@@mcp_comp utcp_bridge - missing"
+            [ -f "$npm_modules/@modelcontextprotocol/server-sequential-thinking/dist/index.js" ] && say "@@mcp_comp sequential ok installed" || say "@@mcp_comp sequential - missing"
+            [ -f "$npm_modules/@modelcontextprotocol/server-memory/dist/index.js" ] && say "@@mcp_comp memory ok installed" || say "@@mcp_comp memory - missing"
+            [ -f "$npm_modules/@modelcontextprotocol/server-filesystem/dist/index.js" ] && say "@@mcp_comp filesystem ok installed" || say "@@mcp_comp filesystem - missing"
+            [ -f "$npm_modules/@modelcontextprotocol/server-everything/dist/index.js" ] && say "@@mcp_comp everything ok installed" || say "@@mcp_comp everything - missing"
+            [ -f "$npm_modules/exa-mcp-server/dist/stdio.cjs" ] && say "@@mcp_comp exa ok installed" || say "@@mcp_comp exa - missing"
+            [ -f "$npm_modules/mcp-remote/dist/proxy.js" ] && say "@@mcp_comp remote ok installed" || say "@@mcp_comp remote - missing"
+            [ -f "$npm_modules/@modelcontextprotocol/server-github/dist/index.js" ] && say "@@mcp_comp github ok installed" || say "@@mcp_comp github - missing"
+            [ -f "$npm_modules/@upstash/context7-mcp/dist/index.js" ] && say "@@mcp_comp context7 ok installed" || say "@@mcp_comp context7 - missing"
+            [ -f "$npm_modules/@modelcontextprotocol/server-brave-search/dist/index.js" ] && say "@@mcp_comp brave ok installed" || say "@@mcp_comp brave - missing"
+            [ -f "$npm_modules/@utcp/mcp-bridge/dist/index.js" ] && say "@@mcp_comp utcp_bridge ok installed" || say "@@mcp_comp utcp_bridge - missing"
             for utcp_part in sdk http file; do
-                if [ -f "$PREFIX/lib/node_modules/@utcp/$utcp_part/package.json" ] || [ -f "$PREFIX/lib/node_modules/@utcp/mcp-bridge/node_modules/@utcp/$utcp_part/package.json" ]; then
+                if [ -f "$npm_modules/@utcp/$utcp_part/package.json" ] || [ -f "$npm_modules/@utcp/mcp-bridge/node_modules/@utcp/$utcp_part/package.json" ]; then
                     say "@@mcp_comp utcp_$utcp_part ok installed"
                 else say "@@mcp_comp utcp_$utcp_part - missing"; fi
             done
@@ -1762,26 +1796,32 @@ PY
                 fail "Node.js and npm are required. Install them in Settings > Tools."
             fi
             step "Installing MCP npm packages"
-            pkg_retry npm install -g --fetch-retries=5 --fetch-retry-maxtimeout=60000 \
+            local mcp_pkg mcp_failed=""
+            for mcp_pkg in \
                 @modelcontextprotocol/server-sequential-thinking \
                 @modelcontextprotocol/server-memory \
                 @modelcontextprotocol/server-filesystem \
                 @modelcontextprotocol/server-everything \
                 @modelcontextprotocol/server-brave-search \
-                exa-mcp-server \
-                mcp-remote \
-                @modelcontextprotocol/server-github \
-                @upstash/context7-mcp || fail "npm install mcp packages"
+                exa-mcp-server mcp-remote \
+                @modelcontextprotocol/server-github @upstash/context7-mcp; do
+                step "npm install -g $mcp_pkg"
+                pkg_retry npm install -g --fetch-retries=5 --fetch-retry-maxtimeout=60000 "$mcp_pkg" || {
+                    say "@@warn failed: $mcp_pkg"
+                    mcp_failed="$mcp_failed $mcp_pkg"
+                }
+            done
             step "Fixing tool paths"
-            agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+            agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
             step "Normalizing mcp_config.json with native node paths"
-            python3 - "$cfg" "$PREFIX" "$HOME" <<'PY' || true
+            python3 - "$cfg" "$PREFIX" "$HOME" "$npm_modules" <<'PY' || fail "MCP path configuration failed"
 import json, sys, os
-cfg, prefix, home = sys.argv[1], sys.argv[2], sys.argv[3]
+cfg, prefix, home, nm = sys.argv[1:5]
 node_exec = os.path.join(home, "runtime/bin/node")
 if not os.path.exists(node_exec):
     node_exec = os.path.join(prefix, "bin/node")
-nm = os.path.join(prefix, "lib/node_modules")
+if not os.path.isdir(nm):
+    raise RuntimeError("npm global modules directory is missing: " + nm)
 env_std = {
     "LD_LIBRARY_PATH": os.path.join(prefix, "lib"),
     "PATH": f"{prefix}/bin:{home}/runtime/bin:/system/bin",
@@ -1873,6 +1913,7 @@ with open(tmp, "w") as f:
 os.replace(tmp, cfg)
 print("Config normalized successfully.")
 PY
+            [ -z "$mcp_failed" ] || fail "MCP packages not installed:$mcp_failed"
             say "@@done"
             ;;
         install)
@@ -1880,47 +1921,47 @@ PY
                 sequential)
                     step "Installing @modelcontextprotocol/server-sequential-thinking"
                     pkg_retry npm install -g @modelcontextprotocol/server-sequential-thinking || fail "npm install sequential"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 memory)
                     step "Installing @modelcontextprotocol/server-memory"
                     pkg_retry npm install -g @modelcontextprotocol/server-memory || fail "npm install memory"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 filesystem)
                     step "Installing @modelcontextprotocol/server-filesystem"
                     pkg_retry npm install -g @modelcontextprotocol/server-filesystem || fail "npm install filesystem"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 everything)
                     step "Installing @modelcontextprotocol/server-everything"
                     pkg_retry npm install -g @modelcontextprotocol/server-everything || fail "npm install everything"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 context7)
                     step "Installing @upstash/context7-mcp"
                     pkg_retry npm install -g @upstash/context7-mcp || fail "npm install context7"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 brave)
                     step "Installing @modelcontextprotocol/server-brave-search"
                     pkg_retry npm install -g @modelcontextprotocol/server-brave-search || fail "npm install brave"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 exa)
                     step "Installing exa-mcp-server"
                     pkg_retry npm install -g exa-mcp-server || fail "npm install exa"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 remote)
                     step "Installing mcp-remote"
                     pkg_retry npm install -g mcp-remote || fail "npm install mcp-remote"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 github)
                     step "Installing @modelcontextprotocol/server-github"
                     pkg_retry npm install -g @modelcontextprotocol/server-github || fail "npm install github"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 gopls)
                     fail "Install Go tools in Settings > Tools"
@@ -1933,7 +1974,7 @@ PY
                     pkg_retry npm install -g --fetch-retries=5 --fetch-retry-maxtimeout=60000 \
                         @utcp/mcp-bridge || fail "npm install utcp"
                     [ -f "$PREFIX/lib/node_modules/@utcp/mcp-bridge/dist/index.js" ] || fail "UTCP bridge entry point not found after install"
-                    agy-fix-paths "$PREFIX/bin" "$PREFIX/lib/node_modules" 2>/dev/null || true
+                    agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
                 *)
                     fail "unknown package: $rest"
@@ -2022,7 +2063,7 @@ s = srvs.setdefault(srv, {})
 node_exec = os.path.join(home, "runtime/bin/node")
 if not os.path.exists(node_exec):
     node_exec = os.path.join(prefix, "bin/node")
-nm = os.path.join(prefix, "lib/node_modules")
+nm = os.environ.get("AGY_MCP_NPM_ROOT") or os.path.join(prefix, "lib/node_modules")
 env_std = {
     "LD_LIBRARY_PATH": os.path.join(prefix, "lib"),
     "PATH": f"{prefix}/bin:{home}/runtime/bin:/system/bin",
@@ -2078,7 +2119,7 @@ s = srvs.setdefault(srv, {})
 node_exec = os.path.join(home, "runtime/bin/node")
 if not os.path.exists(node_exec):
     node_exec = os.path.join(prefix, "bin/node")
-nm = os.path.join(prefix, "lib/node_modules")
+nm = os.environ.get("AGY_MCP_NPM_ROOT") or os.path.join(prefix, "lib/node_modules")
 env_std = {
     "LD_LIBRARY_PATH": os.path.join(prefix, "lib"),
     "PATH": f"{prefix}/bin:{home}/runtime/bin:/system/bin",
@@ -2142,7 +2183,7 @@ cfg, prefix, home = sys.argv[1], sys.argv[2], sys.argv[3]
 node_exec = os.path.join(home, "runtime/bin/node")
 if not os.path.exists(node_exec):
     node_exec = os.path.join(prefix, "bin/node")
-nm = os.path.join(prefix, "lib/node_modules")
+nm = os.environ.get("AGY_MCP_NPM_ROOT") or os.path.join(prefix, "lib/node_modules")
 env_std = {
     "LD_LIBRARY_PATH": os.path.join(prefix, "lib"),
     "PATH": f"{prefix}/bin:{home}/runtime/bin:/system/bin",
@@ -2556,7 +2597,8 @@ if enabled_custom_agents:
         "# Custom User Subagents Registry",
         "",
         "The user has configured the following custom subagents in `~/.gemini/config/agents/`.",
-        "To use any of these custom subagents, first register it in the current conversation with `define_subagent` (reading its full system prompt from the file path or using the summary below) and then launch it with `invoke_subagent`:",
+        "Each subagent has its own model. When you call `define_subagent`, set `model` to the value below and do not replace it with the parent chat model.",
+        "Roles are split on purpose: a review agent and a docs agent must not run on the same model unless both are explicitly `inherit`.",
         ""
     ]
     for aname, atitle, amodel, awrite, amcp, asub, adesc, ap in enabled_custom_agents:
@@ -2593,6 +2635,10 @@ write_en = "true" if (len(parts) <= 4 or parts[4].strip() == "1") else "false"
 mcp_en = "true" if (len(parts) <= 5 or parts[5].strip() == "1") else "false"
 sub_en = "true" if (len(parts) > 6 and parts[6].strip() == "1") else "false"
 body = base64.b64decode(parts[7]).decode("utf-8").strip() if len(parts) > 7 and parts[7] else ""
+aliases = {"inherit", "pro", "flash", "flash_lite"}
+body = "\n".join(line for line in body.splitlines() if not line.startswith("leostryx-subagent-model:")).strip()
+if model not in aliases:
+    body = "leostryx-subagent-model: %s\n\n%s" % (model, body)
 
 agents_dir = os.path.join(cfg_dir, "agents")
 os.makedirs(agents_dir, exist_ok=True)
@@ -2842,6 +2888,45 @@ description: >-
 with open(agent_md, "w", encoding="utf-8") as f:
     f.write(content)
 print("Preset subagent installed:", agent_md)
+PY
+            say "@@done"
+            ;;
+        assign-models)
+            python3 - "$cfg_dir" "$rest" <<'PY' || fail "assign-models failed"
+import glob, os, re, sys
+
+cfg_dir, raw = sys.argv[1], sys.argv[2]
+aliases = {"inherit", "pro", "flash", "flash_lite"}
+models = [item.strip() for item in re.split(r"[|\n]", raw) if item.strip() and item.strip() not in aliases]
+if len(models) < 2:
+    print("Need at least two provider models")
+    sys.exit(1)
+priority = ["code-reviewer", "security-auditor", "android-debugger", "test-engineer", "docs-architect"]
+agents = glob.glob(os.path.join(cfg_dir, "agents", "*.md"))
+
+def rank(path):
+    name = os.path.splitext(os.path.basename(path))[0]
+    return (priority.index(name) if name in priority else 100, name)
+
+for index, path in enumerate(sorted(agents, key=rank)):
+    model = models[index % len(models)]
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        content = handle.read()
+    match = re.search(r"^---\s*\n(.*?)\n---(.*)", content, re.DOTALL)
+    if not match:
+        continue
+    front, body = match.group(1), match.group(2)
+    if re.search(r"^model:\s*.+$", front, re.MULTILINE):
+        front = re.sub(r"^model:\s*.+$", "model: " + model, front, count=1, flags=re.MULTILINE)
+    else:
+        front = "model: " + model + "\n" + front
+    kept = [line for line in body.splitlines() if not line.startswith("leostryx-subagent-model:")]
+    body = ("leostryx-subagent-model: %s\n\n" % model) + "\n".join(kept).strip() + "\n"
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        handle.write("---\n" + front.strip() + "\n---\n\n" + body)
+    os.replace(temp, path)
+    print("Assigned", os.path.basename(path), model)
 PY
             say "@@done"
             ;;
@@ -3124,6 +3209,24 @@ os.makedirs(plugins_dir, exist_ok=True)
 target_dir = os.path.join(plugins_dir, pname)
 
 presets = {
+    "chat-illustrations": {
+        "name": "Chat Illustrations",
+        "desc": "Render generated images and animated HTML directly in chat.",
+        "skills": {
+            "chat-illustrations": (
+                "Use when asked to generate an image, illustrate a story, or show animated slides directly in chat.",
+                """# Illustrations in chat
+
+- If your profile exposes the image-generator subagent, use invoke_subagent with that agent for generated artwork. Use only tools and permissions available in the current profile.
+- For diagrams, slides, or procedural illustrations, use Python with Pillow (the Illustration generator preset in Settings > Tools). Save the PNG or GIF in the current conversation's artifacts directory, using the actual path provided by the environment.
+- Display the saved image in the final message using Markdown, such as ![Illustration](file:///absolute/path/to/artifacts/illustration.png). Use the real saved path and verify the file exists.
+- For interactive slides, return a complete self-contained HTML document in an interactive-html fenced block, or save it and return <agent-embed src="file:///absolute/path/to/artifacts/slides.html"></agent-embed>. Keep CSS and JavaScript inline. Include image bytes as data URLs inside the HTML if the slides need those images. Keep local PNG files alongside the slides for reuse.
+- Build the slides to work with no local HTTP server, CDN, or external stylesheet. Include buttons for touch navigation and visible slide captions.
+- If neither the image-generator subagent nor the local drawing tools are available, explain which prerequisite is missing.
+"""
+            )
+        }
+    },
     "google-workspace": {
         "name": "Google Workspace & Cloud",
         "desc": "Инструменты для работы с Google Docs, Sheets, Slides, Drive и Cloud API.",

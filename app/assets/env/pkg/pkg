@@ -262,15 +262,26 @@ cmd_remove() {
     for name in "${pkgs[@]}"; do
         if ! db_exists "$name"; then warn "Package '$name' is not installed, so not removed"; continue; fi
         printf 'Removing %s (%s) ...\n' "$name" "$(db_get "$name" version)"
-        db_files "$name" | while IFS= read -r p; do
-            [ -n "$p" ] || continue
-            rm -f "$PREFIX/$p"
-            dir="$(dirname "$p")"
-            while [ "$dir" != "." ] && [ -n "$dir" ]; do
-                rmdir "$PREFIX/$dir" 2>/dev/null || break
-                dir="$(dirname "$dir")"
-            done
-        done
+        # db_files returns the *path* of the .files entry, not the list itself.
+        # Reading it as a stream used to iterate over the single path string,
+        # so `rm -f` always missed and removal silently deleted nothing while
+        # still reporting success.
+        local flist; flist="$(db_files "$name")"
+        if [ -f "$flist" ]; then
+            while IFS= read -r p; do
+                [ -n "$p" ] || continue
+                # The .files list contains directories as well (bin, share,
+                # share/java, ...). They are cleaned by the upward rmdir pass
+                # below; running rm -f on them would only print an error.
+                [ -d "$PREFIX/$p" ] && [ ! -L "$PREFIX/$p" ] && continue
+                rm -f "$PREFIX/$p"
+                dir="$(dirname "$p")"
+                while [ "$dir" != "." ] && [ -n "$dir" ]; do
+                    rmdir "$PREFIX/$dir" 2>/dev/null || break
+                    dir="$(dirname "$dir")"
+                done
+            done < "$flist"
+        fi
         db_remove "$name"
     done
 }

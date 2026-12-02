@@ -1,0 +1,10 @@
+Package: smali
+Version: 2.5.2
+Architecture: all
+Installed-Size: 4719
+Section: devel
+Depends: openjdk-21 | openjdk-17
+Filename: pool/main/s/smali/smali_2.5.2_all.deb
+Size: 4314440
+SHA256: 7f29fc5c953ad8e5eaf5c55547995422818d0b539c552f6e2527b05700f1e127
+Description: smali/baksmali - DEX assembler and disassembler (2.5.2)

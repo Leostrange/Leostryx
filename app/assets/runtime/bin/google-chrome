@@ -2,6 +2,13 @@
 # AGY URL opener shim (xdg-open / open / sensible-browser).
 # Dispatches URLs to Android Activity Manager & CoreProcessSupervisor.
 
+# This command opens URLs; it has no browser rendering engine.
+for arg in "$@"; do
+  case "$arg" in
+    -*) echo "This command only opens URLs. Browser flags and headless rendering are unsupported." >&2; exit 2 ;;
+  esac
+done
+
 unset LD_PRELOAD
 unset LD_LIBRARY_PATH
 
@@ -31,7 +38,7 @@ if [ -z "$URL" ]; then
   done
 fi
 
-[ -z "$URL" ] && exit 0
+[ -z "$URL" ] && { echo "Expected a URL to open." >&2; exit 2; }
 
 # Primary channel: output to stdout captured by CoreProcessSupervisor
 echo "AGY_OPEN_URL=$URL"

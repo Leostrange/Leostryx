@@ -37,9 +37,16 @@ var state = {
 function fromClassList() {
   try {
     var body = doc && doc.body;
+    var root = doc && doc.documentElement;
     if (body && body.classList) {
+      if (body.classList.contains('theme-oled')) return 'oled';
       if (body.classList.contains('theme-light')) return 'light';
       if (body.classList.contains('theme-dark')) return 'dark';
+    }
+    if (root && root.classList) {
+      if (root.classList.contains('theme-oled')) return 'oled';
+      if (root.classList.contains('theme-light')) return 'light';
+      if (root.classList.contains('theme-dark')) return 'dark';
     }
   } catch (e) { /* ignore */ }
   return null;
@@ -68,36 +75,117 @@ function resolveTheme() {
 /**
  * patches/theme_sync/notify.js - push the resolved theme to native Android.
  */
-function notify() {
-  var theme = resolveTheme();
-  if (theme === state.last) return theme;
-  state.last = theme;
+function applyThemeDirect(theme) {
+  if (!theme) theme = resolveTheme();
+  var isDark = (theme === 'dark' || theme === 'oled');
+  var resolvedTheme = isDark ? (theme === 'oled' ? 'oled' : 'dark') : 'light';
+  var nativeTheme = isDark ? 'dark' : 'light';
+
+  state.last = resolvedTheme;
   state.notifications++;
+
   try {
-    var isDark = (theme === 'dark');
-    document.documentElement.classList.toggle('dark', isDark);
-    document.documentElement.classList.toggle('light', !isDark);
-    document.documentElement.style.colorScheme = theme;
+    var root = doc && doc.documentElement;
+    var body = doc && doc.body;
+
+    if (root) root.classList.add('theme-transition-lock');
+    if (body) body.classList.add('theme-transition-lock');
+
+    if (root) {
+      root.classList.toggle('dark', isDark);
+      root.classList.toggle('light', !isDark);
+      root.classList.toggle('theme-dark', isDark);
+      root.classList.toggle('theme-light', !isDark);
+      if (theme === 'oled') {
+        root.classList.add('theme-oled');
+      } else {
+        root.classList.remove('theme-oled');
+      }
+      root.style.colorScheme = isDark ? 'dark' : 'light';
+    }
+
+    if (body) {
+      body.classList.toggle('dark', isDark);
+      body.classList.toggle('dark-theme', isDark);
+      body.classList.toggle('theme-dark', isDark);
+      body.classList.toggle('theme-light', !isDark);
+      if (theme === 'oled') {
+        body.classList.add('theme-oled');
+      } else {
+        body.classList.remove('theme-oled');
+      }
+    }
   } catch (e) { /* ignore */ }
+
   try {
     if (typeof window.__agyUpdateGlassTheme === 'function') {
       window.__agyUpdateGlassTheme();
     }
   } catch (e) { /* ignore */ }
+
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        try {
+          var root = doc && doc.documentElement;
+          var body = doc && doc.body;
+          if (root) root.classList.remove('theme-transition-lock');
+          if (body) body.classList.remove('theme-transition-lock');
+        } catch (_) {}
+      });
+    });
+  }
+
+  return resolvedTheme;
+}
+
+// Only a settings action may persist a preference. During boot the DOM
+// can report a temporary theme while the core restores its palette.
+var selectionFrame = 0;
+function commitSelection(mode) {
+  var visible = mode === 'system' ? document.documentElement.style.colorScheme : mode;
+  applyThemeDirect(visible);
+  cancelAnimationFrame(selectionFrame);
+  selectionFrame = requestAnimationFrame(function () {
+    var bridge = window.Android;
+    if (bridge && typeof bridge.setThemeByUser === 'function') bridge.setThemeByUser(mode);
+    else if (bridge && typeof bridge.setTheme === 'function') bridge.setTheme(mode);
+  });
+}
+
+var paletteTransition;
+var selectionId = 0;
+function transitionSelection(update) {
+  var id = ++selectionId;
+  if (paletteTransition) paletteTransition.skipTransition();
+  var root = doc.documentElement;
+  if (!doc.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    update();
+    return;
+  }
+  root.classList.add('agy-palette-transition');
   try {
-    if (window.Android) {
-      state.hasAndroid = true;
-      if (typeof window.Android.setThemeByUser === 'function') {
-        window.Android.setThemeByUser(theme);
-      } else if (typeof window.Android.setTheme === 'function') {
-        window.Android.setTheme(theme);
+    paletteTransition = doc.startViewTransition(function () {
+      if (id === selectionId) update();
+    });
+    paletteTransition.ready.catch(function () {});
+    paletteTransition.finished.finally(function () {
+      if (id === selectionId) {
+        paletteTransition = null;
+        root.classList.remove('agy-palette-transition');
       }
-      if (typeof window.Android.onVisualThemeChanged === 'function') {
-        window.Android.onVisualThemeChanged(theme);
-      }
-    }
-  } catch (e) { /* never throw into JS */ }
-  return theme;
+    });
+  } catch (_) {
+    paletteTransition = null;
+    root.classList.remove('agy-palette-transition');
+    update();
+  }
+}
+
+function notify() {
+  var theme = resolveTheme();
+  if (theme === state.last) return theme;
+  return applyThemeDirect(theme);
 }
 
 /**
@@ -155,6 +243,9 @@ window.__agThemeSync = {
   __installed: true,
   getTheme: resolveTheme,
   sync: notify,
+  applyTheme: applyThemeDirect,
+  commitSelection: commitSelection,
+  transitionSelection: transitionSelection,
   probe: function () {
     return {
       installed: state.installed,
@@ -167,6 +258,19 @@ window.__agThemeSync = {
     };
   }
 };
+
+try {
+  if (doc && !doc.getElementById('agy-theme-lock-style')) {
+    var style = doc.createElement('style');
+    style.id = 'agy-theme-lock-style';
+    style.textContent = '.theme-transition-lock, .theme-transition-lock * { transition: none !important; }';
+    style.textContent +=
+      '@keyframes agyPaletteIn{from{opacity:0}to{opacity:1}}' +
+      'html.agy-palette-transition::view-transition-old(root){animation:none;opacity:1;mix-blend-mode:normal}' +
+      'html.agy-palette-transition::view-transition-new(root){animation:agyPaletteIn 240ms ease-in-out both;mix-blend-mode:normal}';
+    (doc.head || doc.documentElement).appendChild(style);
+  }
+} catch (_) {}
 
 if (doc && doc.readyState === 'loading') {
   doc.addEventListener('DOMContentLoaded', install);

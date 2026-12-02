@@ -15,18 +15,24 @@
   function T(r, e) { return ru() ? r : e; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   // A capability toggle chip for a selected model (images / tools / reasoning).
-  function capChip(kind, m, on, label, title) {
+  function capChip(kind, m, on, label, title, readOnly) {
     return '<label class="agy-pv-cap' + (on ? " on" : "") + '" title="' + esc(title) + '">' +
-      '<input type="checkbox" data-cap="' + kind + '" data-capm="' + esc(m) + '"' + (on ? " checked" : "") + "> " + esc(label) + "</label>";
+      '<input type="checkbox" data-cap="' + kind + '" data-capm="' + esc(m) + '"' + (on ? " checked" : "") + (readOnly ? " disabled" : "") + "> " + esc(label) + "</label>";
   }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
   var TYPES = [
     { id: "openai", ru: "OpenAI-совместимый", en: "OpenAI-compatible", base: "https://api.openai.com/v1", hint: T("OpenAI, DeepSeek, Groq, xAI, Mistral, OpenRouter, локальные серверы.", "OpenAI, DeepSeek, Groq, xAI, Mistral, OpenRouter, local servers.") },
+    { id: "responses", ru: "OpenAI Responses API", en: "OpenAI Responses API", base: "https://api.xingchiapi.com/v1", hint: T("Провайдеры с POST /v1/responses.", "Providers exposing POST /v1/responses.") },
     { id: "anthropic", ru: "Claude-совместимый (Anthropic)", en: "Claude-compatible (Anthropic)", base: "https://api.anthropic.com", hint: T("Anthropic и прокси с форматом Messages API.", "Anthropic and proxies speaking the Messages API.") },
     { id: "gemini", ru: "Gemini-совместимый", en: "Gemini-compatible", base: "https://generativelanguage.googleapis.com/v1beta", hint: T("Google AI Studio и прокси с generateContent.", "Google AI Studio and generateContent proxies.") }
   ];
-  function typeOf(id) { return TYPES.filter(function (t) { return t.id === id; })[0] || TYPES[0]; }
+  // Types that are no longer offered in the picker but must still resolve for
+  // connections saved by older builds (their requests are plain OpenAI-format).
+  var LEGACY_TYPES = [
+    { id: "mimo", ru: "Xiaomi MiMo (OpenAI-совместимый)", en: "Xiaomi MiMo (OpenAI-compatible)", base: "https://token-plan-sgp.xiaomimimo.com/v1", hint: T("Наследуемый тип. Добавьте Xiaomi MiMo как OpenAI-совместимый провайдер.", "Legacy type. Add Xiaomi MiMo as an OpenAI-compatible provider.") }
+  ];
+  function typeOf(id) { return TYPES.concat(LEGACY_TYPES).filter(function (t) { return t.id === id; })[0] || TYPES[0]; }
 
   var bridge = window.AgyProviders && typeof window.AgyProviders.save === "function" ? window.AgyProviders : null;
 
@@ -36,6 +42,7 @@
     try { raw = bridge ? bridge.load() : (localStorage.getItem("agyProviders") || ""); } catch (e) {}
     if (raw) { try { state = JSON.parse(raw); } catch (e) { state = { connections: [] }; } }
     if (!state.connections) state.connections = [];
+    state.connections = state.connections.filter(function (c) { return c && c.id !== "leostryx-local-gguf" && !c.localRuntime; });
     if (typeof state.compactHistory !== "boolean") state.compactHistory = true;
     if (!state.compactThreshold) state.compactThreshold = 16;
     if (!state.compactKeepRecent) state.compactKeepRecent = 8;
@@ -114,29 +121,235 @@
   // capabilities and token budget set on the Providers page. main.js turns each
   // into a full BYOM ModelInfo. Capabilities live here, NOT in the selector.
   var __agySpecCache = null;
+  var accountModelsKey = "leostryx.chatgpt.hidden-models.v1";
+  var providerModelListeners = new Set();
+  var providerModelRevision = 0;
+  window.__agySubscribeProviderModels = function (listener) {
+    providerModelListeners.add(listener);
+    return function () { providerModelListeners.delete(listener); };
+  };
+  window.__agyProviderModelsRevision = function () { return providerModelRevision; };
+
+  function hiddenAccountModels() {
+    var binding = window.__agyLocalProviderAccount?.binding;
+    if (!binding) return new Set();
+    try {
+      var saved = JSON.parse(localStorage.getItem(accountModelsKey) || "{}");
+      return new Set(saved.binding === binding && Array.isArray(saved.ids) ? saved.ids : []);
+    } catch (_) { return new Set(); }
+  }
+
+  function localModels() { return window.__agyLocalProviderModels || []; }
+
+  function selectedLocalModels() {
+    var hidden = hiddenAccountModels();
+    return localModels().filter(function (model) { return !hidden.has(model.id); });
+  }
+
+  var localEffortLevels = ["low", "medium", "high", "xhigh"];
+  var editingAccount = false;
+  var localCatalogOpen = false;
+  var localRefreshing = false;
+  var localRefreshMsg = "";
+  var localRefreshErr = false;
+
+  var apiEffortLevels = [...localEffortLevels, "max"];
+  var openAccountEffort = null;
+  // These are the budgets configured by Leostryx for browser-account models.
+  var localContextLimit = 200000, localOutputLimit = 16384;
+
+  function effortDropdown(m, effCur, levels, open, account) {
+    var toggle = account ? "data-account-effort-toggle" : "data-effort-toggle";
+    var pick = account ? "data-account-effort-pick" : "data-effort-pick";
+    return '<div class="agy-pv-dd agy-pv-eff-dd' + (open ? " open" : "") + '" style="position:relative;display:inline-block;">' +
+                '<button type="button" class="agy-pv-eff-sel agy-pv-ddbtn" aria-expanded="' + open + '" ' + toggle + '="' + esc(m) + '" style="min-width:74px;display:inline-flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;">' +
+                  '<span>' + esc(effCur || T("авто", "auto")) + '</span>' +
+                  '<span style="opacity:0.65;font-size:10px;">▾</span>' +
+                '</button>' +
+                (open
+                  ? '<div class="agy-pv-ddlist agy-pv-eff-ddlist" style="position:absolute;left:0;top:calc(100% + 4px);min-width:0;width:100%;box-sizing:border-box;z-index:1200;background:var(--agy-dropdown-surface, var(--leostryx-select-surface)) !important;border:1px solid var(--agy-glass-border);box-shadow:var(--agy-glass-shadow);border-radius:10px;padding:4px;">' +
+                    ["", ...levels].map(function (lv) {
+                      var lbl = lv || T("авто", "auto");
+                      var active = effCur === lv;
+                      return '<button type="button" class="agy-pv-ddopt' + (active ? " on" : "") + '" ' + pick + '="' + esc(m) + '" data-effort-val="' + esc(lv) + '" style="display:block;width:100%;text-align:left;padding:6px 10px;border-radius:7px;font-size:12px;background:' + (active ? "var(--agy-glass-item-active)" : "transparent") + ';color:var(--foreground);border:none;cursor:pointer;">' + esc(lbl) + '</button>';
+                    }).join("") +
+                  '</div>'
+                  : "") +
+              '</div>';
+  }
+
+  function accountEffortKey(id) {
+    return "leostryx.chatgpt.effort." + window.__agyLocalProviderAccount?.binding + "/" + id;
+  }
+
+  function accountEffort(id) {
+    try {
+      var effort = localStorage.getItem(accountEffortKey(id));
+      return localEffortLevels.includes(effort) ? effort : null;
+    } catch (_) { return null; }
+  }
+
+  function saveAccountEffort(id, effort) {
+    if (effort && !localEffortLevels.includes(effort)) return;
+    try {
+      if (effort) localStorage.setItem(accountEffortKey(id), effort);
+      else localStorage.removeItem(accountEffortKey(id));
+    } catch (_) { return; }
+    window.__agyRefreshProviderModels();
+  }
+
+  function refreshLocalModels() {
+    if (localRefreshing) return;
+    if (typeof window.__agyRefreshLocalModels !== "function") {
+      localRefreshErr = true;
+      localRefreshMsg = T("Канал обновления моделей недоступен.", "Model refresh channel is unavailable.");
+      render();
+      return;
+    }
+    localRefreshing = true;
+    localRefreshMsg = "";
+    localRefreshErr = false;
+    render();
+    Promise.resolve(window.__agyRefreshLocalModels()).then(function (res) {
+      localRefreshing = false;
+      if (res && res.ok) {
+        localRefreshErr = false;
+        localRefreshMsg = T("Модели обновлены: ", "Models refreshed: ") + (typeof res.count === "number" ? res.count : localModels().length);
+      } else if (!res || !res.stale) {
+        localRefreshErr = true;
+        localRefreshMsg = (res && res.message) || T("Не удалось обновить список моделей.", "Failed to refresh models.");
+      }
+      render();
+    }).catch(function () {
+      localRefreshing = false;
+      localRefreshErr = true;
+      localRefreshMsg = T("Не удалось обновить список моделей.", "Failed to refresh models.");
+      render();
+    });
+  }
+
+  function accountCard() {
+    var account = window.__agyLocalProviderAccount;
+    if (!account?.binding) return "";
+    var models = localModels();
+    var hidden = hiddenAccountModels();
+    var bodyContent = models.length
+      ? '<div class="agy-pv-meta">' + esc(T("Лимиты Leostryx для этого подключения", "Leostryx limits for this connection")) +
+          ' · ' + esc(T("контекст ", "context ") + localContextLimit.toLocaleString()) +
+          ' · ' + esc(T("вывод ", "output ") + localOutputLimit.toLocaleString()) + '</div>' +
+        '<div class="agy-pv-meta">' + esc(T("Каталог аккаунта не сообщает характеристики моделей.", "The account catalog does not report model specifications.")) + '</div>' +
+        '<div class="agy-pv-models">' + models.map(function (model) {
+          var id = esc(model.id), checked = !hidden.has(model.id);
+          return '<div class="agy-pv-model-card">' +
+            '<div class="agy-pv-model"><label class="agy-pv-sel"><input type="checkbox" data-agy-local-model="' +
+            id + '"' + (checked ? " checked" : "") + '><span>' + esc(model.name || model.id) +
+            '</span></label></div>' +
+            '<div class="agy-pv-caps-wrap" style="display:flex">' + modelCapabilityTags(true, true, true) +
+            '<div class="agy-pv-eff-row"><span class="agy-pv-eff-lbl">' + esc(T("Мышление:", "Effort:")) + '</span>' +
+              (editingAccount ? effortDropdown(model.id, accountEffort(model.id) || "", localEffortLevels,
+                openAccountEffort === model.id, true) : esc(accountEffort(model.id) || T("авто", "auto"))) +
+              (editingAccount ? '<span class="agy-pv-eff-lbl">' + localEffortLevels.join(", ") + '</span>' : '') +
+            '</div></div></div>';
+        }).join("") + '</div>'
+      : '<div class="agy-pv-meta">' + esc(T("Модели пока не загружены. Нажмите «Обновить модели».", "No models loaded yet. Tap Refresh models.")) + '</div>';
+    return '<div class="agy-pv-card" data-agy-local-account tabindex="-1">' +
+      '<div class="agy-pv-main"><div class="agy-pv-name">ChatGPT <span class="agy-pv-tag">' +
+      esc(T("Вход через браузер", "Browser sign-in")) + '</span></div>' +
+      '<div class="agy-pv-meta">' + esc(account.name || T("Аккаунт подключён", "Account connected")) + '</div>' +
+      '<div class="agy-pv-meta" data-agy-local-model-count>' + esc(accountModelCount(models, hidden)) + '</div></div>' +
+      '<div class="agy-pv-btns"><button type="button" class="agy-pv-btn sec" data-agy-local-edit>' +
+      esc(T(editingAccount ? "Готово" : "Изменить", editingAccount ? "Done" : "Edit")) + '</button></div></div>' +
+      '<section class="agy-pv-model-info agy-pv-local-catalog" data-agy-local-catalog>' +
+        '<div class="agy-pv-model-info-head">' +
+          '<button type="button" class="agy-pv-summary-btn" data-agy-local-toggle aria-expanded="' + String(localCatalogOpen) + '" aria-controls="agy-local-models-body">' +
+            '<span class="agy-pv-summary-caret" aria-hidden="true">' + (localCatalogOpen ? "▾" : "▸") + '</span>' +
+            '<span>' + esc(T("Добавленные модели", "Added models")) + ' (' + models.length + ')</span>' +
+          '</button>' +
+          '<button type="button" class="agy-pv-btn sec agy-pv-refresh-btn" data-agy-local-refresh' + (localRefreshing ? ' disabled' : '') + '>' +
+            esc(localRefreshing ? T("Обновление…", "Refreshing…") : T("Обновить модели", "Refresh models")) +
+          '</button>' +
+        '</div>' +
+        (localRefreshMsg ? '<div class="' + (localRefreshErr ? 'agy-pv-warn' : 'agy-pv-meta') + ' agy-pv-refresh-msg">' + esc(localRefreshMsg) + '</div>' : '') +
+        '<div id="agy-local-models-body" class="agy-pv-local-body"' + (localCatalogOpen ? '' : ' hidden') + '>' +
+          bodyContent +
+        '</div>' +
+      '</section>';
+  }
+
+  function accountModelCount(models, hidden) {
+    return T("моделей: ", "models: ") + models.filter(function (model) { return !hidden.has(model.id); }).length + "/" + models.length;
+  }
+
+  function changeAccountModel(event) {
+    var input = event.target;
+    var id = input.getAttribute?.("data-agy-local-model");
+    var binding = window.__agyLocalProviderAccount?.binding;
+    if (!id || !binding || !localModels().some(function (model) { return model.id === id; })) return;
+    var hidden = hiddenAccountModels();
+    if (input.checked) hidden.delete(id); else hidden.add(id);
+    try {
+      localStorage.setItem(accountModelsKey, JSON.stringify({binding: binding, ids: Array.from(hidden)}));
+    } catch (_) { input.checked = !input.checked; return; }
+    root.querySelector("[data-agy-local-model-count]").textContent = accountModelCount(localModels(), hidden);
+    var mode = root.querySelector("[data-master]");
+    if (mode) mode.disabled = !state.useProviders && !selectedLocalModels().length &&
+      !state.connections.some(function (connection) { return (connection.selected || []).length; });
+    syncModels();
+  }
+
+  window.__agyShowLocalProvider = function () {
+    var card = root?.querySelector("[data-agy-local-account]");
+    if (!card) return false;
+    if (!localCatalogOpen) {
+      localCatalogOpen = true;
+      render();
+      card = root?.querySelector("[data-agy-local-account]");
+      if (!card) return false;
+    }
+    card.focus({preventScroll: true});
+    card.scrollIntoView({block: "nearest"});
+    return true;
+  };
+
   function buildSpecs() {
-    var cfg = readPersisted(), out = [], seen = {};
-    if (!(cfg && cfg.useProviders && cfg.connections)) return out;
-    cfg.connections.forEach(function (c) {
+    var cfg = readPersisted(), out = [], seen = new Set(), labels = new Set();
+    if (!cfg?.useProviders) return out;
+    selectedLocalModels().forEach(function (model) {
+      var effort = accountEffort(model.id);
+      out.push({
+        label: model.label, modelName: model.route + (effort ? "~" + effort : ""), rawModelId: model.id, connectionId: "leostryx-chatgpt-account",
+        provider: "ChatGPT", providerName: "ChatGPT", providerType: "openai", maxTokens: localContextLimit,
+        images: true, tools: true, thinking: true, efforts: localEffortLevels.slice(), effort: effort, maxOutputTokens: localOutputLimit
+      });
+      seen.add(model.route);
+      labels.add(model.label);
+    });
+    (cfg.connections || []).forEach(function (c) {
       var meta = c.modelMeta || {};
       var pType = c.type || "openai";
-      var pName = c.name || (pType === "openai" ? "OpenAI-compatible" : pType === "anthropic" ? "Claude (Anthropic)" : "Gemini-compatible");
-      (c.selected || []).forEach(function (m) {
-        if (!m || seen[m]) return; seen[m] = 1;
-        var md = effectiveInfo(c, m, meta[m]);
+      var pName = c.name || (pType === "openai" ? "OpenAI-compatible" : pType === "responses" ? "OpenAI Responses API" : pType === "anthropic" ? "Claude (Anthropic)" : pType === "mimo" ? "Xiaomi MiMo" : "Gemini-compatible");
+      var selected = new Set(c.selected || []);
+      selected.forEach(function (m) {
+        if (typeof m !== "string" || !m) return;
+        // Existing chat selections keep their original ID. Additional
+        // connections with the same model ID use a gateway-scoped route.
+        var duplicate = seen.has(m);
+        var modelName = duplicate ? "leostryx-provider-" + c.id + "/" + m : m;
+        var label = duplicate ? m + " (" + pName + ")" : m;
+        if (labels.has(label)) label += " [" + c.id + "]";
+        seen.add(m);
+        labels.add(label);
+        var md = effectiveInfo(c, m, Object.hasOwn(meta, m) ? meta[m] : null);
         out.push({
-          // Bare id: in Providers mode the core routes the custom model through
-          // the exclusive AGY_LLM_GATEWAY to the provider, which expects the raw
-          // model id (e.g. "mimo-v2.6-pro").
-          label: m, modelName: m,
+          label: label, modelName: modelName, rawModelId: m, connectionId: c.id,
           provider: pName,
           providerName: pName,
           providerType: pType,
-          maxTokens: md.ctx && md.ctx > 0 ? md.ctx : 200000,
+          maxTokens: md.ctx,
           images: md.images !== false, tools: md.tools !== false, thinking: md.thinking !== false,
           efforts: Array.isArray(md.efforts) && md.efforts.length ? md.efforts.slice() : null,
           effort: typeof md.effort === "string" && md.effort ? md.effort : null,
-          ctxOut: Number(md.reportedMaxOutput) > 0 ? Number(md.reportedMaxOutput) : null
+          maxOutputTokens: md.maxOutput
         });
       });
     });
@@ -162,7 +375,7 @@
         var conn = cfg.connections[ci];
         if (conn.selected && conn.selected.indexOf(label) >= 0) {
           var t = conn.type || "openai";
-          return conn.name || (t === "openai" ? "OpenAI-compatible" : t === "anthropic" ? "Claude (Anthropic)" : "Gemini-compatible");
+          return conn.name || (t === "openai" ? "OpenAI-compatible" : t === "responses" ? "OpenAI Responses API" : t === "anthropic" ? "Claude (Anthropic)" : t === "mimo" ? "Xiaomi MiMo" : "Gemini-compatible");
         }
       }
     }
@@ -176,7 +389,7 @@
     var specs = window.__agyProviderSpecs ? window.__agyProviderSpecs() : [];
     if (!specs.length) return status;
     var ids = new Set();
-    specs.forEach(function (it) { ids.add(it.label); });
+    specs.forEach(function (it) { ids.add(it.label); ids.add(it.modelName); });
     var data = status.cascadeModelConfigData;
     return Object.assign({}, status, { cascadeModelConfigData: Object.assign({}, data, {
       clientModelConfigs: (data.clientModelConfigs || []).filter(function (m) { return !ids.has(m.label) && !ids.has(m.modelId); })
@@ -185,41 +398,33 @@
   window.__agySetCustomEffort = function (modelId, effort) {
     var cfg = readPersisted();
     if (!cfg || !cfg.connections) return;
-    var changed = false;
-    cfg.connections.forEach(function (c) {
-      if ((c.selected || []).indexOf(modelId) < 0) return;
-      c.modelMeta = c.modelMeta || {};
-      c.modelMeta[modelId] = c.modelMeta[modelId] || {};
-      if (effort) c.modelMeta[modelId].effort = effort;
-      else delete c.modelMeta[modelId].effort;
-      changed = true;
-    });
-    if (!changed) return;
+    var spec = buildSpecs().find(function (it) { return it.label === modelId || it.modelName === modelId; });
+    if (!spec) return;
+    if (spec.connectionId === "leostryx-chatgpt-account") {
+      saveAccountEffort(spec.rawModelId, effort);
+      return;
+    }
+    var conn = cfg.connections.find(function (c) { return c.id === spec.connectionId; });
+    if (!conn) return;
+    modelId = spec.rawModelId;
+    conn.modelMeta = Object.assign(Object.create(null), conn.modelMeta);
+    conn.modelMeta[modelId] = conn.modelMeta[modelId] || {};
+    if (effort) conn.modelMeta[modelId].effort = effort;
+    else delete conn.modelMeta[modelId].effort;
     try { if (bridge) bridge.save(JSON.stringify(cfg)); else localStorage.setItem("agyProviders", JSON.stringify(cfg)); } catch (e) {}
     window.__agyRefreshProviderModels();
   };
   window.__agyRefreshProviderModels = function () {
     __agySpecCache = null;
-    try { if (window.__agyBump) window.__agyBump(function (x) { return (x || 0) + 1; }); } catch (e) {}
+    providerModelRevision++;
+    providerModelListeners.forEach(function (listener) { listener(); });
   };
 
   var root = null, editing = null, fetchTimer = 0, fetchJob = null, fetchMsg = "", typeOpen = false;
-  var threshOpen = false, recentOpen = false;
+  var threshOpen = false, recentOpen = false, effortOpenModel = null;
   var fetchListType = null, fetchFallbackTried = false;
 
   /* ---- sync selected provider models into the model selector (BYOM) ---- */
-  function desiredModels() {
-    var out = [], seen = {};
-    if (!state.useProviders) return out;
-    state.connections.forEach(function (c) {
-      (c.selected || []).forEach(function (m) {
-        if (!m || seen[m]) return;
-        seen[m] = 1;
-        out.push({ label: m, modelName: m });
-      });
-    });
-    return out;
-  }
   function syncModels() {
     if (window.__agyRefreshProviderModels) window.__agyRefreshProviderModels();
   }
@@ -230,6 +435,27 @@
    * supported parameters). The user never types any of this; unknown fields fall
    * back to generous defaults so the model still works. */
   function arrHas(a, k) { return Array.isArray(a) && a.indexOf(k) >= 0; }
+  function verifiedContextOverride(base, id) {
+    var host = String(base || "").toLowerCase();
+    var model = String(id || "").toLowerCase();
+    var pure = model.indexOf("/") >= 0 ? model.split("/").pop() : model;
+    function hostHas(parts) {
+      return parts.some(function (part) { return host.indexOf(part) >= 0; });
+    }
+    if (hostHas(["dashscope", "aliyuncs.com", "alibabacloud"]) &&
+        (pure === "deepseek-v4.1" || pure === "deepseek-v4.1-flash" || pure === "deepseek-v4.1-flash-1017")) {
+      return { ctx: 1000000, maxOutput: 393216, source: "alibaba-model-studio", verified: "2026-11-28" };
+    }
+    if (hostHas(["api.z.ai", "open.bigmodel.cn", "bigmodel.cn"]) && pure === "glm-5.3") {
+      return { ctx: 1048576, maxOutput: 131072, source: "z.ai-docs", verified: "2026-11-28" };
+    }
+    if (hostHas(["moonshot.cn", "moonshot.ai", "kimi.ai"]) &&
+        (pure === "kimi-k3" || pure.indexOf("kimi-k3.") === 0 || pure.indexOf("kimi-k3-") === 0)) {
+      return { ctx: 1000000, maxOutput: 8192, source: "kimi-docs-context", verified: "2026-11-28" };
+    }
+    return null;
+  }
+
   // Documented capability snapshot: applies to all major model families
   // (Claude, Kimi, Gemini, GPT/o-series, DeepSeek, Qwen/QwQ, GLM, Llama, Mistral, Grok, MiniMax, MiMo)
   // as well as explicit tokens in model names (-128k, -vision, -thinking, etc.).
@@ -252,6 +478,7 @@
     var hasThinking = /(?:^|[-_.])(thinking|reasoner|reasoning|thought|qwq|r1|zero)(?:[-_.]|$)/.test(lid);
 
     function has(term) { return pureId.indexOf(term) >= 0 || lid.indexOf(term) >= 0; }
+    function hasId(term) { return new RegExp("(?:^|[-_.])" + term + "(?:[-_.]|$)").test(pureId); }
 
     var res = null;
 
@@ -272,7 +499,7 @@
       var is37 = has("3-7") || has("3.7");
       var hasThink = is37 || hasThinking || has("sonnet-5") || has("sonnet-4");
       res = {
-        ctx: ctx, maxOutput: (is37 || has("3-5") || has("3.5") || has("sonnet-5") || has("sonnet-4")) ? 8192 : 4096,
+        ctx: ctx, maxOutput: (has("sonnet-5") || has("sonnet-4") || has("opus-4")) ? 64000 : ((is37 || has("3-5") || has("3.5")) ? 8192 : 4096),
         inputModes: (has("claude-2") || has("instant")) ? ["text"] : ["text", "image"],
         reasoning: hasThink, tools: true,
         source: "anthropic-spec", verified: "2026",
@@ -296,7 +523,7 @@
     }
     // 4. Google Gemini models (gemini-4-hydrogen, gemini-2.5-pro, gemini-2.0-flash, gemini-1.5-pro, etc.)
     else if (has("gemini") || has("hydrogen")) {
-      var is2m = has("2.5-pro") || has("1.5-pro") || has("hydrogen");
+      var is2m = has("1.5-pro");
       res = {
         ctx: is2m ? 2097152 : 1048576, maxOutput: 65536,
         inputModes: ["text", "image", "audio", "video"],
@@ -306,10 +533,11 @@
       };
     }
     // 5. OpenAI models (gpt-4o, gpt-4o-mini, gpt-4.5, o1, o3-mini, o4, o5)
-    else if (has("openai") || has("gpt") || has("o1") || has("o3") || has("o4") || has("o5") || has("chatgpt")) {
-      var isOseries = has("o1") || has("o3") || has("o4") || has("o5");
+    else if (has("openai") || has("gpt") || has("chatgpt") || hasId("o1") || hasId("o3") || hasId("o4") || hasId("o5")) {
+      var isOseries = hasId("o1") || hasId("o3") || hasId("o4") || hasId("o5");
       var octx = 128000;
-      if (isOseries) octx = 200000;
+      if (has("gpt-5") || has("gpt-4.1")) octx = 1048576;
+      else if (isOseries) octx = 200000;
       else if (has("32k")) octx = 32768;
       else if (has("16k")) octx = 16384;
       else if (pureId === "gpt-4") octx = 8192;
@@ -326,8 +554,11 @@
     // 6. DeepSeek models (deepseek-chat, deepseek-reasoner, deepseek-v3, deepseek-r1)
     else if (has("deepseek") || has("r1")) {
       var isR1 = has("reasoner") || has("r1") || has("r-1");
+      var dctx = 131072;
+      if (has("32k")) dctx = 32768;
+      else if (has("64k")) dctx = 65536;
       res = {
-        ctx: has("128k") ? 131072 : 65536, maxOutput: 8192,
+        ctx: dctx, maxOutput: 8192,
         inputModes: (hasVision || has("vl") || has("janus")) ? ["text", "image"] : ["text"],
         reasoning: isR1, tools: true,
         source: "deepseek-spec", verified: "2026",
@@ -340,7 +571,7 @@
       var isVl = hasVision || has("vl");
       var isQwQ = hasThinking || has("qwq");
       res = {
-        ctx: has("turbo") ? 1000000 : 131072, maxOutput: 8192,
+        ctx: has("qwen-long") ? 10000000 : (has("turbo") ? 1000000 : 131072), maxOutput: 8192,
         inputModes: isVl ? ["text", "image", "video"] : ["text"],
         reasoning: isQwQ, tools: true,
         source: "qwen-spec", verified: "2026",
@@ -364,7 +595,7 @@
     // 9. Meta Llama models (llama-3.3-70b, llama-3.1-405b, llama-3.2-11b-vision)
     else if (has("llama")) {
       var isLlamaVis = hasVision || has("vision") || (has("3.2") && (has("11b") || has("90b") || has("vis")));
-      var lctx = (has("3.1") || has("3.2") || has("3.3")) ? 131072 : (has("llama-3") ? 8192 : 4096);
+      var lctx = (has("llama-4") || has("scout") || has("maverick") || has("3.1") || has("3.2") || has("3.3")) ? 131072 : (has("llama-3") ? 8192 : 4096);
       res = {
         ctx: lctx, maxOutput: 8192,
         inputModes: isLlamaVis ? ["text", "image"] : ["text"],
@@ -377,7 +608,7 @@
     // 10. Mistral models (codestral, pixtral, mistral-large, mixtral)
     else if (has("mistral") || has("codestral") || has("pixtral") || has("mixtral")) {
       var isPix = hasVision || has("pixtral");
-      var mctx = has("codestral") ? 256000 : (has("large") || isPix ? 131072 : (has("8x22b") ? 65536 : 32768));
+      var mctx = has("codestral") ? 256000 : ((has("large") || has("small") || has("ministral") || isPix) ? 131072 : (has("8x22b") ? 65536 : 32768));
       res = {
         ctx: mctx, maxOutput: 8192,
         inputModes: isPix ? ["text", "image"] : ["text"],
@@ -391,7 +622,7 @@
     else if (has("grok")) {
       var isGrokVis = hasVision || has("vision");
       res = {
-        ctx: 131072, maxOutput: 8192,
+        ctx: (has("grok-4") || has("grok-3")) ? 262144 : 131072, maxOutput: 8192,
         inputModes: isGrokVis ? ["text", "image"] : ["text"],
         reasoning: hasThinking, tools: true,
         source: "xai-spec", verified: "2026",
@@ -402,7 +633,7 @@
     // 12. MiniMax / Hailuo
     else if (has("minimax") || has("abab") || has("hailuo")) {
       res = {
-        ctx: 1048576, maxOutput: 8192,
+        ctx: (has("abab") && !has("minimax") && !has("hailuo")) ? 131072 : 1048576, maxOutput: 8192,
         inputModes: ["text", "image"],
         reasoning: hasThinking, tools: true,
         source: "minimax-spec", verified: "2026",
@@ -430,15 +661,83 @@
       };
     }
 
-    // If explicit context size was in the model name (e.g. -32k, -128k, -1m), respect it
+    // A size in the model id is a hint. It can lower a family guess, but a
+    // verified host and id above replaces it again.
     if (explicitCtx > 0) res.ctx = explicitCtx;
     if (hasVision && res.inputModes.indexOf("image") < 0) res.inputModes.push("image");
     if (hasAudio && res.inputModes.indexOf("audio") < 0) res.inputModes.push("audio");
     if (hasVideo && res.inputModes.indexOf("video") < 0) res.inputModes.push("video");
 
+    // Verified host+id only. A similar name on another host keeps the conservative guess above.
+    var verified = verifiedContextOverride(base, id);
+    if (verified) {
+      res.ctx = verified.ctx;
+      res.maxOutput = verified.maxOutput;
+      res.source = verified.source;
+      res.verified = verified.verified;
+    }
+
+    if (res.maxOutput >= res.ctx) {
+      res.maxOutput = Math.max(256, Math.min(8192, Math.floor(res.ctx / 8)));
+    }
+
     return res;
   }
   window.AgyModelCatalog = officialModelInfo;
+
+  function positiveTokenLimit(value) {
+    var n = Number(value);
+    return Number.isFinite(n) && n >= 1 && n <= 2147483647 ? Math.floor(n) : 0;
+  }
+
+  function catalogLimit(value) {
+    return positiveTokenLimit(value) ? Number(value).toLocaleString() :
+      T("API не указал", "Not reported by API");
+  }
+
+  function catalogCapabilities(facts) {
+    if (!facts) return T("API не указал", "Not reported by API");
+    var status = function (value) {
+      return value === true ? T("да", "yes") : value === false ? T("нет", "no") : T("нет данных", "unknown");
+    };
+    return T("Изображения: ", "Images: ") + status(facts.images) + " · " +
+      T("Инструменты: ", "Tools: ") + status(facts.tools) + " · " +
+      T("Мышление: ", "Reasoning: ") + status(facts.reasoning);
+  }
+
+  function modelFactsLine(connection, id, facts) {
+    var rows = [];
+    var reference = officialModelInfo((connection && connection.baseUrl) || typeOf(connection && connection.type).base, id);
+    if (facts?.context || facts?.output || facts?.inputModes?.length ||
+        [facts?.images, facts?.tools, facts?.reasoning].some(value => typeof value === "boolean")) {
+      var supplied = [];
+      if (facts.context) supplied.push(T("контекст ", "context ") + catalogLimit(facts.context));
+      if (facts.output) supplied.push(T("вывод ", "output ") + catalogLimit(facts.output));
+      if (facts.inputModes?.length) supplied.push(facts.inputModes.join(", "));
+      if ([facts.images, facts.tools, facts.reasoning].some(value => typeof value === "boolean")) {
+        supplied.push(catalogCapabilities(facts));
+      }
+      rows.push(T("API: ", "API: ") + supplied.join(" · "));
+    } else {
+      rows.push(T("API не указал характеристики.", "The API did not report specifications."));
+    }
+    if (reference?.source && reference.source !== "auto-detected" && (!facts?.context || !facts?.output)) {
+      var fallback = [];
+      if (!facts?.context && reference.ctx) fallback.push(T("контекст ", "context ") + catalogLimit(reference.ctx));
+      if (!facts?.output && reference.maxOutput) fallback.push(T("вывод ", "output ") + catalogLimit(reference.maxOutput));
+      if (fallback.length) rows.push(T("Справочник Leostryx: ", "Leostryx reference: ") + fallback.join(" · "));
+    }
+    return rows.map(function (row) { return '<div class="agy-pv-meta">' + esc(row) + '</div>'; }).join("");
+  }
+
+  function modelCapabilityTags(images, tools, reasoning) {
+    return '<div class="agy-pv-caps agy-account-caps" aria-label="' + esc(T("Настройки Leostryx", "Leostryx settings")) + '">' +
+      [[T("Картинки", "Images"), images], [T("Инструменты", "Tools"), tools], ["Reasoning", reasoning]]
+        .map(function (item) {
+          return '<span class="agy-pv-cap' + (item[1] ? ' on' : '') + '">' +
+            esc(item[0] + (item[1] ? '' : T(" выкл", " off"))) + '</span>';
+        }).join("") + '</div>';
+  }
 
   function effectiveInfo(connection, id, stored) {
     var md = Object.assign({}, stored || {});
@@ -446,7 +745,7 @@
     if (!official) {
       official = {
         ctx: 131072, maxOutput: 8192, inputModes: ["text", "image"],
-        reasoning: false, tools: true, source: "auto-detected"
+        reasoning: false, tools: true, source: "user-configured"
       };
     }
 
@@ -457,40 +756,53 @@
     if (!(Number(md.reportedCtx) > 0)) md.reportedCtx = official.ctx || 131072;
     if (md.reasoningReported == null) md.reasoningReported = official.reasoning || false;
     if (md.toolsReported == null) md.toolsReported = official.tools !== false;
-    if (!(Number(md.ctx) > 0)) md.ctx = md.reportedCtx;
-    if (!md.factsSource) { md.factsSource = official.source || "auto-detected"; md.factsVerified = official.verified; }
+    var manualCtx = positiveTokenLimit(md.configuredContext) || (md.manual ? positiveTokenLimit(md.ctx) : 0);
+    md.ctx = Math.max(2, manualCtx || positiveTokenLimit(md.reportedCtx) || 131072);
+    if (!md.factsSource) {
+      md.factsSource = (official && official.source && official.source !== "auto-detected") ? official.source : "user-configured";
+      md.factsVerified = official ? official.verified : null;
+    }
     if (!Array.isArray(md.efforts) && Array.isArray(official.efforts)) md.efforts = official.efforts.slice();
     if (typeof md.effort !== "string" && official.effort) md.effort = official.effort;
-    if (Number(official.maxOutput) > 0 && !(Number(md.reportedMaxOutput) > 0)) md.reportedMaxOutput = official.maxOutput;
+    if (!(Number(md.reportedMaxOutput) > 0) && Number(official.maxOutput) > 0) md.reportedMaxOutput = official.maxOutput;
+    var requestedOutput = positiveTokenLimit(md.configuredMaxOutput) || positiveTokenLimit(md.reportedMaxOutput) || positiveTokenLimit(md.maxOutput) || official.maxOutput || 8192;
+    // The planner needs room for instructions, conversation history and tools.
+    // Preserve the configured limit in metadata and cap the runtime budget.
+    md.maxOutput = Math.min(requestedOutput, 40000, Math.floor(md.ctx / 2));
 
     // Synchronize switches with detected model capability unless user explicitly toggled them
     var overrides = md.overrides && typeof md.overrides === "object" ? md.overrides : {};
-    if (overrides.images === undefined) {
+    if (md.images === undefined && overrides.images === undefined) {
       if (typeof official.images === "boolean") md.images = official.images;
       else if (Array.isArray(md.inputModes)) md.images = md.inputModes.indexOf("image") >= 0;
     }
-    if (overrides.tools === undefined && typeof official.tools === "boolean") {
+    if (md.tools === undefined && overrides.tools === undefined && typeof official.tools === "boolean") {
       md.tools = official.tools;
     }
-    if (overrides.thinking === undefined && typeof official.reasoning === "boolean") {
+    if (md.thinking === undefined && overrides.thinking === undefined && typeof official.reasoning === "boolean") {
       md.thinking = official.reasoning;
     }
     return md;
   }
   function parseModels(type, body, baseUrl) {
     try {
-      var o = JSON.parse(body), ids = [], meta = {};
-      function put(id, ctx, images, tools, thinking, inputModes, knownReasoning, knownTools) {
-        id = id && String(id).trim(); if (!id) return;
+      var o = JSON.parse(body), ids = [], meta = Object.create(null);
+      if (!o || typeof o !== "object") return null;
+      var entries = Array.isArray(o) ? o : [o.data, o.models].filter(Array.isArray).flat();
+      function put(id, ctx, images, tools, thinking, inputModes, knownReasoning, knownTools, maxOutput, knownImages) {
+        id = typeof id === "string" ? id.trim() : "";
+        if (!id || Object.hasOwn(meta, id)) return;
         var official = officialModelInfo(baseUrl, id);
         var modes = Array.isArray(inputModes) && inputModes.length ? inputModes.slice() : null;
-        var apiCtx = Number(ctx) > 0 ? Number(ctx) : 0;
+        var apiCtx = positiveTokenLimit(ctx);
+        var apiMaxOut = positiveTokenLimit(maxOutput);
         if (!modes && official) modes = official.inputModes.slice();
         var reportedCtx = apiCtx || (official ? official.ctx : 0);
+        var reportedMaxOut = apiMaxOut || (official ? official.maxOutput : null);
         var reason = typeof knownReasoning === "boolean" ? knownReasoning : (official ? official.reasoning : null);
         var functions = typeof knownTools === "boolean" ? knownTools : (official ? official.tools : null);
         ids.push(id);
-        var isImg = modes ? modes.indexOf("image") >= 0 : (images !== false);
+        var isImg = typeof knownImages === "boolean" ? knownImages : modes ? modes.indexOf("image") >= 0 : (images !== false);
         meta[id] = {
           ctx: reportedCtx,
           images: isImg,
@@ -500,40 +812,60 @@
           reportedCtx: reportedCtx || null,
           reasoningReported: reason !== null ? reason : (official ? official.reasoning : null),
           toolsReported: functions !== null ? functions : (official ? official.tools : true),
-          reportedMaxOutput: official ? official.maxOutput : null,
-          factsSource: (apiCtx || (inputModes && inputModes.length)) ? "provider-api" : (official ? official.source : "auto-detected"),
+          reportedMaxOutput: reportedMaxOut,
+          apiFacts: {
+            context: apiCtx || null,
+            output: apiMaxOut || null,
+            inputModes: inputModes || null,
+            images: typeof knownImages === "boolean" ? knownImages :
+              Array.isArray(inputModes) && inputModes.length ? inputModes.includes("image") : null,
+            tools: typeof knownTools === "boolean" ? knownTools : null,
+            reasoning: typeof knownReasoning === "boolean" ? knownReasoning : null
+          },
+          factsSource: (apiCtx || apiMaxOut || (inputModes && inputModes.length)) ? "provider-api" : (official ? official.source : "auto-detected"),
           factsVerified: official ? official.verified : null,
           effort: official ? official.effort : null,
           efforts: official ? official.efforts : null
         };
       }
       if (type === "gemini") {
-        (o.models || []).forEach(function (m) {
-          var id = String(m.name || "").replace(/^models\//, "");
-          put(id, m.inputTokenLimit || 0, true, true, true);
+        entries.forEach(function (m) {
+          if (typeof m === "string") m = { name: m };
+          if (!m || typeof m !== "object") return;
+          var name = m.name || m.id || m.model;
+          var id = typeof name === "string" ? name.replace(/^models\//, "") : "";
+          var outLimit = m.outputTokenLimit || m.maxOutputTokens || 0;
+          put(id, m.inputTokenLimit || 0, true, true, true, null, m.thinking, null, outLimit);
         });
       } else if (type === "anthropic") {
-        (o.data || o.models || []).forEach(function (m) {
+        entries.forEach(function (m) {
           if (typeof m === "string") { put(m, 0, true, true, true); return; }
-          put(m.id, m.context_window || 0, true, true, true);
+          if (!m || typeof m !== "object") return;
+          var outLimit = m.max_tokens || m.max_output_tokens || 0;
+          var caps = m.capabilities || {};
+          put(m.id || m.model || m.name, m.max_input_tokens || m.context_window || 0, true, true, true, null,
+            caps.thinking?.supported, caps.tool_use?.supported, outLimit, caps.image_input?.supported);
         });
       } else {
-        (o.data || o.models || []).forEach(function (m) {
+        entries.forEach(function (m) {
           if (typeof m === "string") { put(m, 0, true, true, true); return; }
+          if (!m || typeof m !== "object") return;
           var arch = m.architecture || {};
           var inMod = arch.input_modalities || arch.modality || m.input_modalities || m.modalities || [];
           var images = Array.isArray(inMod) ? inMod.indexOf("image") >= 0 : /image/.test(String(inMod));
           var sp = m.supported_parameters;
           var tools = Array.isArray(sp) ? (arrHas(sp, "tools") || arrHas(sp, "function_calling")) : (m.capabilities ? m.capabilities.tools !== false : true);
           var thinking = Array.isArray(sp) ? (arrHas(sp, "reasoning") || arrHas(sp, "include_reasoning") || arrHas(sp, "thinking")) : (m.capabilities ? m.capabilities.thinking === true : true);
-          var ctx = m.context_length || m.context_window || m.max_context_length || m.max_context_tokens || m.max_tokens || m.input_token_limit || (m.top_provider && m.top_provider.context_length) || (m.limits && (m.limits.max_context_tokens || m.limits.max_prompt_tokens)) || 0;
+          var ctx = m.context_length || m.context_window || m.max_context_length || m.max_context_tokens || m.input_token_limit || (m.top_provider && m.top_provider.context_length) || (m.limits && (m.limits.max_context_tokens || m.limits.max_prompt_tokens)) || 0;
+          var maxOut = m.max_output_tokens || m.max_completion_tokens || m.output_tokens || m.output_token_limit || (m.top_provider && m.top_provider.max_completion_tokens) || (m.limits && m.limits.max_output_tokens) || 0;
           // When the provider gives no modality/param hints, default permissive.
-          put(m.id, ctx, Array.isArray(inMod) && inMod.length ? images : true, tools, thinking, Array.isArray(inMod) ? inMod : null, Array.isArray(sp) ? thinking : null, Array.isArray(sp) ? tools : null);
+          put(m.id || m.model || m.name, ctx, Array.isArray(inMod) && inMod.length ? images : true, tools, thinking, Array.isArray(inMod) ? inMod : null, Array.isArray(sp) ? thinking : null, Array.isArray(sp) ? tools : null, maxOut);
         });
       }
       return { ids: ids, meta: meta };
     } catch (e) { return null; }
   }
+  window.__agyParseModels = parseModels;
   function normBase(base, type) {
     base = String(base || "").trim().replace(/\/+$/, "");
     // Anthropic-style bases are the API root (native/direct code appends /v1/…),
@@ -617,7 +949,12 @@
       if (tryFallback(conn)) return;
       fetchMsg = T("Список моделей пуст или не распознан.", "No models returned or response not recognized."); render(); return;
     }
-    conn.models = parsed.ids;
+    var oldMeta = conn.modelMeta || {};
+    var retained = (conn.models || []).filter(function (id) {
+      return !Object.hasOwn(parsed.meta, id) && ((conn.selected || []).includes(id) || oldMeta[id]?.manual === true);
+    });
+    retained.forEach(function (id) { parsed.meta[id] = oldMeta[id] || {}; });
+    conn.models = parsed.ids.concat(retained);
     // Keep explicit user overrides when the provider catalog is refreshed.
     Object.keys(parsed.meta).forEach(function (id) {
       var old = conn.modelMeta && conn.modelMeta[id];
@@ -630,6 +967,14 @@
         else if (!old.overrides && typeof old[k] === "boolean") parsed.meta[id][k] = old[k];
       });
       if (old.overrides) parsed.meta[id].overrides = overrides;
+      var configuredContext = positiveTokenLimit(old.configuredContext) ||
+        (old.manual ? positiveTokenLimit(old.ctx) : 0);
+      if (configuredContext) {
+        parsed.meta[id].configuredContext = configuredContext;
+        parsed.meta[id].ctx = configuredContext;
+      }
+      if (positiveTokenLimit(old.configuredMaxOutput)) parsed.meta[id].configuredMaxOutput = old.configuredMaxOutput;
+      if (old.manual) parsed.meta[id].manual = true;
       if (typeof old.effort === "string" && old.effort) parsed.meta[id].effort = old.effort;
       if (Array.isArray(old.efforts) && old.efforts.length) parsed.meta[id].efforts = old.efforts.slice();
     });
@@ -666,6 +1011,9 @@
     var savedScroll = saveScroll();
     var h = '<div class="agy-pv-head"><div class="agy-pv-title">' + esc(T("Провайдеры", "Providers")) + "</div>" +
       '<div class="agy-pv-sub">' + esc(T("Подключение сторонних моделей по API: Claude-, OpenAI- и Gemini-совместимые. Работает как режим: включите — работают ваши провайдеры, выключите — стандартные модели Google (ограничение ядра: одновременно нельзя).", "Connect third-party models by API: Claude-, OpenAI- and Gemini-compatible. Works as a mode: on = your providers, off = the standard Google models (the core can't do both at once).")) + "</div></div>";
+    h += '<section class="agy-pv-card agy-pv-browser-card"><div class="agy-pv-main"><div class="agy-pv-name">' + esc(T("Вход через браузер", "Browser sign-in")) + '</div>' +
+      '<div class="agy-pv-meta">' + esc(T("Аккаунты моделей и вход через браузер", "Model accounts and browser sign-in")) + '</div></div>' +
+      '<div class="agy-pv-btns"><button type="button" class="agy-pv-btn sec" data-agy-ssh>' + esc(T("Открыть", "Open")) + '</button></div></section>';
     if (!bridge) h += '<div class="agy-pv-warn">' + esc(T("Нативный мост недоступен — ключи хранятся только в этой сессии, загрузка моделей может блокироваться провайдером.", "Native bridge unavailable — keys are kept only in this session and model loading may be blocked by the provider.")) + "</div>";
 
     if (restarting) h += '<div class="agy-pv-status">' + esc(T("Ядро перезапускается, чтобы применить изменения… (несколько секунд)", "Restarting the core to apply changes… (a few seconds)")) + "</div>";
@@ -678,10 +1026,10 @@
       return;
     }
 
-    var anySelected = state.connections.some(function (c) { return (c.selected || []).length; });
+    var anySelected = selectedLocalModels().length > 0 || state.connections.some(function (c) { return (c.selected || []).length; });
     h += '<label class="agy-pv-switch"><span>' + esc(T("Режим провайдеров", "Providers mode")) +
       '<small>' + esc(T("Вкл — работают ваши провайдеры (стандартные модели Google при этом скрываются). Выкл — стандартные модели. При переключении ядро перезапускается само.", "On — your providers work (standard Google models are hidden). Off — the standard models. The core restarts automatically on switch.")) + "</small></span>" +
-      '<input type="checkbox" data-master="1"' + (state.useProviders ? " checked" : "") + (anySelected ? "" : " disabled") + "></label>";
+      '<input type="checkbox" data-master="1"' + (state.useProviders ? " checked" : "") + (anySelected || state.useProviders ? "" : " disabled") + "></label>";
 
     if (state.useProviders && anySelected) {
       h += '<div class="agy-pv-note">' + esc(T("Выбранные модели — в селекторе чата, раздел «Пользовательский» (вместе с режимом рассуждения). Если изменили провайдера или модели — нажмите «Применить», чтобы ядро перечитало настройки.", "The selected models are in the chat model selector, \"Custom\" section (with the reasoning mode). If you changed a provider or models, tap \"Apply\" so the core re-reads the settings.")) + "</div>";
@@ -737,31 +1085,31 @@
       '</div>' +
       '<div class="agy-pv-compactor-body">' +
         '<div class="agy-pv-meta agy-pv-compactor-text">' +
-          esc(T("Авто-сжатие диалогов сворачивает старые сообщения и тяжелые логи инструментов в компактное резюме, передавая модели только свежие реплики. Экономит до 90% лимита токенов и защищает от сбоев.",
-                "Auto-compaction summarizes older messages and heavy tool logs into a concise checkpoint, passing only recent turns to the model. Saves up to 90% token quota and prevents context limit crashes.")) +
+          esc(T("Сжимает старые сообщения и сохраняет свежие.", "Summarizes older messages and keeps recent ones.")) +
         '</div>' +
         (compOn ? (
           '<div class="agy-compact-btns">' +
             '<div class="agy-compact-dd' + (threshOpen ? " open" : "") + '">' +
-              '<button type="button" class="agy-pv-btn sec agy-compact-btn" data-toggle-thresh="1" title="' + esc(T("Порог сжатия истории", "Compaction threshold")) + '">' +
+              '<button type="button" class="agy-pv-btn sec agy-compact-btn" data-toggle-thresh="1" aria-expanded="' + threshOpen + '" title="' + esc(T("Порог сжатия истории", "Compaction threshold")) + '">' +
                 '<span>' + esc(T("Порог: ", "Threshold: ")) + '<b>' + state.compactThreshold + '</b></span>' +
                 '<span class="agy-pv-ddcar">▾</span>' +
               '</button>' +
-              (threshOpen ? '<div class="agy-pv-ddlist agy-compact-ddlist">' + threshList + '</div>' : "") +
+              (threshOpen ? '<div class="agy-pv-ddlist agy-compact-ddlist agy-pv-dense-menu" style="background:var(--agy-context-menu-bg) !important;background-color:var(--agy-context-menu-bg) !important;opacity:1 !important">' + threshList + '</div>' : "") +
             '</div>' +
             '<div class="agy-compact-dd' + (recentOpen ? " open" : "") + '">' +
-              '<button type="button" class="agy-pv-btn sec agy-compact-btn" data-toggle-recent="1" title="' + esc(T("Окно свежих реплик", "Recent messages window")) + '">' +
+              '<button type="button" class="agy-pv-btn sec agy-compact-btn" data-toggle-recent="1" aria-expanded="' + recentOpen + '" title="' + esc(T("Окно свежих реплик", "Recent messages window")) + '">' +
                 '<span>' + esc(T("Окно: ", "Window: ")) + '<b>' + state.compactKeepRecent + '</b></span>' +
                 '<span class="agy-pv-ddcar">▾</span>' +
               '</button>' +
-              (recentOpen ? '<div class="agy-pv-ddlist agy-compact-ddlist">' + recentList + '</div>' : "") +
+              (recentOpen ? '<div class="agy-pv-ddlist agy-compact-ddlist agy-pv-dense-menu" style="background:var(--agy-context-menu-bg) !important;background-color:var(--agy-context-menu-bg) !important;opacity:1 !important">' + recentList + '</div>' : "") +
             '</div>' +
           '</div>'
         ) : "") +
       '</div>' +
     '</div>';
 
-    if (!state.connections.length) h += '<div class="agy-pv-empty">' + esc(T("Подключений пока нет.", "No connections yet.")) + "</div>";
+    h += accountCard();
+    if (!state.connections.length && !window.__agyLocalProviderAccount?.binding) h += '<div class="agy-pv-empty">' + esc(T("Подключений пока нет.", "No connections yet.")) + "</div>";
     state.connections.forEach(function (c) {
       var ty = typeOf(c.type);
       var sel = (c.selected || []).length, tot = (c.models || []).length;
@@ -775,60 +1123,17 @@
         h += '<details class="agy-pv-model-info"><summary>' + esc(T("Добавленные модели", "Added models")) + ' (' + sel + ')</summary>';
         (c.selected || []).forEach(function (id) {
           var md = effectiveInfo(c, id, c.modelMeta && c.modelMeta[id]);
-          var modes = Array.isArray(md.inputModes) && md.inputModes.length ? md.inputModes : ["text", "image"];
-          var context = (Number(md.reportedCtx) > 0 ? Number(md.reportedCtx).toLocaleString() : "131 072") + ' ' + T("токенов", "tokens");
-          var maxOut = (Number(md.reportedMaxOutput) > 0 ? Number(md.reportedMaxOutput).toLocaleString() : "8 192") + ' ' + T("токенов", "tokens");
-          var modeNames = [];
-          if (modes.indexOf("text") >= 0) modeNames.push(T("текст", "text"));
-          if (modes.indexOf("image") >= 0) modeNames.push(T("картинки", "images"));
-          if (modes.indexOf("audio") >= 0) modeNames.push(T("аудио", "audio"));
-          if (modes.indexOf("video") >= 0) modeNames.push(T("видео", "video"));
-          var modesStr = modeNames.join(", ");
-
-          var capsArr = [];
-          if (md.reasoningReported) capsArr.push("reasoning (" + T("рассуждения", "thinking") + ")");
-          if (md.toolsReported !== false) capsArr.push(T("инструменты", "tools"));
-          var capsStr = capsArr.length ? capsArr.join(", ") : T("стандартные", "standard");
-
-          var srcMap = {
-            "xiaomi-docs": T("официальная документация Xiaomi", "official Xiaomi documentation"),
-            "anthropic-spec": T("спецификация Anthropic Claude", "Anthropic Claude specification"),
-            "google-spec": T("спецификация Google Gemini", "Google Gemini specification"),
-            "moonshot-spec": T("спецификация Moonshot Kimi", "Moonshot Kimi specification"),
-            "openai-spec": T("спецификация OpenAI", "OpenAI specification"),
-            "deepseek-spec": T("спецификация DeepSeek", "DeepSeek specification"),
-            "qwen-spec": T("спецификация Alibaba Qwen", "Alibaba Qwen specification"),
-            "glm-spec": T("спецификация Zhipu GLM", "Zhipu GLM specification"),
-            "meta-spec": T("спецификация Meta Llama", "Meta Llama specification"),
-            "mistral-spec": T("спецификация Mistral AI", "Mistral AI specification"),
-            "xai-spec": T("спецификация xAI Grok", "xAI Grok specification"),
-            "minimax-spec": T("спецификация MiniMax", "MiniMax specification"),
-            "provider-api": T("ответ API провайдера", "provider API response"),
-            "auto-detected": T("каталог характеристик моделей", "model capability catalog")
-          };
-          var source = srcMap[md.factsSource] || (md.factsSource ? md.factsSource : T("каталог характеристик моделей", "model capability catalog"));
-          var cfgArr = [];
-          cfgArr.push(T("картинки: ", "images: ") + (md.images !== false ? T("вкл", "on") : T("выкл", "off")));
-          cfgArr.push("reasoning: " + (md.thinking !== false ? T("вкл", "on") : T("выкл", "off")));
-          var cfgStr = cfgArr.join(" · ");
-          var effStr = (typeof md.effort === "string" && md.effort ? md.effort : T("авто", "auto")) + (Array.isArray(md.efforts) && md.efforts.length ? ' (' + md.efforts.join(", ") + ')' : '');
-
-          h += '<div class="agy-pv-model-info-row">' +
-            '<div class="agy-pv-info-head">' +
-              '<div class="agy-pv-name">' + esc(id) + '</div>' +
-              '<span class="agy-pv-badge ok">' + esc(context) + '</span>' +
-            '</div>' +
-            '<div class="agy-pv-info-grid">' +
-              '<div class="agy-pv-info-item"><span class="agy-pv-lbl">' + esc(T("Входные модальности:", "Input modalities:")) + '</span>' + esc(modesStr) + '</div>' +
-              '<div class="agy-pv-info-item"><span class="agy-pv-lbl">' + esc(T("Макс. вывод:", "Max output:")) + '</span>' + esc(maxOut) + '</div>' +
-              '<div class="agy-pv-info-item"><span class="agy-pv-lbl">' + esc(T("Возможности:", "Capabilities:")) + '</span>' + esc(capsStr) + '</div>' +
-              '<div class="agy-pv-info-item"><span class="agy-pv-lbl">' + esc(T("Мышление:", "Effort:")) + '</span>' + esc(effStr) + '</div>' +
-              '<div class="agy-pv-info-item"><span class="agy-pv-lbl">' + esc(T("Источник:", "Source:")) + '</span>' + esc(source + (md.factsVerified ? ' · ' + md.factsVerified : '')) + '</div>' +
-              '<div class="agy-pv-info-item"><span class="agy-pv-lbl">' + esc(T("В настройках:", "Configured:")) + '</span>' + esc(cfgStr) + '</div>' +
-            '</div>' +
-          '</div>';
+          var effort = md.effort || T("авто", "auto");
+          h += '<div class="agy-pv-model-card agy-pv-readonly"><div class="agy-pv-model"><strong>' + esc(id) +
+            '</strong></div><div class="agy-pv-caps-wrap" style="display:flex">' +
+            modelCapabilityTags(md.images !== false, md.tools !== false, md.thinking !== false) +
+            '<div class="agy-pv-eff-row"><span class="agy-pv-eff-lbl">' + esc(T("Мышление: ", "Effort: ")) +
+            '</span>' + esc(effort) + '</div><div class="agy-pv-meta">' +
+            esc(T("Лимиты Leostryx: контекст ", "Leostryx limits: context ") + catalogLimit(md.ctx) +
+              T(" · вывод ", " · output ") + catalogLimit(md.maxOutput)) + '</div>' +
+            modelFactsLine(c, id, md.apiFacts) + '</div></div>';
         });
-        h += '<div class="agy-pv-meta" style="margin-top:6px;">' + esc(T("Это возможности модели. Поддержка каждого типа вложений приложением проверяется отдельно.", "These are model capabilities. App support for each attachment type is separate.")) + '</div></details>';
+        h += '</details>';
       }
 
     });
@@ -851,7 +1156,7 @@
       '<div class="agy-pv-dd' + (typeOpen ? " open" : "") + '">' +
         '<button type="button" class="agy-pv-ddbtn" data-typetoggle="1">' +
           '<span>' + esc(T(ty.ru, ty.en)) + '</span><span class="agy-pv-ddcar">▾</span></button>' +
-        (typeOpen ? '<div class="agy-pv-ddlist">' + opts + "</div>" : "") +
+        (typeOpen ? '<div class="agy-pv-ddlist agy-pv-dense-menu">' + opts + "</div>" : "") +
       "</div></label>" +
       '<div class="agy-pv-hint">' + esc(ty.hint) + "</div>" +
       '<label class="agy-pv-field"><span>' + esc(T("Название", "Name")) + '</span><input data-f="name" value="' + esc(c.name || "") + '" placeholder="' + esc(T("Например, Мой Claude", "e.g. My Claude")) + '"></label>' +
@@ -868,7 +1173,7 @@
         var md = effectiveInfo(c, m, (c.modelMeta && c.modelMeta[m]) || {});
         var imgOn = md.images !== false, toolsOn = md.tools !== false, thinkOn = md.thinking !== false;
         var ctx = md.ctx && md.ctx > 0 ? md.ctx : (md.reportedCtx || 0);
-        var ctxLbl = ctx ? (ctx >= 1000 ? Math.round(ctx / 1000) + "k" : "" + ctx) : "";
+        var ctxLbl = md.apiFacts?.context ? catalogLimit(md.apiFacts.context) : "";
         var effCur = typeof md.effort === "string" ? md.effort : "";
         var effList = Array.isArray(md.efforts) ? md.efforts.join(", ") : "";
 
@@ -888,12 +1193,15 @@
             '</div>' +
             '<div class="agy-pv-eff-row">' +
               '<span class="agy-pv-eff-lbl">' + esc(T("Мышление:", "Effort:")) + '</span>' +
-              '<select class="agy-pv-eff-sel" data-effort="' + esc(m) + '">' +
-                '<option value=""' + (effCur === "" ? " selected" : "") + '>' + esc(T("авто", "auto")) + '</option>' +
-                ["low", "medium", "high", "xhigh", "max"].map(function (lv) { return '<option value="' + lv + '"' + (effCur === lv ? " selected" : "") + '>' + lv + '</option>'; }).join("") +
-              '</select>' +
+              effortDropdown(m, effCur, apiEffortLevels, effortOpenModel === m, false) +
               '<input class="agy-pv-eff-inp" data-efforts="' + esc(m) + '" value="' + esc(effList) + '" placeholder="' + esc(T("уровни: low, medium, high", "levels: low, medium, high")) + '" autocapitalize="off" autocorrect="off" spellcheck="false" title="' + esc(T("Уровни рассуждения провайдера через запятую", "Provider reasoning levels comma-separated")) + '">' +
             '</div>' +
+            '<div class="agy-provider-budget">' +
+              '<label><span class="agy-pv-eff-lbl">' + esc(T("Контекст:", "Context:")) + '</span>' +
+              '<input class="agy-pv-eff-inp" type="number" data-limit-ctx="' + esc(m) + '" value="' + esc(md.ctx || md.reportedCtx || 131072) + '" placeholder="131072" title="' + esc(T("Контекстное окно модели в токенах", "Model context window in tokens")) + '"></label>' +
+              '<label><span class="agy-pv-eff-lbl">' + esc(T("Вывод:", "Output:")) + '</span>' +
+              '<input class="agy-pv-eff-inp" type="number" data-limit-out="' + esc(m) + '" value="' + esc(md.configuredMaxOutput || md.reportedMaxOutput || 8192) + '" placeholder="8192" title="' + esc(T("Максимальный вывод модели в токенах", "Max output tokens")) + '"></label>' +
+            '</div>' + modelFactsLine(c, m, md.apiFacts) +
           '</div>' +
         '</div>';
       });
@@ -901,7 +1209,10 @@
         '<div class="agy-pv-hint" style="margin-top:4px;">' + esc(T("Уровни рассуждения подставляются шлюзом для моделей с включенным reasoning. Если провайдер их не заявил, оставьте поле пустым.", "Reasoning effort levels are forwarded by the gateway when reasoning is enabled. Leave empty if unstated by provider.")) + '</div>';
     }
     h += '<div class="agy-pv-hint">' + esc(T("Если провайдер не отдаёт список моделей — добавьте ID вручную (например, mimo-v2.6-pro).", "If the provider has no model list, add model IDs manually (e.g. mimo-v2.6-pro).")) + "</div>" +
-      '<div class="agy-pv-row"><input data-manual="1" placeholder="' + esc(T("ID модели", "Model ID")) + '" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      '<div class="agy-pv-row" style="display:flex;align-items:center;gap:6px;">' +
+      '<input data-manual="1" placeholder="' + esc(T("ID модели", "Model ID")) + '" autocapitalize="off" autocorrect="off" spellcheck="false" style="flex:2;min-width:110px;">' +
+      '<input data-manual-ctx="1" type="number" placeholder="' + esc(T("Контекст", "Context")) + '" title="' + esc(T("Контекст (по умолчанию 131 072)", "Context window (default 131,072)")) + '" style="flex:1;min-width:65px;max-width:90px;">' +
+      '<input data-manual-out="1" type="number" placeholder="' + esc(T("Вывод", "Output")) + '" title="' + esc(T("Макс. вывод (по умолчанию 8 192)", "Max output (default 8,192)")) + '" style="flex:1;min-width:55px;max-width:80px;">' +
       '<button type="button" class="agy-pv-btn sec" data-act="addmodel">' + esc(T("Добавить", "Add")) + "</button></div>";
     if (!c.__new) h += '<div class="agy-pv-row"><button type="button" class="agy-pv-btn danger" data-act="delete">' + esc(T("Удалить подключение", "Delete connection")) + "</button></div>";
     return h + "</div>";
@@ -913,11 +1224,51 @@
       var k = el.getAttribute("data-f");
       editing[k] = el.value;
     });
+    root.querySelectorAll("input[data-limit-ctx]").forEach(function (inp) {
+      var m = inp.getAttribute("data-limit-ctx");
+      var val = parseInt(inp.value, 10);
+      if (m && val > 0 && editing.modelMeta && String(val) !== inp.defaultValue) {
+        editing.modelMeta[m] = editing.modelMeta[m] || {};
+        editing.modelMeta[m].ctx = val;
+        editing.modelMeta[m].configuredContext = val;
+      }
+    });
+    root.querySelectorAll("input[data-limit-out]").forEach(function (inp) {
+      var m = inp.getAttribute("data-limit-out");
+      var val = parseInt(inp.value, 10);
+      if (m && val > 0 && editing.modelMeta && String(val) !== inp.defaultValue) {
+        editing.modelMeta[m] = editing.modelMeta[m] || {};
+        editing.modelMeta[m].configuredMaxOutput = val;
+      }
+    });
   }
 
   function onInput(e) {
     var el = e.target;
-    if (el.matches && el.matches("select[data-f='type']")) { readForm(); render(); }
+    if (el.matches && el.matches("select[data-f='type']")) { readForm(); render(); return; }
+    if (el.matches && (el.matches("input[data-limit-ctx]") || el.matches("input[data-limit-out]"))) {
+      if (!editing) return;
+      var cm = el.getAttribute("data-limit-ctx");
+      var om = el.getAttribute("data-limit-out");
+      editing.modelMeta = editing.modelMeta || {};
+      if (cm) {
+        editing.modelMeta[cm] = editing.modelMeta[cm] || {};
+        var cv = parseInt(el.value, 10);
+        if (cv > 0) {
+          editing.modelMeta[cm].ctx = cv;
+          editing.modelMeta[cm].configuredContext = cv;
+        }
+      }
+      if (om) {
+        editing.modelMeta[om] = editing.modelMeta[om] || {};
+        var ov = parseInt(el.value, 10);
+        if (ov > 0) { editing.modelMeta[om].configuredMaxOutput = ov; }
+      }
+      var j = state.connections.map(function (cc) { return cc.id; }).indexOf(editing.id);
+      if (j >= 0) state.connections[j] = JSON.parse(JSON.stringify(editing));
+      save(); syncModels();
+      return;
+    }
   }
   function onChange(e) {
     var el = e.target;
@@ -938,7 +1289,6 @@
       var i = editing.selected.indexOf(m);
       if (el.checked && i < 0) editing.selected.push(m);
       else if (!el.checked && i >= 0) editing.selected.splice(i, 1);
-      if ((editing.selected || []).length) state.useProviders = true;
       // Mirror the live edit into the stored connection so the selector picks it
       // up immediately (the Save button also persists it for new connections).
       var j = state.connections.map(function (cc) { return cc.id; }).indexOf(editing.id);
@@ -992,8 +1342,57 @@
       }
       return;
     }
+    if (el.matches && el.matches("input[data-limit-ctx]")) {
+      if (!editing) return;
+      var cm = el.getAttribute("data-limit-ctx");
+      editing.modelMeta = editing.modelMeta || {};
+      editing.modelMeta[cm] = editing.modelMeta[cm] || {};
+      var val = parseInt(el.value, 10);
+      if (val > 0) {
+        editing.modelMeta[cm].ctx = val;
+        editing.modelMeta[cm].configuredContext = val;
+      }
+      var cj = state.connections.map(function (cc) { return cc.id; }).indexOf(editing.id);
+      if (cj >= 0) state.connections[cj] = JSON.parse(JSON.stringify(editing));
+      save(); syncModels(); return;
+    }
+    if (el.matches && el.matches("input[data-limit-out]")) {
+      if (!editing) return;
+      var om = el.getAttribute("data-limit-out");
+      editing.modelMeta = editing.modelMeta || {};
+      editing.modelMeta[om] = editing.modelMeta[om] || {};
+      var val = parseInt(el.value, 10);
+      if (val > 0) {
+        editing.modelMeta[om].configuredMaxOutput = val;
+      }
+      var oj = state.connections.map(function (cc) { return cc.id; }).indexOf(editing.id);
+      if (oj >= 0) state.connections[oj] = JSON.parse(JSON.stringify(editing));
+      save(); syncModels(); return;
+    }
   }
+  function addConnection(type) {
+    if (!root?.isConnected) return;
+    editing = {id: uid(), type: typeOf(type).id, __new: true, selected: []};
+    fetchMsg = "";
+    typeOpen = false;
+    render();
+  }
+  window.__agyAddProviderType = addConnection;
+
   function onClick(e) {
+    var picker = e.target.closest("[data-account-effort-pick]");
+    var trigger = e.target.closest("[data-account-effort-toggle]");
+    if (picker || trigger || openAccountEffort !== null) {
+      var wasOpen = openAccountEffort;
+      openAccountEffort = null;
+      if (picker) saveAccountEffort(picker.getAttribute("data-account-effort-pick"), picker.getAttribute("data-effort-val"));
+      if (trigger && trigger.getAttribute("data-account-effort-toggle") !== wasOpen) {
+        openAccountEffort = trigger.getAttribute("data-account-effort-toggle");
+      }
+      if (picker || trigger) { render(); return; }
+      root.querySelector("[data-account-effort-toggle][aria-expanded=true]")?.setAttribute("aria-expanded", "false");
+      if (wasOpen !== null) root.querySelector("[data-account-effort-pick]")?.closest(".agy-pv-eff-ddlist")?.remove();
+    }
     // Custom compactor dropdown picks
     var tpick = e.target.closest ? e.target.closest("[data-thresh-pick]") : null;
     if (tpick) {
@@ -1041,8 +1440,34 @@
       threshOpen = false;
       recentOpen = false;
     }
-    if (b.getAttribute("data-typetoggle")) { readForm(); typeOpen = !typeOpen; render(); return; }
-    if (b.getAttribute("data-add")) { editing = { id: uid(), type: "openai", __new: true, selected: [] }; fetchMsg = ""; typeOpen = false; render(); return; }
+    if (b.getAttribute("data-typetoggle")) { readForm(); typeOpen = !typeOpen; effortOpenModel = null; render(); return; }
+    var effToggle = b.getAttribute("data-effort-toggle");
+    if (effToggle !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      readForm();
+      effortOpenModel = (effortOpenModel === effToggle) ? null : effToggle;
+      typeOpen = false; threshOpen = false; recentOpen = false;
+      render();
+      return;
+    }
+    var effPick = b.getAttribute("data-effort-pick");
+    if (effPick !== null && editing) {
+      e.preventDefault();
+      e.stopPropagation();
+      readForm();
+      var effVal = b.getAttribute("data-effort-val") || "";
+      editing.modelMeta = editing.modelMeta || {};
+      editing.modelMeta[effPick] = editing.modelMeta[effPick] || {};
+      if (effVal) editing.modelMeta[effPick].effort = effVal;
+      else delete editing.modelMeta[effPick].effort;
+      var ej2 = state.connections.map(function (cc) { return cc.id; }).indexOf(editing.id);
+      if (ej2 >= 0) state.connections[ej2] = JSON.parse(JSON.stringify(editing));
+      effortOpenModel = null;
+      save(); syncModels(); render();
+      return;
+    }
+    if (b.getAttribute("data-add")) { addConnection("openai"); return; }
     var dm = b.getAttribute("data-delmodel");
     if (dm && editing) {
       editing.models = (editing.models || []).filter(function (x) { return x !== dm; });
@@ -1068,17 +1493,34 @@
     else if (act === "loadmodels") { loadModels(editing); }
     else if (act === "addmodel") {
       var inp = root.querySelector("[data-manual]");
+      var inpCtx = root.querySelector("[data-manual-ctx]");
+      var inpOut = root.querySelector("[data-manual-out]");
       var mid = ((inp && inp.value) || "").trim();
       if (mid && editing) {
         editing.models = editing.models || [];
         if (editing.models.indexOf(mid) < 0) {
           editing.models.push(mid);
           editing.modelMeta = editing.modelMeta || {};
-          var detected = effectiveInfo(editing, mid, {});
+          var customCtx = inpCtx && parseInt(inpCtx.value, 10);
+          var customOut = inpOut && parseInt(inpOut.value, 10);
+          var initMeta = {
+            reportedCtx: customCtx > 0 ? customCtx : 131072,
+            reportedMaxOutput: customOut > 0 ? customOut : 8192,
+            factsSource: "user-configured",
+            manual: true
+          };
+          var detected = effectiveInfo(editing, mid, initMeta);
+          if (customCtx > 0) { detected.reportedCtx = customCtx; detected.ctx = customCtx; }
+          if (customOut > 0) { detected.reportedMaxOutput = customOut; detected.maxOutput = customOut; }
+          detected.factsSource = "user-configured";
           editing.modelMeta[mid] = detected;
           fetchMsg = T("Добавлена модель: ", "Model added: ") + mid;
         }
+        editing.selected = editing.selected || [];
+        if (!editing.selected.includes(mid)) editing.selected.push(mid);
         if (inp) inp.value = "";
+        if (inpCtx) inpCtx.value = "";
+        if (inpOut) inpOut.value = "";
       }
       render();
     }
@@ -1092,7 +1534,6 @@
       });
       var i = state.connections.map(function (c) { return c.id; }).indexOf(editing.id);
       if (i >= 0) state.connections[i] = editing; else state.connections.push(editing);
-      if ((editing.selected || []).length) state.useProviders = true;
       save(); syncModels(); editing = null; fetchMsg = "";
       if (state.useProviders) applyRestart(T("ваши модели", "your models"));
       render();
@@ -1128,8 +1569,7 @@
   }
 
   window.__agyIsProvidersMode = function () {
-    load();
-    return !!state.useProviders;
+    return !!readPersisted()?.useProviders;
   };
 
   window.__agyProviderIcon = function () {
@@ -1150,7 +1590,7 @@
 
   window.__agyToggleProviders = function () {
     load();
-    var anySelected = state.connections.some(function (c) { return (c.selected || []).length; });
+    var anySelected = selectedLocalModels().length > 0 || state.connections.some(function (c) { return (c.selected || []).length; });
     if (!state.useProviders && !anySelected) {
       showToast(T("Сначала настройте провайдера и выберите модель в Настройки › Провайдеры",
                   "Configure a provider and select a model in Settings › Providers first"), true);
@@ -1169,6 +1609,8 @@
       var draftEl = document.querySelector("[data-testid='agent-input-box'] [contenteditable='true']");
       if (draftEl) {
         var draftText = ((draftEl.innerText !== undefined ? draftEl.innerText : draftEl.textContent) || "").trim();
+        /* innerText текстифицирует чипы в мусорные литералы — вырезаем их. */
+        draftText = draftText.replace(/@(?:contextScopeItemMention|scopeItemMention)(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])(?:contextScopeItemMention|scopeItemMention)(?![A-Za-z0-9_])/g, "").trim();
         if (draftText) {
           localStorage.setItem("__agyDraftRestore", JSON.stringify({ text: draftText, ts: Date.now() }));
         }
@@ -1193,6 +1635,7 @@
     if (root && root.isConnected) render();
   };
 
+  window.__agyRenderProviders = render;
   window.__agyProvidersMount = function (el) {
     if (!el) return;
     if (root && root.parentElement === el && el.children.length === 1) { render(); return; }
@@ -1200,8 +1643,29 @@
     root = document.createElement("div");
     root.className = "agy-providers";
     root.setAttribute("data-agy-no-translate", "");
+    root.addEventListener("click", function (event) {
+      if (event.target.closest?.("[data-agy-local-toggle]")) {
+        localCatalogOpen = !localCatalogOpen;
+        render();
+        return;
+      }
+      if (event.target.closest?.("[data-agy-local-refresh]")) {
+        refreshLocalModels();
+        return;
+      }
+      if (event.target.closest?.("[data-agy-local-edit]")) {
+        editingAccount = !editingAccount;
+        openAccountEffort = null;
+        if (editingAccount) localCatalogOpen = true;
+        render();
+        return;
+      }
+      var connection = event.target.closest?.("[data-agy-ssh]");
+      if (connection) window.__agyOpenSsh?.(connection.getAttribute("data-agy-ssh") || "local");
+    });
     root.addEventListener("click", onClick);
     root.addEventListener("input", onInput);
+    root.addEventListener("change", changeAccountModel);
     root.addEventListener("change", onChange);
     el.appendChild(root);
     load();
@@ -1210,11 +1674,12 @@
       window.__agyProvidersDocClickBound = true;
       document.addEventListener("click", function (e) {
         if (!root || !root.isConnected) return;
-        if (!threshOpen && !recentOpen && !typeOpen) return;
+        if (!threshOpen && !recentOpen && !typeOpen && !effortOpenModel) return;
         if (e.target && e.target.closest && e.target.closest(".agy-compact-dd, .agy-pv-dd")) return;
         threshOpen = false;
         recentOpen = false;
         typeOpen = false;
+        effortOpenModel = null;
         render();
       });
     }
@@ -1226,7 +1691,8 @@
     module.exports = {
       officialModelInfo: officialModelInfo,
       effectiveInfo: effectiveInfo,
-      buildSpecs: buildSpecs
+      buildSpecs: buildSpecs,
+      parseModels: parseModels
     };
   }
 })();

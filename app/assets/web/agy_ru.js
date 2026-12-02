@@ -74,6 +74,130 @@
   function T(r, e) { return ruLang() ? r : e; }
   window.__agyT = T;
 
+  /* The two Gemini announcement cards are supplied by the core in English. */
+  var announcementTranslations = {
+    "Gemini 4 Carbon now available!": "Gemini 4 Carbon теперь доступна!",
+    "Both Carbon and Argon are now included as part of the entire Gemini entitlement, so you can use them for much longer.": "Carbon и Argon теперь входят в общий лимит Gemini, поэтому ими можно пользоваться значительно дольше.",
+    "Introducing Gemini 4 Neon": "Представляем Gemini 4 Neon",
+    "Our best balance of intelligence, cost, and latency. Get building today with Neon.": "Оптимальный баланс возможностей, стоимости и скорости ответа. Начните работать с Neon уже сегодня.",
+    "Notification Preferences": "Настройки уведомлений",
+    "Choose whether to be notified when the agent needs your attention or completes a task.": "Выберите, получать ли уведомления, когда агенту требуется ваше внимание или когда он завершает задачу.",
+    "Allow Gemini to notify you when the agent needs your attention or completes a task.": "Разрешите уведомления, когда агенту требуется ваше внимание или когда он завершает задачу."
+  };
+  function translateAnnouncements(root) {
+    if (!ruLang() || !root || !root.isConnected) return;
+    if (root.nodeType === Node.TEXT_NODE) {
+      var replacement = announcementTranslations[root.nodeValue.trim()];
+      if (replacement) root.nodeValue = replacement;
+      return;
+    }
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      var node = walker.currentNode;
+      var translated = announcementTranslations[node.nodeValue.trim()];
+      if (translated) node.nodeValue = translated;
+    }
+  }
+  new MutationObserver(function (changes) {
+    changes.forEach(function (change) {
+      if (change.type === "characterData") translateAnnouncements(change.target);
+      change.addedNodes.forEach(function (node) {
+        if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE) translateAnnouncements(node);
+      });
+    });
+  }).observe(document.documentElement, {childList: true, characterData: true, subtree: true});
+  translateAnnouncements(document.documentElement);
+
+  // Apply the form surface directly to the card so sheet styles cannot override it.
+  window.__agyPaintSettingsDialog = function (root) {
+    var card = root.querySelector(".agy-settings-form");
+    if (!card) return;
+    var base = getComputedStyle(card).getPropertyValue("--background").trim();
+    var light = document.documentElement.matches(".light,.theme-light") ||
+      document.body.matches(".light,.theme-light");
+    var rgb = parseColorToRgb(base, light ? { r: 235, g: 236, b: 241 } : { r: 36, g: 39, b: 58 });
+    card.style.setProperty("background-color", "rgba(" + rgb.r + "," + rgb.g + "," + rgb.b + ",0.96)", "important");
+  };
+
+  /* ---- Themed In-App Dialogs (__agyAlert & __agyConfirm) -----------------
+   * Replaces native Chromium alert() and confirm() dialogs with elegant
+   * themed cards styled to match the active light/dark theme. */
+  function createThemedDialog() {
+    var old = document.getElementById("agy-themed-dialog");
+    if (old) old.remove();
+    var dlg = document.createElement("div");
+    dlg.id = "agy-themed-dialog";
+    dlg.style.cssText = "position:fixed;inset:0;z-index:2147483640;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;";
+    return dlg;
+  }
+
+  function agyAlert(msg, title, onClose) {
+    try {
+      var dlg = createThemedDialog();
+      var safeTitle = title ? String(title) : "";
+      var safeMsg = String(msg || "");
+      dlg.innerHTML =
+        '<div class="agy-themed-dialog-card" style="box-sizing:border-box;background:var(--card, #1c1c1e);color:var(--foreground, #eee);border:1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3)));border-radius:18px;padding:20px;width:min(100%,420px);box-shadow:var(--agy-glass-shadow, 0 16px 40px rgba(0,0,0,.5));display:flex;flex-direction:column;gap:14px;">' +
+          (safeTitle ? '<div style="font-weight:600;font-size:15px;color:var(--foreground,#eee);">' + safeTitle + '</div>' : '') +
+          '<div style="font-size:13.5px;line-height:1.45;color:var(--foreground,#ddd);white-space:pre-wrap;word-break:break-word;">' + safeMsg + '</div>' +
+          '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">' +
+            '<button type="button" class="agy-dialog-ok" style="background:var(--primary, #0b84ff);color:#fff;border:none;border-radius:10px;padding:8px 18px;font-size:13px;font-weight:600;cursor:pointer;">OK</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(dlg);
+      var btnOk = dlg.querySelector(".agy-dialog-ok");
+      if (btnOk) btnOk.focus();
+      var close = function () {
+        try { dlg.remove(); } catch (_) {}
+        if (typeof onClose === "function") onClose();
+      };
+      if (btnOk) btnOk.onclick = close;
+      dlg.onclick = function (e) { if (e.target === dlg) close(); };
+    } catch (_) {
+      try { nativeAlert(msg); } catch (__) {}
+    }
+  }
+
+  function agyConfirm(msg, onOk, title, onCancel) {
+    try {
+      var dlg = createThemedDialog();
+      var safeTitle = title ? String(title) : "";
+      var safeMsg = String(msg || "");
+      dlg.innerHTML =
+        '<div class="agy-themed-dialog-card" style="box-sizing:border-box;background:var(--card, #1c1c1e);color:var(--foreground, #eee);border:1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3)));border-radius:18px;padding:20px;width:min(100%,420px);box-shadow:var(--agy-glass-shadow, 0 16px 40px rgba(0,0,0,.5));display:flex;flex-direction:column;gap:14px;">' +
+          (safeTitle ? '<div style="font-weight:600;font-size:15px;color:var(--foreground,#eee);">' + safeTitle + '</div>' : '') +
+          '<div style="font-size:13.5px;line-height:1.45;color:var(--foreground,#ddd);white-space:pre-wrap;word-break:break-word;">' + safeMsg + '</div>' +
+          '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">' +
+            '<button type="button" class="agy-dialog-cancel" style="background:var(--muted, #2a2a2e);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.3));border-radius:10px;padding:8px 16px;font-size:13px;font-weight:500;cursor:pointer;">' + T("Отмена", "Cancel") + '</button>' +
+            '<button type="button" class="agy-dialog-ok" style="background:var(--primary, #0b84ff);color:#fff;border:none;border-radius:10px;padding:8px 18px;font-size:13px;font-weight:600;cursor:pointer;">' + T("Подтвердить", "Confirm") + '</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(dlg);
+      var btnCancel = dlg.querySelector(".agy-dialog-cancel");
+      var btnOk = dlg.querySelector(".agy-dialog-ok");
+      if (btnOk) btnOk.focus();
+      var close = function (confirmed) {
+        try { dlg.remove(); } catch (_) {}
+        if (confirmed) {
+          if (typeof onOk === "function") onOk();
+        } else {
+          if (typeof onCancel === "function") onCancel();
+        }
+      };
+      if (btnCancel) btnCancel.onclick = function () { close(false); };
+      if (btnOk) btnOk.onclick = function () { close(true); };
+      dlg.onclick = function (e) { if (e.target === dlg) close(false); };
+    } catch (_) {
+      try { if (nativeConfirm(msg) && typeof onOk === "function") onOk(); } catch (__) {}
+    }
+  }
+
+  var nativeAlert = window.alert ? window.alert.bind(window) : function () {};
+  var nativeConfirm = window.confirm ? window.confirm.bind(window) : function () { return true; };
+  window.__agyAlert = agyAlert;
+  window.__agyConfirm = agyConfirm;
+  window.alert = function (msg) { agyAlert(msg); };
+
   /* ---- Dynamic Theme-Adaptive Glass Variables ----------------------------
    * Reads the active theme tokens (--background, --foreground) directly from
    * document.documentElement (which main.js updates on theme switch) and sets
@@ -173,11 +297,16 @@
     }
     var surface = "rgba(" + Math.round(sR) + ", " + Math.round(sG) + ", " +
       Math.round(sB) + ", " + alpha + ")";
-    /* Плотная поверхность для двух списков с описаниями (Настройки › Общие):
-       тот же оттенок темы, но 0.96 (тёмная) / 0.95 (светлая) вместо 0.88/0.82 — текст страницы за списком
-       больше не сливается с пунктами. Прозрачность сохранена. */
-    var surfaceDense = "rgba(" + Math.round(sR) + ", " + Math.round(sG) + ", " +
-      Math.round(sB) + ", " + (isDark ? 0.96 : 0.95) + ")";
+    /* 100% непрозрачная поверхность (alpha 1.0) для выпадающих списков, подменю и контекстных меню:
+       OLED — #000000, тёмные темы — rgb(...), светлые — #ffffff */
+    var surfaceDense = isDark
+      ? ((doc.classList.contains("theme-oled") || (body && body.classList.contains("theme-oled")))
+          ? "#000000"
+          : "rgb(" + Math.min(255, Math.round(sR * 1.08 + 8)) + ", " +
+                     Math.min(255, Math.round(sG * 1.08 + 8)) + ", " +
+                     Math.min(255, Math.round(sB * 1.08 + 8)) + ")")
+      : "#ffffff";
+    var surfaceOpaque = surfaceDense;
 
     var border = "color-mix(in srgb, " + primary + " " + (isDark ? "26%" : "25%") + ", " + (isDark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.14)") + ")";
     var hover = "color-mix(in srgb, " + primary + " " + (isDark ? "15%" : "14%") + ", transparent)";
@@ -190,6 +319,8 @@
       if (!el || !el.style) return;
       el.style.setProperty("--agy-glass-surface", surface, "important");
       el.style.setProperty("--agy-glass-surface-dense", surfaceDense, "important");
+      el.style.setProperty("--agy-glass-surface-opaque", surfaceOpaque, "important");
+      el.style.setProperty("--agy-menu-bg", surface, "important");
       el.style.setProperty("--agy-glass-border", border, "important");
       el.style.setProperty("--agy-glass-item-hover", hover, "important");
       el.style.setProperty("--agy-glass-item-active", active, "important");
@@ -309,28 +440,68 @@
       (el.isContentEditable || el.tagName === "TEXTAREA" || el.getAttribute("contenteditable") === "true"));
   }
 
-  // При клике на кнопки панели управления (модель, щит, субагенты), если открывается меню,
-  // плавно убираем фокус с редактора, чтобы меню отобразилось без открытой клавиатуры.
+  var toolbarSuppressFocusUntil = 0;
+  function suppressComposerAutofocus(ms) {
+    toolbarSuppressFocusUntil = Date.now() + (ms || 600);
+    var ed = document.querySelector("[data-testid='agent-input-box'] [contenteditable='true']");
+    if (ed && document.activeElement === ed) {
+      try { ed.blur(); } catch (_) {}
+    }
+    var ae = document.activeElement;
+    if (ae && isEditor(ae)) {
+      try { ae.blur(); } catch (_) {}
+    }
+  }
+
+  // При клике на кнопки панели управления (модель, добавить контекст, щит, субагенты), если открывается меню,
+  // убираем фокус с редактора и блокируем паразитный автофокус, чтобы меню отобразилось без открытой клавиатуры.
   document.addEventListener("pointerdown", function (e) {
     var t = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
     if (!t || !t.closest) return;
-    var btn = t.closest(CONTROL_BUTTONS);
+    var btn = t.closest(CONTROL_BUTTONS) || t.closest("[data-testid^='model-selector'],[aria-label*='context'],[aria-label*='контекст'],[data-testid='model-selector-trigger'],.agy-add-context-menu,[role='menu'],[data-select-popup]");
     if (btn) {
-      var ae = document.activeElement;
-      if (ae && isEditor(ae)) {
-        try { ae.blur(); } catch (_) {}
+      suppressComposerAutofocus(700);
+    }
+  }, true);
+
+  /* Защита от паразитного автофокуса клавиатуры при открытии и выборе в меню */
+  document.addEventListener("focusin", function (e) {
+    if (Date.now() < toolbarSuppressFocusUntil) {
+      var t = e.target;
+      if (t && isEditor(t)) {
+        try { t.blur(); } catch (_) {}
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        e.preventDefault();
       }
     }
   }, true);
 
-  // Клик в любую свободную область поля ввода (padding, border) надежно передает фокус в редактор
+  /* Проблема 6: клик по селектору моделей не должен ставить фокус.
+     preventDefault на mousedown убирает захват фокуса кнопкой, но НЕ блокирует
+     click (в отличие от pointerdown), поэтому меню моделей продолжит открываться. */
+  document.addEventListener("mousedown", function (e) {
+    var t = e.target && e.target.nodeType === 1 ? e.target : null;
+    if (!t || !t.closest) return;
+    if (t.closest("[data-testid^='model-selector'],[data-testid='model-selector-trigger'],[aria-label*='context'],[aria-label*='контекст']")) {
+      suppressComposerAutofocus(700);
+      try { e.preventDefault(); } catch (_) {}
+    }
+  }, true);
+
+  // Клик в область редактора передаёт фокус; клики по кнопкам/панели инструментов клавиатуру не вызывают
   document.addEventListener("click", function (e) {
     var t = e.target && e.target.nodeType === 1 ? e.target : null;
     if (!t || !t.closest) return;
     var box = t.closest(BOX);
-    if (box && !t.closest("button,[role='button'],input,select,textarea,.agy-shield-btn,#agy-subagent-btn,[data-testid='input-attachment']")) {
-      var ed = box.querySelector("[contenteditable='true']");
-      if (ed && document.activeElement !== ed) {
+    if (!box) return;
+    if (t.closest("button,[role='button'],input,select,textarea,.agy-shield-btn,.agy-ctx-circle-btn,.agy-input-expand-btn,[data-testid='input-expand-toggle'],#agy-subagent-btn,[data-testid='input-attachment']")) {
+      suppressComposerAutofocus(600);
+      return;
+    }
+    var ed = box.querySelector("[contenteditable='true']");
+    if (ed && (t === ed || ed.contains(t))) {
+      toolbarSuppressFocusUntil = 0;
+      if (document.activeElement !== ed) {
         try { ed.focus({ preventScroll: true }); } catch (_) { try { ed.focus(); } catch (__) {} }
       }
     }
@@ -411,83 +582,6 @@
     /* Mentions / Actions / Browser insert a chip — the user types next, so the
        keyboard must come back without an extra tap. */
     if (ACTION_LABEL.test(label)) setTimeout(focusEditor, 140);
-  }, true);
-
-  /* ---- Mention chip (/browser, @file …) is removable -------------------- */
-  var CHIP_SEL = "[data-beautiful-mention],[data-lexical-beautiful-mention]";
-
-  function chipText(chip) {
-    var holder = chip.parentElement && chip.parentElement.closest
-      ? chip.parentElement : chip;
-    return ((holder.textContent || chip.textContent || "")).trim();
-  }
-
-  function removeMentionNode(root, label) {
-    var editor = root.__lexicalEditor;
-    if (!editor || typeof editor.update !== "function") return false;
-    var removed = false;
-    try {
-      editor.update(function () {
-        var map = editor.getEditorState()._nodeMap;
-        var victims = [];
-        map.forEach(function (node) {
-          try {
-            if (node && typeof node.getType === "function" &&
-                node.getType() === "beautifulMention" &&
-                (node.getTextContent() || "").trim() === label) victims.push(node.getKey());
-          } catch (e) {}
-        });
-        for (var i = 0; i < victims.length; i++) {
-          var node = map.get(victims[i]);
-          try { node.remove(); removed = true; } catch (e) {}
-        }
-      }, { discrete: true });
-    } catch (e) { return false; }
-    return removed;
-  }
-
-  function caretAfter(chip, root) {
-    try {
-      var sel = window.getSelection();
-      var r = document.createRange();
-      r.setStartAfter(chip);
-      r.collapse(true);
-      sel.removeAllRanges();
-      sel.addRange(r);
-      root.focus({ preventScroll: true });
-    } catch (e) {}
-  }
-
-  function synthKey(root, key, keyCode) {
-    try {
-      root.dispatchEvent(new KeyboardEvent("keydown", {
-        key: key, code: key, keyCode: keyCode, which: keyCode,
-        bubbles: true, cancelable: true
-      }));
-    } catch (e) {}
-  }
-
-  function removeChip(root, chip) {
-    var label = chipText(chip);
-    if (removeMentionNode(root, label)) { setTimeout(focusEditor, 60); return; }
-    /* Fallback: Lexical's own Backspace handler with the caret right after it. */
-    caretAfter(chip, root);
-    synthKey(root, "Backspace", 8);
-    setTimeout(function () {
-      if (!document.contains(chip)) { setTimeout(focusEditor, 60); return; }
-      caretAfter(chip, root);
-      synthKey(root, "Backspace", 8);
-    }, 130);
-  }
-
-  document.addEventListener("click", function (e) {
-    var chip = e.target && e.target.closest ? e.target.closest(CHIP_SEL) : null;
-    if (!chip) return;
-    var root = chip.closest("[contenteditable='true']");
-    if (!root) return;
-    e.preventDefault();
-    e.stopPropagation();
-    removeChip(root, chip);
   }, true);
 
   /* ---- Chat input repaint nudge (No scroll jiggle) ------------------------ */
@@ -617,23 +711,42 @@
 
   /* Slash / mention list: show every item without an inner scroll (Out27),
    * compact rows, kept right above the input box. */
-  function fitTypeahead() {
-    var m = document.getElementById("typeahead-menu");
-    if (!m) return;
-    var all = m.querySelectorAll("*");
-    for (var i = 0; i < all.length; i++) {
-      var cs = getComputedStyle(all[i]);
-      if (/(auto|scroll)/.test(cs.overflowY) || cs.maxHeight !== "none") {
-        all[i].style.setProperty("max-height", "none", "important");
-        all[i].style.setProperty("overflow", "visible", "important");
+  // One viewport budget for the chat, the editable draft and the actions list.
+  // The native WebView already excludes Android's navigation bar.
+  function fitComposerViewport() {
+    var views = document.querySelectorAll('[data-testid="conversation-view"]');
+    var viewport = window.visualViewport;
+    var visibleBottom = viewport
+      ? Math.min(document.documentElement.clientHeight, viewport.offsetTop + viewport.height)
+      : document.documentElement.clientHeight;
+    for (var i = 0; i < views.length; i++) {
+      var bounds = views[i].getBoundingClientRect();
+      if (!bounds.width) continue;
+      var limit = Math.max(0, Math.floor(visibleBottom - bounds.top)) + "px";
+      if (views[i].style.getPropertyValue("--agy-chat-visible-height") !== limit) {
+        views[i].style.setProperty("--agy-chat-visible-height", limit);
       }
     }
-    m.classList.add("agy-typeahead");
+  }
+
+  function fitTypeahead() {
+    var menu = document.getElementById("typeahead-menu");
     var box = document.querySelector(BOX);
-    if (!box) return;
-    var br = box.getBoundingClientRect(), h = m.getBoundingClientRect().height;
-    var top = Math.max(4, br.top - h - 6);
-    m.style.setProperty("top", Math.round(top + window.pageYOffset) + "px", "important");
+    if (!menu || !box || !box.closest('[data-testid="conversation-view"]')) return;
+    menu.classList.add("agy-typeahead");
+    var anchor = box.querySelector('[data-testid="input-attachment"]') || box;
+    var chat = box.closest('[data-testid="conversation-view"]');
+    var viewport = window.visualViewport;
+    var top = Math.max(chat.getBoundingClientRect().top, viewport ? viewport.offsetTop : 0) + 4;
+    var edge = anchor.getBoundingClientRect().top - 6;
+    var available = Math.max(0, Math.floor(edge - top));
+    menu.style.setProperty("max-height", "min(42vh, 260px, " + available + "px)", "important");
+    var list = menu.querySelector("ul,[role=listbox]");
+    if (list && list !== menu) {
+      list.style.setProperty("max-height", "min(42vh, 250px, " + Math.max(0, available - 10) + "px)", "important");
+      list.style.setProperty("overflow-y", "auto", "important");
+    }
+    menu.style.setProperty("top", Math.round(Math.max(top, edge - menu.getBoundingClientRect().height) + window.pageYOffset) + "px", "important");
   }
   /* Popovers / menus (projects "+", filter, …): narrow vertical cards like
    * Out27 — width by content, and the current value shown next to a row with
@@ -674,7 +787,7 @@
     var viewW = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
     for (var i = 0; i < popups.length; i++) {
       var popup = popups[i];
-      if (popup.closest("[data-testid*='model-selector']") || popup.matches("[data-select-popup]") || popup.closest("[data-select-popup]")) continue;
+      if (popup.closest("[data-testid*='model-selector']") || popup.matches("[data-select-popup]") || popup.closest("[data-select-popup]") || popup.closest("[data-radix-popper-content-wrapper]") || popup.closest(".z-\\[6000\\]")) continue;
       var rect = popup.getBoundingClientRect();
       if (rect.width < 2 && rect.height < 2) continue;
       if (rect.right > viewW - 6) {
@@ -761,25 +874,39 @@
           break;
         }
       }
-      if (!described) {
+      p.dataset.agyDense = "1";
+      p.style.setProperty("isolation", "isolate", "important");
+      if (p.hasAttribute("data-leostryx-preset")) {
+        p.style.setProperty("width", "var(--anchor-width)", "important");
+        p.style.setProperty("min-width", "0", "important");
+        p.style.setProperty("max-width", "var(--anchor-width)", "important");
         p.style.removeProperty("translate");
         delete p.dataset.agyDx;
-        delete p.dataset.agyDense;
         continue;
       }
-      p.dataset.agyDense = "1";
-
-      /* Плотное стекло: берём --agy-glass-surface-dense, рассчитанную в
-         updateGlassTheme() (альфа 0.96 тёмная / 0.95 светлая). Прозрачность
-         фирменного «жидкого стекла» Leostryx сохраняется, но текст страницы
-         под списком больше не сливается с пунктами. */
-      var denseSurface = getComputedStyle(document.documentElement)
-        .getPropertyValue("--agy-glass-surface-dense").trim();
-      if (denseSurface) {
-        p.style.setProperty("background", denseSurface, "important");
-        p.style.setProperty("background-color", denseSurface, "important");
+      if (!described) {
+        /* По ширине кнопки-триггера (min-width: var(--trigger-width) из CSS):
+           никакой подгонки под контейнер. На ширину контейнера — только два
+           списка с описаниями (denseLabelledBy: «Глобальные разрешения», «Браузер»). */
+        p.style.removeProperty("translate");
+        delete p.dataset.agyDx;
+        continue;
       }
-      p.style.setProperty("isolation", "isolate", "important");
+
+      /* Плотный непрозрачный фон — для списков с описаниями пунктов. */
+      if (described && !p.hasAttribute("data-leostryx-settings-menu")) {
+        var denseSurface = getComputedStyle(document.documentElement)
+          .getPropertyValue("--agy-menu-bg").trim() ||
+          getComputedStyle(document.documentElement)
+          .getPropertyValue("--agy-glass-surface-opaque").trim() ||
+          getComputedStyle(document.documentElement)
+          .getPropertyValue("--agy-glass-surface-dense").trim();
+        if (denseSurface) {
+          p.style.setProperty("background", denseSurface, "important");
+          p.style.setProperty("background-color", denseSurface, "important");
+        }
+        p.style.setProperty("isolation", "isolate", "important");
+      }
 
       var tr = (selTrigger && selTrigger.isConnected ? selTrigger : null) ||
                (p.id ? document.querySelector('[aria-controls="' + p.id + '"]') : null) ||
@@ -812,96 +939,6 @@
     }
   }
 
-  /* Settings: system Back (button or swipe gesture) goes one settings page
-   * back instead of leaving to the chat. Every page with a "Back" header gets
-   * one history entry; popping it clicks that page's own Back button. */
-  function sheetBack() {
-    var bs = document.querySelectorAll("[data-testid='bottom-sheet'] button");
-    var found = null;
-    for (var i = 0; i < bs.length; i++) {
-      var t = (bs[i].innerText || bs[i].textContent || "").trim();
-      var aria = (bs[i].getAttribute("aria-label") || "").trim();
-      if (!/(^|\s)(Назад|Back)$/i.test(t) && !/^(Назад|Back)$/i.test(aria)) continue;
-      var r = bs[i].getBoundingClientRect();
-      if (r.width > 0 && r.left >= -1 && r.left < window.innerWidth / 2) found = bs[i];
-    }
-    return found;
-  }
-
-  function isSettingsOpen() {
-    var sheets = document.querySelectorAll("[data-testid='bottom-sheet']");
-    for (var i = 0; i < sheets.length; i++) {
-      var s = sheets[i];
-      if (s.querySelector("[data-testid='bottom-sheet-grabber']")) return true;
-      if (s.querySelector("[data-testid^='settings-nav-item'],[data-testid^='settings-']")) return true;
-      if (s.querySelector(".agy-tools, .agy-tools-host, .agy-providers, .agy-providers-host, .agy-cust, .agy-customizations-host, .agy-mcp, .agy-mcp-host, .agy-backup, .agy-backup-host, .agy-about, .agy-about-host, .agy-feedback-host, .agy-dictation-host")) return true;
-      var tx = s.innerText || "";
-      if (/(Настройки|Settings|Общие|General|Оформление|Appearance|Инструменты|Tools|Резервное|Backup|Провайдер|Provider|Пользователь|Customiz|MCP|Диктовка|Dictation|О приложении|About)/i.test(tx)) return true;
-    }
-    return false;
-  }
-
-  /* Called by the native Back handler (button and edge swipe). Returns true
-   * when the page handled Back: an open menu/list closes first, otherwise the
-   * open settings page goes one level back, or history goes back one page. */
-  window.__agyBack = function () {
-    if (window.__agyShieldClose && window.__agyShieldClose()) return true;
-    var subPop = document.getElementById("agy-subagents-popover");
-    if (subPop) { subPop.remove(); return true; }
-
-    var open = document.querySelector("[data-select-popup],[class*='animate-slideIn'],#typeahead-menu");
-    if (open) {
-      (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
-      return true;
-    }
-    var btn = sheetBack();
-    if (btn) { btn.click(); return true; }
-
-    // Root settings screen: an edge swipe must NOT close settings (ТЗ 9.4);
-    // they close only with their own control or a swipe down.
-    if (isSettingsOpen()) {
-      return true;
-    }
-
-    // Normal navigation: navigate back one page in history
-    if (window.history && window.history.length > 1) {
-      window.history.back();
-      return true;
-    }
-    return false;
-  };
-
-  /* ---- Edge Swipe Back Gesture (left and right edges) --------------------
-   * Swiping from left edge (x < 35px) to right, or right edge (x > window.innerWidth - 35px)
-   * to left triggers navigation back one page. Settings sheet ignores edge swipe. */
-  (function () {
-    var touchStartX = 0, touchStartY = 0, isEdge = false;
-    window.addEventListener("touchstart", function (e) {
-      if (e.touches && e.touches.length === 1) {
-        var x = e.touches[0].clientX;
-        var y = e.touches[0].clientY;
-        touchStartX = x;
-        touchStartY = y;
-        isEdge = (x <= 35 || x >= window.innerWidth - 35);
-      } else {
-        isEdge = false;
-      }
-    }, { passive: true });
-
-    window.addEventListener("touchend", function (e) {
-      if (!isEdge) return;
-      isEdge = false;
-      if (!e.changedTouches || e.changedTouches.length === 0) return;
-      var dx = e.changedTouches[0].clientX - touchStartX;
-      var dy = Math.abs(e.changedTouches[0].clientY - touchStartY);
-      if (Math.abs(dx) > 55 && dy < 70) {
-        if ((touchStartX <= 35 && dx > 0) || (touchStartX >= window.innerWidth - 35 && dx < 0)) {
-          window.__agyBack();
-        }
-      }
-    }, { passive: true });
-  })();
-
   var popRaf = 0;
   new MutationObserver(function () {
     if (!popRaf) popRaf = requestAnimationFrame(function () { popRaf = 0; fitPopups(); compactPoppers(); if (!selLoop) selTick(); });
@@ -910,9 +947,21 @@
   window.addEventListener("resize", function () { if (!selLoop && document.querySelector("[data-select-popup]")) selTick(); }, true);
 
   var taRaf = 0;
-  new MutationObserver(function () {
-    if (!taRaf) taRaf = requestAnimationFrame(function () { taRaf = 0; fitTypeahead(); });
-  }).observe(document.body, { childList: true, subtree: true });
+  function queueComposerLayout() {
+    if (taRaf) return;
+    taRaf = requestAnimationFrame(function () {
+      taRaf = 0;
+      fitComposerViewport();
+      fitTypeahead();
+    });
+  }
+  new MutationObserver(queueComposerLayout).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener("resize", queueComposerLayout, {passive: true});
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", queueComposerLayout, {passive: true});
+    window.visualViewport.addEventListener("scroll", queueComposerLayout, {passive: true});
+  }
+  queueComposerLayout();
   window.addEventListener("focus", nudgePageSeries);
   window.addEventListener("pageshow", nudgePageSeries);
   document.addEventListener("load", function (e) {
@@ -1163,299 +1212,6 @@
 
 })();
 
-/* ===================================================================== *
- * Provider-mode voice input (local, on-device) — drives the NATIVE mic button.
- *
- * In provider mode the core's own Gemini transcription is unavailable, so the
- * core streaming path can't work. Instead of a separate button, we hijack the
- * app's own mic button: when it is tapped in provider mode we intercept the tap
- * in the capture phase (React's handler never runs), drive Android's on-device
- * SpeechRecognizer (AgySTT bridge — no key, no cost) and insert the recognised
- * text straight into the chat editor. In standard mode we do nothing and the
- * button behaves exactly as before.
- *
- * The native mic button is `vA`: <button aria-label="Record voice memo"> (or
- * "Stop recording" while recording). We match it by that aria-label.
- * ===================================================================== */
-(function () {
-  var BOX = "[data-testid='agent-input-box']";
-  var MIC_SEL = 'button[aria-label="Record voice memo"],button[aria-label="Stop recording"],button[aria-label="Записать голосовое сообщение"],button[aria-label="Остановить запись"]';
-
-  var activeSessionId = null;
-  var liveMicBtn = null;
-  var previewBarEl = null;
-
-  function providerMode() {
-    try {
-      var s = window.__agyProviderSpecs && window.__agyProviderSpecs();
-      return !!(s && s.length);
-    } catch (e) {
-      return false;
-    }
-  }
-
-  function dictCfg() {
-    try { return (window.__agyDictationCfg && window.__agyDictationCfg()) || {}; } catch (e) { return {}; }
-  }
-
-  function uiLang() {
-    var c = dictCfg();
-    if (c.lang === "ru") return "ru-RU";
-    if (c.lang === "en") return "en-US";
-    var l;
-    try { l = (document.documentElement.getAttribute("data-agy-language") || "ru").toLowerCase(); } catch (e) { l = "ru"; }
-    return l.indexOf("en") === 0 ? "en-US" : "ru-RU";
-  }
-
-  function getActiveChatId() {
-    try {
-      var view = document.querySelector("[data-testid='conversation-view']");
-      if (view && view.getAttribute("data-cascade-id")) {
-        return view.getAttribute("data-cascade-id");
-      }
-      var row = document.querySelector("[data-testid^='conversation-row-'][data-selected='true']");
-      if (row && row.getAttribute("data-cascade-id")) {
-        return row.getAttribute("data-cascade-id");
-      }
-    } catch (e) {}
-    return "default_chat";
-  }
-
-  function editorEl() {
-    var box = document.querySelector(BOX);
-    if (!box) return null;
-    return box.querySelector("[contenteditable='true']") || box.querySelector("textarea");
-  }
-
-  function placeCaret(ed) {
-    try {
-      var sel = window.getSelection();
-      if (!sel) return;
-      if (!sel.rangeCount || !ed.contains(sel.anchorNode)) {
-        var r = document.createRange();
-        r.selectNodeContents(ed);
-        r.collapse(false);
-        sel.removeAllRanges();
-        sel.addRange(r);
-      }
-    } catch (e) {}
-  }
-
-  function insertText(text) {
-    if (!text) return false;
-    var ed = editorEl();
-    if (!ed) return false;
-    try { ed.focus(); } catch (e) {}
-    placeCaret(ed);
-    var ok = false;
-    try { ok = document.execCommand("insertText", false, text); } catch (e) {}
-    if (!ok) {
-      try {
-        ed.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
-        ed.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: text, bubbles: true }));
-        ok = true;
-      } catch (e2) {}
-    }
-    return ok;
-  }
-
-  function mark(on) {
-    var b = liveMicBtn && liveMicBtn.isConnected ? liveMicBtn : document.querySelector(MIC_SEL);
-    if (!b) return;
-    if (on) b.classList.add("agy-stt-live");
-    else b.classList.remove("agy-stt-live");
-  }
-
-  function ensureLivePreviewBar() {
-    if (previewBarEl && previewBarEl.isConnected) return previewBarEl;
-    var box = document.querySelector(BOX);
-    if (!box || !box.parentElement) return null;
-
-    var bar = document.createElement("div");
-    bar.id = "agy-dictation-live-bar";
-    bar.className = "agy-dictation-live-bar";
-    bar.innerHTML =
-      '<div class="agy-dictation-pulse-dot"></div>' +
-      '<span class="agy-dictation-preview-text">...</span>' +
-      '<button type="button" class="agy-dictation-cancel-btn" title="Отмена (Esc)" aria-label="Cancel recording">' +
-        '<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>' +
-      '</button>';
-
-    var cancelBtn = bar.querySelector(".agy-dictation-cancel-btn");
-    if (cancelBtn) {
-      cancelBtn.addEventListener("click", function (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        handleCancel();
-      });
-    }
-
-    box.parentElement.insertBefore(bar, box);
-    previewBarEl = bar;
-    return bar;
-  }
-
-  function updateLivePreview(buffer, partial) {
-    var bar = ensureLivePreviewBar();
-    if (!bar) return;
-    var txtEl = bar.querySelector(".agy-dictation-preview-text");
-    if (!txtEl) return;
-    var full = (buffer + (partial ? " " + partial : "")).trim();
-    txtEl.textContent = full || "Слушаю...";
-  }
-
-  function removeLivePreviewBar() {
-    if (previewBarEl) {
-      try { previewBarEl.remove(); } catch (e) {}
-      previewBarEl = null;
-    }
-  }
-
-  function teardownUi() {
-    mark(false);
-    removeLivePreviewBar();
-    liveMicBtn = null;
-  }
-
-  function handleStart(btn) {
-    if (!window.AgyDictation) {
-      console.warn("[AgyMic] window.AgyDictation is not initialized");
-      return;
-    }
-
-    liveMicBtn = btn || null;
-    mark(true);
-    ensureLivePreviewBar();
-
-    var cfg = dictCfg();
-    var chatId = getActiveChatId();
-    var ed = editorEl(); if (ed) try { ed.focus(); } catch (e) {}
-
-    activeSessionId = window.AgyDictation.startDictation({
-      chatId: chatId,
-      continuous: true,
-      engine: cfg.engine,
-      lang: uiLang(),
-      onPartial: function (partial, sessId) {
-        var sess = window.AgyDictation.getStatus ? window.AgyDictation.getStatus() : { buffer: "" };
-        updateLivePreview(sess.buffer || "", partial || "");
-      },
-      onFinal: function (phrase, sessId) {
-        var sess = window.AgyDictation.getStatus ? window.AgyDictation.getStatus() : { buffer: "" };
-        updateLivePreview(sess.buffer || "", "");
-      },
-      onStateChange: function (nextState, prevState, session) {
-        if (nextState === "recording" || nextState === "preparing") {
-          mark(true);
-        } else if (nextState === "processing") {
-          var txtEl = previewBarEl ? previewBarEl.querySelector(".agy-dictation-preview-text") : null;
-          if (txtEl) txtEl.textContent = "Финализация...";
-        } else if (nextState === "idle" || nextState === "cancelled" || nextState === "error") {
-          teardownUi();
-        }
-      },
-      onError: function (err) {
-        console.error("[AgyMic] Dictation error:", err);
-        teardownUi();
-        activeSessionId = null;
-      }
-    });
-  }
-
-  function handleStop() {
-    if (!window.AgyDictation) return;
-    var sid = activeSessionId || window.AgyDictation.sessionId;
-    activeSessionId = null;
-
-    window.AgyDictation.stopDictation(sid).then(function (committedText) {
-      if (committedText && committedText.trim()) {
-        insertText(committedText.trim() + " ");
-      }
-      teardownUi();
-    }).catch(function (err) {
-      console.error("[AgyMic] stopDictation error:", err);
-      teardownUi();
-    });
-  }
-
-  function handleCancel() {
-    if (!window.AgyDictation) return;
-    var sid = activeSessionId || window.AgyDictation.sessionId;
-    activeSessionId = null;
-
-    try {
-      window.AgyDictation.cancelDictation(sid);
-    } catch (e) {
-      console.error("[AgyMic] cancelDictation error:", e);
-    }
-    // Guarantees EXACTLY 0 characters inserted into the editor
-    teardownUi();
-  }
-
-  function toggle(btn) {
-    if (window.AgyDictation && window.AgyDictation.isRecording && window.AgyDictation.isRecording()) {
-      handleStop();
-    } else {
-      handleStart(btn);
-    }
-  }
-
-  // Capture-phase: intercept native mic button clicks in provider mode
-  document.addEventListener("click", function (e) {
-    if (!providerMode()) return;
-    if (dictCfg().enabled === false) return;
-    var b = e.target && e.target.closest && e.target.closest(MIC_SEL);
-    if (!b) return;
-
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-    toggle(b);
-  }, true);
-
-  // Escape key cancels active dictation session
-  document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" || e.keyCode === 27) {
-      if (window.AgyDictation && window.AgyDictation.isRecording && window.AgyDictation.isRecording()) {
-        e.preventDefault();
-        e.stopPropagation();
-        handleCancel();
-      }
-    }
-  }, true);
-
-  // Lifecycle listeners: Cancel session on backgrounding or tab hiding
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState !== "visible" && window.AgyDictation && window.AgyDictation.isRecording && window.AgyDictation.isRecording()) {
-      handleCancel();
-    }
-  });
-  window.addEventListener("pagehide", function () {
-    if (window.AgyDictation && window.AgyDictation.isRecording && window.AgyDictation.isRecording()) {
-      handleCancel();
-    }
-  }, true);
-  window.addEventListener("blur", function () {
-    if (document.visibilityState !== "visible" && window.AgyDictation && window.AgyDictation.isRecording && window.AgyDictation.isRecording()) {
-      handleCancel();
-    }
-  }, true);
-
-  // Conversation switch observer: Cancel if chat changes during recording
-  var lastChatId = getActiveChatId();
-  setInterval(function () {
-    var curChat = getActiveChatId();
-    if (window.AgyDictation && window.AgyDictation.isRecording && window.AgyDictation.isRecording()) {
-      if (curChat !== lastChatId || !document.querySelector(BOX) || !providerMode()) {
-        console.log("[AgyMic] Chat switched from", lastChatId, "to", curChat, "-> cancelling dictation");
-        handleCancel();
-      }
-    }
-    lastChatId = curChat;
-  }, 300);
-
-})();
-
 /* Dismiss expired November 2026 third-party model notice (Claude 4.6 -> 5.5) */
 (function () {
   var scheduled = false, seen = new WeakSet();
@@ -1570,25 +1326,43 @@
     if (!text) return false;
     var ed = getEditor();
     if (!ed) return false;
-    try { ed.focus(); } catch (e) {}
-    placeCaretAtEnd(ed);
 
     var ok = false;
-    // Если в тексте есть переносы строк, вставляем через Clipboard/DataTransfer (paste):
-    // execCommand("insertText") в Lexical склеивает строки, а paste создаёт полноценные абзацы.
-    if (text.indexOf("\n") >= 0) {
+    // 1. Direct native Lexical injection
+    try {
+      if (typeof window.__agyInsertIntoLexical === "function") {
+        ok = window.__agyInsertIntoLexical(text);
+      }
+    } catch (_) {}
+
+    // 2. DataTransfer paste (native Lexical PASTE_COMMAND)
+    if (!ok) {
       try {
-        var dt = new DataTransfer();
-        dt.setData("text/plain", text);
-        var pasteEv = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
-        ok = ed.dispatchEvent(pasteEv);
-      } catch (ePaste) { ok = false; }
+        if (ed.__lexicalEditor && typeof ed.__lexicalEditor.focus === "function") {
+          ed.__lexicalEditor.focus();
+        }
+      } catch (_) {}
+      try { ed.focus(); } catch (e) {}
+      placeCaretAtEnd(ed);
+      try {
+        if (typeof ClipboardEvent === "function" && typeof DataTransfer === "function") {
+          var dt = new DataTransfer();
+          dt.setData("text/plain", text);
+          var pasteEv = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
+          ed.dispatchEvent(pasteEv);
+          if (pasteEv.defaultPrevented) ok = true;
+        }
+      } catch (ePaste) {}
     }
+
+    // 3. Fallback to execCommand
     if (!ok) {
       try {
         ok = document.execCommand("insertText", false, text);
       } catch (e) {}
     }
+
+    // 4. Fallback to InputEvent
     if (!ok) {
       try {
         ed.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true }));
@@ -1620,6 +1394,11 @@
       var raw = localStorage.getItem("__agyDraftRestore");
       if (!raw) return;
       var d = JSON.parse(raw);
+      /* Черновик сохраняется через innerText, поэтому чипы в нём превращаются в
+         мусорные литералы "@contextScopeItemMention" — вырезаем их перед вставкой. */
+      if (d && typeof d.text === "string") {
+        d.text = d.text.replace(/@(?:contextScopeItemMention|scopeItemMention)(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])(?:contextScopeItemMention|scopeItemMention)(?![A-Za-z0-9_])/g, "");
+      }
       if (!d || !d.text || (Date.now() - d.ts) > 300000) {
         localStorage.removeItem("__agyDraftRestore"); return;
       }
@@ -1863,33 +1642,25 @@
     return list;
   }
 
+  const subagentPanels = window.__agyComposerPopovers;
+  let stopWatchingAgents = null;
+
   function closeSubagentsMenu() {
+    stopWatchingAgents?.();
+    stopWatchingAgents = null;
     var old = document.getElementById("agy-subagents-popover");
-    if (old) old.remove();
+    if (!old) return false;
+    old.remove();
+    return true;
+  }
+  window.__agySubagentsClose = closeSubagentsMenu;
+
+  function toggleSubagentsMenu(button) {
+    if (closeSubagentsMenu()) return;
+    subagentPanels.request(button,"#agy-subagent-btn",openSubagentsMenu);
   }
 
-  function placeSubagentsMenu(pop) {
-    if (!pop) return;
-    var box = document.querySelector(BOX);
-    if (!box) { closeSubagentsMenu(); return; }
-    var r = box.getBoundingClientRect();
-    var vw = window.innerWidth || document.documentElement.clientWidth;
-    var w = Math.min(r.width, vw - 8);
-    var left = Math.max(4, Math.min(r.left, vw - w - 4));
-    pop.style.setProperty("width", Math.round(w) + "px", "important");
-    pop.style.setProperty("max-width", Math.round(w) + "px", "important");
-    pop.style.setProperty("min-width", Math.round(w) + "px", "important");
-    pop.style.setProperty("left", Math.round(left) + "px", "important");
-    pop.style.setProperty("right", "auto", "important");
-    pop.style.setProperty("top", "auto", "important");
-    pop.style.setProperty("bottom", Math.round(window.innerHeight - r.top + 6) + "px", "important");
-    pop.style.setProperty("max-height", Math.max(160, Math.round(r.top - 64)) + "px", "important");
-  }
-
-  function toggleSubagentsMenu(anchorBtn) {
-    var existing = document.getElementById("agy-subagents-popover");
-    if (existing) { existing.remove(); return; }
-
+  function openSubagentsMenu(button,box) {
     var pop = document.createElement("div");
     pop.id = "agy-subagents-popover";
     pop.setAttribute("data-agy-no-translate", "");
@@ -1949,14 +1720,12 @@
       pop.appendChild(item);
     });
 
+    if (!subagentPanels.place(pop,box)) return;
     document.body.appendChild(pop);
-    placeSubagentsMenu(pop);
+    stopWatchingAgents = subagentPanels.watch(box,() => {
+      if (!subagentPanels.place(pop,box)) closeSubagentsMenu();
+    });
   }
-
-  window.addEventListener("resize", function () {
-    var p = document.getElementById("agy-subagents-popover");
-    if (p) placeSubagentsMenu(p);
-  });
 
   document.addEventListener("pointerdown", function (e) {
     var p = document.getElementById("agy-subagents-popover");
@@ -2192,7 +1961,7 @@
   function recoverAfterBackground() {
     markUserActivity();
     if (document.hidden || shouldProtect()) startKeepAlive();
-    try { window.dispatchEvent(new Event("online")); } catch (e) {}
+
   }
   window.addEventListener("agy:host-resume", recoverAfterBackground);
   document.addEventListener("resume", recoverAfterBackground);

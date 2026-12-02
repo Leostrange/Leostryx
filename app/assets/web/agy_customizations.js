@@ -216,6 +216,13 @@
   // Only packs that fully work on Android without Docker/Postgres/etc.
   var CATALOG_PLUGINS = [
     {
+      id: "chat-illustrations",
+      name: T("Иллюстрации в чате", "Chat Illustrations"),
+      desc: T("Навык для локальных изображений и HTML-слайдов прямо в сообщении. Поддерживает субагент генерации и Pillow.", "Shows local images and HTML slides inline. Supports the image subagent and Pillow."),
+      skills: ["chat-illustrations"],
+      tags: ["Media", "HTML", "Pillow"]
+    },
+    {
       id: "android-cli-plugin",
       name: "Android CLI",
       desc: T("Официальные инструкции Google для Android CLI. Для работы требуется совместимый Android CLI.", "Official Android CLI guidance. A compatible Android CLI is required."),
@@ -290,10 +297,8 @@
   // Provider tools integration
   function isProviderToolsEnabled() {
     try {
-      var raw = window.localStorage.getItem("agyProviders") || "";
-      if (!raw && window.AgyProviders && typeof window.AgyProviders.load === "function") {
-        raw = window.AgyProviders.load();
-      }
+      var raw = window.AgyProviders && typeof window.AgyProviders.load === "function"
+        ? window.AgyProviders.load() : window.localStorage.getItem("agyProviders");
       if (!raw) return true;
       var data = JSON.parse(raw);
       var conns = data.connections || [];
@@ -311,10 +316,8 @@
 
   function toggleProviderTools(enable) {
     try {
-      var raw = window.localStorage.getItem("agyProviders") || "";
-      if (!raw && window.AgyProviders && typeof window.AgyProviders.load === "function") {
-        raw = window.AgyProviders.load();
-      }
+      var raw = window.AgyProviders && typeof window.AgyProviders.load === "function"
+        ? window.AgyProviders.load() : window.localStorage.getItem("agyProviders");
       if (!raw) return;
       var data = JSON.parse(raw);
       var conns = data.connections || [];
@@ -335,8 +338,8 @@
 
   function syncProviders() {
     toggleProviderTools(true);
-    alert(T("Инструменты, навыки, субагенты и инструкции синхронизированы со всеми кастомными провайдерами!",
-            "Tools, skills, subagents and instructions synchronized with all custom providers!"));
+    window.__agyAlert(T("Инструменты, навыки, субагенты и инструкции синхронизированы со всеми кастомными провайдерами!",
+            "Tools, skills, subagents and instructions synchronized with all custom providers!"), undefined, undefined, true);
   }
 
   /* ------------------------------------------------------------ Native bridge */
@@ -531,10 +534,38 @@
     } catch (e) {}
   }
 
+  function providerModels() {
+    var specs = [];
+    try { specs = window.__agyProviderSpecs ? window.__agyProviderSpecs() : []; } catch (e) { specs = []; }
+    var seen = {};
+    var models = [];
+    (specs || []).forEach(function (spec) {
+      var id = spec && (spec.modelName || spec.rawModelId);
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      var provider = spec.providerName || spec.provider || "";
+      models.push({ id: id, label: (provider ? provider + " · " : "") + (spec.label || id) });
+    });
+    return models;
+  }
+
+  function modelChoices(current) {
+    var choices = [
+      ["inherit", T("inherit — модель текущего чата", "inherit — current chat model")],
+      ["pro", T("pro — сильная модель ядра", "pro — strong built-in model")],
+      ["flash", T("flash — быстрая модель ядра", "flash — fast built-in model")],
+      ["flash_lite", T("flash_lite — лёгкая модель ядра", "flash_lite — light built-in model")]
+    ];
+    providerModels().forEach(function (model) { choices.push([model.id, model.label]); });
+    if (current && !choices.some(function (item) { return item[0] === current; })) choices.push([current, current]);
+    return choices;
+  }
+
   function invokeSubagentInChat(ag) {
     if (!ag) return;
     dismissSettingsSheet();
     var promptText = "@" + ag.name + " ";
+    if (ag.model && ag.model !== "inherit") promptText += "(model: " + ag.model + ") ";
     setTimeout(function () {
       if (typeof window.__agyInsertIntoChat === "function") {
         window.__agyInsertIntoChat(promptText, false);
@@ -728,7 +759,14 @@
       html += '<div class="agy-cust-add-card" data-act="open-add-agent">';
       html += '  <div>';
       html += '    <div class="agy-cust-add-title">+ ' + esc(T("Создать своего субагента", "Create Custom Subagent")) + '</div>';
-      html += '    <div class="agy-cust-add-desc">' + esc(T("Задайте имя роли, модель (inherit / pro / flash), права доступа к инструментам (запись файлов, терминал, MCP) и системный промпт.", "Define role ID, model (inherit / pro / flash), tool permissions (write/terminal, MCP) and system prompt.")) + '</div>';
+      html += '    <div class="agy-cust-add-desc">' + esc(T("У каждого субагента своя модель: роль ревью, тестов и документации не делят один и тот же вызов.", "Each subagent keeps its own model, so review, tests and docs are not the same call.")) + '</div>';
+      html += '  </div>';
+      html += '</div>';
+
+      html += '<div class="agy-cust-add-card" data-act="assign-models">';
+      html += '  <div>';
+      html += '    <div class="agy-cust-add-title">' + esc(T("Развести модели по ролям", "Split models across roles")) + '</div>';
+      html += '    <div class="agy-cust-add-desc">' + esc(T("Назначить разные модели провайдера уже созданным субагентам. Нужны минимум две модели.", "Assign different provider models to existing subagents. At least two models are required.")) + '</div>';
       html += '  </div>';
       html += '</div>';
 
@@ -1000,7 +1038,7 @@
                      (vSkill.type === "plugin" ? T("Навык из плагина", "Plugin Skill") : T("Встроенный навык", "Built-in Skill"));
 
       html += '<div class="agy-cust-modal-overlay">';
-      html += '  <div class="agy-cust-modal agy-cust-preview-modal">';
+      html += '  <div class="agy-cust-modal agy-settings-form agy-cust-preview-modal">';
       html += '    <div class="agy-cust-modal-title" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">';
       html += '      <span>' + esc(vSkill.name) + '</span>';
       html += '      <span class="agy-cust-badge ' + (vSkill.type === "user" ? "user" : (vSkill.type === "plugin" ? "plugin" : "builtin")) + '">' + esc(typeTitle) + '</span>';
@@ -1043,7 +1081,7 @@
       var isEdit = skillModal.mode === "edit";
 
       html += '<div class="agy-cust-modal-overlay">';
-      html += '  <div class="agy-cust-modal agy-cust-preview-modal">';
+      html += '  <div class="agy-cust-modal agy-settings-form agy-cust-preview-modal">';
       html += '    <div class="agy-cust-modal-title">' + (isEdit ? esc(T("Редактировать навык", "Edit Skill")) : esc(T("Добавить свой навык (Skill)", "Create Custom Skill"))) + '</div>';
       html += '    <div class="agy-cust-modal-desc">' + esc(T("Навык сохраняется в ~/.gemini/config/skills/<имя>/SKILL.md и автоматически доступен агенту во всех проектах и провайдерах.", "Skill is stored in ~/.gemini/config/skills/<name>/SKILL.md and discovered across projects.")) + '</div>';
       html += '    <div class="agy-cust-modal-form">';
@@ -1072,7 +1110,7 @@
     if (viewAgentModal.open && viewAgentModal.agent) {
       var vAg = viewAgentModal.agent;
       html += '<div class="agy-cust-modal-overlay">';
-      html += '  <div class="agy-cust-modal agy-cust-preview-modal">';
+      html += '  <div class="agy-cust-modal agy-settings-form agy-cust-preview-modal">';
       html += '    <div class="agy-cust-modal-title" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">';
       html += '      <span>' + esc(vAg.title || vAg.name) + '</span>';
       html += '      <span class="agy-cust-badge ' + (vAg.type === "builtin" ? "builtin" : "user") + '" style="font-family:monospace;">' + esc(vAg.name) + '</span>';
@@ -1106,7 +1144,7 @@
     if (agentModal.open) {
       var isAgEdit = agentModal.mode === "edit";
       html += '<div class="agy-cust-modal-overlay">';
-      html += '  <div class="agy-cust-modal agy-cust-preview-modal">';
+      html += '  <div class="agy-cust-modal agy-settings-form agy-cust-preview-modal">';
       html += '    <div class="agy-cust-modal-title">' + (isAgEdit ? esc(T("Редактировать субагента", "Edit Subagent")) : esc(T("Создать своего субагента", "Create Custom Subagent"))) + '</div>';
       html += '    <div class="agy-cust-modal-desc">' + esc(T("Субагент сохраняется в ~/.gemini/config/agents/<id>.md и автоматически синхронизируется с правилами агента.", "Subagent is saved in ~/.gemini/config/agents/<id>.md and synced with agent rules.")) + '</div>';
       html += '    <div class="agy-cust-modal-form">';
@@ -1125,12 +1163,7 @@
       html += '      <div class="agy-cust-field">';
       html += '        <label>' + esc(T("Модель субагента", "Subagent Model")) + '</label>';
       html += '        <select id="cust-agent-model" style="padding:7px 10px; border-radius:7px; border:1px solid var(--border,rgba(127,127,127,.25)); background:var(--background,#1e1e1e); color:var(--foreground,#fff); font-size:12px;">';
-      [
-        ["inherit", T("inherit — Наследовать текущую модель чата (Рекомендуется)", "inherit — Use current chat model (Recommended)")],
-        ["pro", T("pro — Глубокое рассуждение и сложный рефакторинг", "pro — Deep reasoning & complex tasks")],
-        ["flash", T("flash — Быстрый поиск, анализ и документация", "flash — Fast research, reading & docs")],
-        ["flash_lite", T("flash_lite — Сверхлёгкая модель для простых проверок", "flash_lite — Ultra-light model")]
-      ].forEach(function (opt) {
+      modelChoices(agentModal.model).forEach(function (opt) {
         html += '          <option value="' + esc(opt[0]) + '"' + (agentModal.model === opt[0] ? " selected" : "") + '>' + esc(opt[1]) + '</option>';
       });
       html += '        </select>';
@@ -1157,7 +1190,7 @@
     // ------------------------------------------------------------ MODAL: Add Custom Plugin
     if (addPluginModal.open) {
       html += '<div class="agy-cust-modal-overlay">';
-      html += '  <div class="agy-cust-modal">';
+      html += '  <div class="agy-cust-modal agy-settings-form">';
       html += '    <div class="agy-cust-modal-title">' + esc(T("Создать свой плагин", "Create Custom Plugin")) + '</div>';
       html += '    <div class="agy-cust-modal-desc">' + esc(T("Плагин создастся в ~/.gemini/config/plugins/<идентификатор> со структурой plugin.json и директорией skills/.", "Plugin will be scaffolded in ~/.gemini/config/plugins/<id> with plugin.json and skills/ folder.")) + '</div>';
       html += '    <div class="agy-cust-modal-form">';
@@ -1179,6 +1212,7 @@
     }
 
     root.innerHTML = html;
+    if (window.__agyPaintSettingsDialog) window.__agyPaintSettingsDialog(root);
   }
 
   /* ------------------------------------------------------------ Events */
@@ -1241,6 +1275,20 @@
     }
 
     // Subagent actions
+    if (act === "assign-models") {
+      var chosen = providerModels();
+      if (chosen.length < 2) {
+        alert(T("Нужны минимум две модели провайдера, иначе разводить роли не на что.", "At least two provider models are required."));
+        return;
+      }
+      runOp("assign-models", chosen.map(function (model) { return model.id; }).join("|"), function () {
+        refreshStatus(function () {
+          alert(T("Субагентам назначены разные модели.", "Subagents now use different models."));
+        });
+      });
+      return;
+    }
+
     if (act === "open-add-agent") {
       agentModal = { open: true, mode: "create", name: "", title: "", desc: "", model: "inherit", write: true, mcp: true, sub: false, body: "" };
       render();
@@ -1344,9 +1392,11 @@
 
     if (act === "delete-agent") {
       var delAg = btn.getAttribute("data-agent-name");
-      if (delAg && confirm(T("Удалить субагента " + delAg + "?", "Delete subagent " + delAg + "?"))) {
-        runOp("delete-agent", delAg, function () {
-          refreshStatus();
+      if (delAg) {
+        window.__agyConfirm(T("Удалить субагента " + delAg + "?", "Delete subagent " + delAg + "?"), function () {
+          runOp("delete-agent", delAg, function () {
+            refreshStatus();
+          });
         });
       }
       return;
@@ -1504,9 +1554,11 @@
 
     if (act === "delete-skill") {
       var delName = btn.getAttribute("data-skill");
-      if (delName && confirm(T("Удалить навык " + delName + "?", "Delete skill " + delName + "?"))) {
-        runOp("delete-skill", delName, function () {
-          refreshStatus();
+      if (delName) {
+        window.__agyConfirm(T("Удалить навык " + delName + "?", "Delete skill " + delName + "?"), function () {
+          runOp("delete-skill", delName, function () {
+            refreshStatus();
+          });
         });
       }
       return;
@@ -1526,11 +1578,11 @@
     }
 
     if (act === "reset-instructions") {
-      if (confirm(T("Восстановить AGENTS.md к стандартным правилам Android Antigravity?", "Restore AGENTS.md to default Android rules?"))) {
+      window.__agyConfirm(T("Восстановить AGENTS.md к стандартным правилам Android Antigravity?", "Restore AGENTS.md to default Android rules?"), function () {
         runOp("reset-instructions", "", function () {
           loadInstructions();
         });
-      }
+      });
       return;
     }
 
@@ -1545,7 +1597,7 @@
       if (!pId) return;
       runOp("install-plugin", pId, function () {
         refreshStatus(function () {
-          alert(T("Плагин " + pId + " успешно установлен и активирован!", "Plugin " + pId + " installed and activated!"));
+          window.__agyAlert(T("Плагин " + pId + " успешно установлен и активирован!", "Plugin " + pId + " installed and activated!"), null, null, true);
         });
       });
       return;
@@ -1553,9 +1605,11 @@
 
     if (act === "uninstall-plugin") {
       var uId = btn.getAttribute("data-plugin");
-      if (uId && confirm(T("Удалить плагин " + uId + " из ~/.gemini/config/plugins/?", "Uninstall plugin " + uId + "?"))) {
-        runOp("uninstall-plugin", uId, function () {
-          refreshStatus();
+      if (uId) {
+        window.__agyConfirm(T("Удалить плагин " + uId + " из ~/.gemini/config/plugins/?", "Uninstall plugin " + uId + "?"), function () {
+          runOp("uninstall-plugin", uId, function () {
+            refreshStatus();
+          });
         });
       }
       return;

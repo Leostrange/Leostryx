@@ -149,7 +149,7 @@
 
   /* -------------------------------------------------------------- state */
   function loadCfg() {
-    var raw = store(STORE_KEY);
+    var raw = store(STORE_KEY) || store("agy_font_config");
     var savedFont = store("agyFontFamily");
     var cfg = {
       pack: DEFAULT_PACK,
@@ -172,7 +172,7 @@
           if (p.recolorLogo !== undefined) cfg.recolorLogo = p.recolorLogo !== false;
           if (p.font) cfg.font = p.font;
           if (p.brightness) cfg.brightness = Number(p.brightness) || 100;
-          if (p.size) cfg.size = Number(p.size) || 100;
+          if (p.size) cfg.size = Math.min(120, Number(p.size) || 100);
           if (p.weight) cfg.weight = Number(p.weight) || 400;
           if (p.lineHeight) cfg.lineHeight = Number(p.lineHeight) || 1.5;
           if (p.ligatures !== undefined) cfg.ligatures = p.ligatures !== false;
@@ -191,6 +191,7 @@
   function saveCfg() {
     store(STORE_KEY, JSON.stringify(cfg));
     store("agyFontFamily", cfg.font);
+    store("agy_font_config", JSON.stringify(cfg));
   }
 
   window.__agyGetBrandAccent = function () {
@@ -198,8 +199,20 @@
   };
 
   /* -------------------------------------------------------- font apply */
-  function applyFont(fontId) {
-    if (!fontId) fontId = cfg.font;
+  function applyFont(fontOrCfg) {
+    if (typeof fontOrCfg === "object" && fontOrCfg !== null) {
+      if (fontOrCfg.font) cfg.font = fontOrCfg.font;
+      if (fontOrCfg.size !== undefined) cfg.size = Math.min(120, Number(fontOrCfg.size) || 100);
+      if (fontOrCfg.brightness !== undefined) cfg.brightness = Number(fontOrCfg.brightness) || 100;
+      if (fontOrCfg.weight !== undefined) cfg.weight = Number(fontOrCfg.weight) || 400;
+      if (fontOrCfg.lineHeight !== undefined) cfg.lineHeight = Number(fontOrCfg.lineHeight) || 1.5;
+      if (fontOrCfg.ligatures !== undefined) cfg.ligatures = fontOrCfg.ligatures !== false;
+      if (fontOrCfg.smoothing !== undefined) cfg.smoothing = fontOrCfg.smoothing !== false;
+      saveCfg();
+    } else if (typeof fontOrCfg === "string") {
+      cfg.font = fontOrCfg;
+    }
+    var fontId = cfg.font;
     var f = FONTS.filter(function (x) { return x.id === fontId; })[0] || FONTS[0];
     var root = document.documentElement;
     var body = document.body;
@@ -212,8 +225,6 @@
       (document.head || root).appendChild(styleEl);
     }
 
-    var brightness = Number(cfg.brightness) || 100;
-    var size = Number(cfg.size) || 100;
     var weight = Number(cfg.weight) || 400;
     var lineHeight = Number(cfg.lineHeight) || 1.5;
     var ligatures = cfg.ligatures !== false;
@@ -242,10 +253,8 @@
     // Typography overrides
     cssRule +=
       ":root {\n" +
-      "  --agy-font-scale: " + (size / 100).toFixed(2) + ";\n" +
       "  --agy-font-weight: " + weight + ";\n" +
       "  --agy-line-height: " + lineHeight + ";\n" +
-      "  --agy-font-brightness: " + (brightness / 100).toFixed(2) + ";\n" +
       "}\n";
 
     cssRule +=
@@ -253,9 +262,6 @@
       "  font-weight: var(--agy-font-weight) !important;\n" +
       "  line-height: var(--agy-line-height) !important;\n";
 
-    if (brightness !== 100) {
-      cssRule += "  filter: brightness(var(--agy-font-brightness)) !important;\n";
-    }
     if (smoothing) {
       cssRule +=
         "  -webkit-font-smoothing: antialiased !important;\n" +
@@ -264,19 +270,14 @@
     }
     cssRule += "}\n";
 
-    if (size !== 100) {
-      cssRule +=
-        "[data-testid='conversation-view'], [class*='conversation-view'], .prose, [data-testid='chat-message'] {\n" +
-        "  font-size: calc(14px * var(--agy-font-scale)) !important;\n" +
-        "}\n";
-    }
-
     cssRule +=
       "code, pre, .font-mono {\n" +
       "  font-variant-ligatures: " + (ligatures ? "normal" : "none") + " !important;\n" +
       "}\n";
 
     styleEl.textContent = cssRule;
+
+    window.__agyApplyTextAppearance(cfg, f.family);
   }
   window.__agyApplyFont = applyFont;
 
@@ -830,7 +831,7 @@
       function (v) {
         cfg.brightness = v;
         saveCfg();
-        applyFont(cfg.font);
+        applyFont(cfg);
         render(el);
       }
     ));
@@ -843,12 +844,12 @@
         { val: 85, lbl: T("85% Мелкий", "85% Small") },
         { val: 100, lbl: T("100% Обычный", "100% Norm") },
         { val: 115, lbl: T("115% Крупный", "115% Large") },
-        { val: 130, lbl: T("130% Большой", "130% XL") }
+        { val: 120, lbl: T("120% Большой", "120% XL") }
       ],
       function (v) {
         cfg.size = v;
         saveCfg();
-        applyFont(cfg.font);
+        applyFont(cfg);
         render(el);
       }
     ));
@@ -865,7 +866,7 @@
       function (v) {
         cfg.weight = v;
         saveCfg();
-        applyFont(cfg.font);
+        applyFont(cfg);
         render(el);
       }
     ));
@@ -882,7 +883,7 @@
       function (v) {
         cfg.lineHeight = v;
         saveCfg();
-        applyFont(cfg.font);
+        applyFont(cfg);
         render(el);
       }
     ));
@@ -894,7 +895,7 @@
       function (v) {
         cfg.ligatures = v;
         saveCfg();
-        applyFont(cfg.font);
+        applyFont(cfg);
         render(el);
       }
     ));
@@ -906,7 +907,7 @@
       function (v) {
         cfg.smoothing = v;
         saveCfg();
-        applyFont(cfg.font);
+        applyFont(cfg);
         render(el);
       }
     ));

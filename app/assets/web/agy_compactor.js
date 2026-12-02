@@ -35,8 +35,8 @@
   "use strict";
 
   // ---- Constants ----
-  var SUMMARY_HEADER = "### Previous Conversation Summary";
-  var SUMMARY_ACK = "Understood. I will continue the conversation based on the above summary and subsequent messages.";
+  var SUMMARY_HEADER = "[Автоматическое резюме предыдущего контекста]:";
+  var SUMMARY_ACK = "Контекст предыдущих этапов задачи принят. Продолжаю выполнение текущей задачи.";
   var SUMMARY_ACK_RU = "Контекст предыдущих этапов задачи принят. Продолжаю выполнение текущей задачи.";
   var DEFAULT_THRESHOLD = 16;
   var DEFAULT_KEEP_RECENT = 8;
@@ -45,6 +45,15 @@
   var MAX_TOOL_OUTPUT_CHARS = 8000;
   var EMERGENCY_TOOL_OUTPUT_CHARS = 2000;
   var STORAGE_KEY_PREFIX = "agy_compaction_";
+  function configuredKeepRecent() {
+    try {
+      var settings = JSON.parse(getStorage()?.getItem("agyProviders") || "null");
+      var recent = Number(settings?.compactKeepRecent);
+      if (settings?.compactHistory === false) return DEFAULT_KEEP_RECENT;
+      if (Number.isInteger(recent) && recent >= 2 && recent <= 64) return recent;
+    } catch (e) {}
+    return DEFAULT_KEEP_RECENT;
+  }
 
   // Internal storage adapter
   var _customStorage = null;
@@ -476,7 +485,7 @@
     var branchId = params.branchId || "main";
     var errorResponse = params.errorResponse;
     var messages = params.messages || [];
-    var keepRecent = typeof params.keepRecent === "number" ? params.keepRecent : DEFAULT_KEEP_RECENT;
+    var keepRecent = typeof params.keepRecent === "number" ? params.keepRecent : configuredKeepRecent();
     var callLlm = params.callLlm;
     var chatId = params.chatId || null;
 
@@ -553,7 +562,6 @@
 
   // Attach standalone helper functions to singleton for public API convenience
   AgyCompactor.isContextOverflowError = isContextOverflowError;
-  AgyCompactor.slicePromptHistory = slicePromptHistory;
   AgyCompactor.extractEntryId = extractEntryId;
   AgyCompactor.sanitizeToolOutputs = sanitizeToolOutputs;
   AgyCompactor.CompactionManager = CompactionManager;
@@ -572,7 +580,6 @@
     CompactionManager: CompactionManager,
     AgyCompactor: AgyCompactor,
     isContextOverflowError: isContextOverflowError,
-    slicePromptHistory: slicePromptHistory,
     extractEntryId: extractEntryId,
     sanitizeToolOutputs: sanitizeToolOutputs,
     SUMMARY_HEADER: SUMMARY_HEADER,

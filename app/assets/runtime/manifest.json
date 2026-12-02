@@ -1,9 +1,9 @@
 {
   "files": {
-    "bin/chrome": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
-    "bin/chromium": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
+    "bin/chrome": "460ddf0ca85b8f80dfd2f68d93952200942005ff47bf1207cf45ca070f8429db",
+    "bin/chromium": "460ddf0ca85b8f80dfd2f68d93952200942005ff47bf1207cf45ca070f8429db",
     "bin/gnome-open": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
-    "bin/google-chrome": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
+    "bin/google-chrome": "460ddf0ca85b8f80dfd2f68d93952200942005ff47bf1207cf45ca070f8429db",
     "bin/ld-linux-aarch64.so.1": "ca4af7c4022222bb405b0b601d818506ea608a2242f3cce43bd0b56b71f94530",
     "bin/liblanguage_server.so": "5c3fcdb6c0a155f586385fbd3de72e99de0ef7820a478544b90042286d2af5fd",
     "bin/libloader.so": "ca4af7c4022222bb405b0b601d818506ea608a2242f3cce43bd0b56b71f94530",
@@ -34,6 +34,6 @@
     "seed/antigravity_state.pbtxt": "60473fc7675b596375a39e9657ac7304edc1ec645dcb2c7689262922c3d48297",
     "seed/jetski_state.pbtxt": "60473fc7675b596375a39e9657ac7304edc1ec645dcb2c7689262922c3d48297"
   },
-  "generated_at": "2026-11-17T06:23:41Z",
+  "generated_at": "2026-11-17T06:24:49Z",
   "schema": 1
 }

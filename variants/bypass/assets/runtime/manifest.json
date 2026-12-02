@@ -1,9 +1,9 @@
 {
   "files": {
-    "bin/chrome": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
-    "bin/chromium": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
+    "bin/chrome": "460ddf0ca85b8f80dfd2f68d93952200942005ff47bf1207cf45ca070f8429db",
+    "bin/chromium": "460ddf0ca85b8f80dfd2f68d93952200942005ff47bf1207cf45ca070f8429db",
     "bin/gnome-open": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
-    "bin/google-chrome": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
+    "bin/google-chrome": "460ddf0ca85b8f80dfd2f68d93952200942005ff47bf1207cf45ca070f8429db",
     "bin/ld-linux-aarch64.so.1": "ca4af7c4022222bb405b0b601d818506ea608a2242f3cce43bd0b56b71f94530",
     "bin/liblanguage_server.so": "9d28317f7f43ba9f9f8be0e82137d2fa1c896cc6e3af86c82fa5705cb565dd36",
     "bin/libloader.so": "ca4af7c4022222bb405b0b601d818506ea608a2242f3cce43bd0b56b71f94530",

@@ -260,10 +260,8 @@
   // Provider tools integration
   function isProviderToolsEnabled() {
     try {
-      var raw = window.localStorage.getItem("agyProviders") || "";
-      if (!raw && window.AgyProviders && typeof window.AgyProviders.load === "function") {
-        raw = window.AgyProviders.load();
-      }
+      var raw = window.AgyProviders && typeof window.AgyProviders.load === "function"
+        ? window.AgyProviders.load() : window.localStorage.getItem("agyProviders");
       if (!raw) return true;
       var data = JSON.parse(raw);
       var conns = data.connections || [];
@@ -281,10 +279,8 @@
 
   function toggleProviderTools(enable) {
     try {
-      var raw = window.localStorage.getItem("agyProviders") || "";
-      if (!raw && window.AgyProviders && typeof window.AgyProviders.load === "function") {
-        raw = window.AgyProviders.load();
-      }
+      var raw = window.AgyProviders && typeof window.AgyProviders.load === "function"
+        ? window.AgyProviders.load() : window.localStorage.getItem("agyProviders");
       if (!raw) return;
       var data = JSON.parse(raw);
       var conns = data.connections || [];
@@ -305,8 +301,17 @@
 
   function syncAllProviderTools() {
     toggleProviderTools(true);
-    alert(T("Инструменты MCP успешно включены для всех моделей кастомных провайдеров!",
-            "MCP tools enabled for all custom provider models!"));
+    var message = T("Инструменты MCP успешно включены для всех моделей кастомных провайдеров!",
+                    "MCP tools enabled for all custom provider models!");
+    if (window.__agyAlert) window.__agyAlert(message, null, null, true);
+    else alert(message);
+  }
+
+  function onServerAdded(result) {
+    refreshStatus();
+    if (result && String(result.rc) === "0") {
+      window.__agyAlert(T("Сервер добавлен.", "Server added."));
+    }
   }
 
   /* ------------------------------------------------------------ Native bridge */
@@ -522,6 +527,17 @@
       html += '    <div class="agy-mcp-add-desc">' + esc(T("Подключите любой локальный скрипт (Node.js / Python / Go) или удаленный SSE-сервер.", "Connect any local script (Node.js / Python / Go) or remote SSE server.")) + '</div>';
       html += '  </div>';
       html += '</div>';
+
+      // Terminal of MCP operations / installation (located right under Add Custom MCP Server button)
+      if (logText || isBusy) {
+        html += '<div class="agy-mcp-log-wrap" style="margin: 10px 0 14px 0;">';
+        html += '  <div class="agy-mcp-log-title" style="display:flex;justify-content:space-between;align-items:center;">';
+        html += '    <span>' + esc(T("Терминал установки", "Installation Terminal")) + '</span>';
+        html += '    <button type="button" data-act="clear-log" style="background:transparent;border:none;color:var(--muted-foreground,#888);font-size:11.5px;cursor:pointer;padding:2px 6px;">' + esc(T("Очистить", "Clear")) + '</button>';
+        html += '  </div>';
+        html += '  <pre class="agy-mcp-log">' + esc(logText || T("Ожидание команд...", "Waiting for commands...")) + '</pre>';
+        html += '</div>';
+      }
 
       // Server rows in Antigravity Group
       var filtered = getFilteredServers();
@@ -744,6 +760,17 @@
       html += '  </button>';
       html += '</div>';
 
+      // Log section at the top of components tab
+      if (logText || isBusy) {
+        html += '<div class="agy-mcp-log-wrap" style="margin: 10px 0 14px 0;">';
+        html += '  <div class="agy-mcp-log-title" style="display:flex;justify-content:space-between;align-items:center;">';
+        html += '    <span>' + esc(T("Терминал установки", "Installation Terminal")) + '</span>';
+        html += '    <button type="button" data-act="clear-log" style="background:transparent;border:none;color:var(--muted-foreground,#888);font-size:11.5px;cursor:pointer;padding:2px 6px;">' + esc(T("Очистить", "Clear")) + '</button>';
+        html += '  </div>';
+        html += '  <pre class="agy-mcp-log">' + esc(logText || T("Нажмите «Установить», чтобы запустить установку.", "Click Install to run setup.")) + '</pre>';
+        html += '</div>';
+      }
+
       html += '<div class="agy-mcp-group">';
       for (var cId in comps) {
         var c = comps[cId];
@@ -761,19 +788,13 @@
       }
       html += '</div>';
 
-      // Log section
-      html += '<div class="agy-mcp-log-wrap">';
-      html += '  <div class="agy-mcp-log-title">' + esc(T("Терминал установки", "Installation Terminal")) + '</div>';
-      html += '  <pre class="agy-mcp-log">' + esc(logText || T("Нажмите «Установить», чтобы запустить установку.", "Click Install to run setup.")) + '</pre>';
-      html += '</div>';
-
       html += '</div>';
     }
 
     // Modal dialog for custom MCP
     if (showAddModal) {
       html += '<div class="agy-mcp-modal-overlay">';
-      html += '  <div class="agy-mcp-modal">';
+      html += '  <div class="agy-mcp-modal agy-settings-form">';
       html += '    <div class="agy-mcp-modal-title">' + esc(T("Добавить пользовательский MCP-сервер", "Add Custom MCP Server")) + '</div>';
       html += '    <div class="agy-mcp-modal-desc">' + esc(T("Укажите идентификатор сервера, исполняемый файл или команду, аргументы и переменные окружения.", "Specify server identifier, executable command, arguments and environment variables.")) + '</div>';
       html += '    <div class="agy-mcp-modal-form">';
@@ -793,7 +814,7 @@
     // Modal dialog for UTCP / OpenAPI
     if (showAddUtcpModal) {
       html += '<div class="agy-mcp-modal-overlay">';
-      html += '  <div class="agy-mcp-modal">';
+      html += '  <div class="agy-mcp-modal agy-settings-form">';
       html += '    <div class="agy-mcp-modal-title">' + esc(T("Новый UTCP мануал / OpenAPI сервис", "New UTCP Manual / OpenAPI Service")) + '</div>';
       html += '    <div class="agy-mcp-modal-desc">' + esc(T("Подключите любую спецификацию OpenAPI 3.0 (URL) или локальный JSON-мануал UTCP. Инструменты станут доступны ядру Leostryx и всем сторонним нейросетям.", "Connect any OpenAPI 3.0 specification (URL) or local JSON UTCP manual. Tools become immediately available to Leostryx core and all LLMs.")) + '</div>';
       html += '    <div class="agy-mcp-modal-form">';
@@ -817,6 +838,7 @@
     }
 
     root.innerHTML = html;
+    if (window.__agyPaintSettingsDialog) window.__agyPaintSettingsDialog(root);
   }
 
   /* ------------------------------------------------------------ Events */
@@ -889,9 +911,7 @@
         return;
       }
       showAddModal = false;
-      runOp("add-custom", sName + " " + sCmd + "|" + sArgs + "|" + sEnv, function () {
-        refreshStatus();
-      });
+      runOp("add-custom", sName + " " + sCmd + "|" + sArgs + "|" + sEnv, onServerAdded);
       return;
     }
 
@@ -922,9 +942,7 @@
         return;
       }
       showAddUtcpModal = false;
-      runOp("add-utcp", unVal + "|" + utVal + "|" + usVal + "|" + uaVal, function () {
-        refreshStatus();
-      });
+      runOp("add-utcp", unVal + "|" + utVal + "|" + usVal + "|" + uaVal, onServerAdded);
       return;
     }
 
@@ -932,20 +950,26 @@
       var pName = btn.getAttribute("data-pname");
       var pObj = utcpPresets.find(function (p) { return p.name === pName; });
       if (pObj) {
-        runOp("add-utcp", pObj.name + "|file|" + pObj.source + "|", function () {
-          refreshStatus();
-        });
+        runOp("add-utcp", pObj.name + "|file|" + pObj.source + "|", onServerAdded);
       }
+      return;
+    }
+
+    if (act === "clear-log") {
+      logText = "";
+      render();
       return;
     }
 
     if (act === "delete-utcp") {
       var uDel = btn.getAttribute("data-uname");
-      if (uDel && confirm(T("Удалить UTCP мануал " + uDel + "?", "Delete UTCP manual " + uDel + "?"))) {
-        runOp("delete-utcp", uDel, function () {
-          delete utcpManuals[uDel];
-          delete utcpTestResults[uDel];
-          render();
+      if (uDel) {
+        window.__agyConfirm(T("Удалить UTCP мануал " + uDel + "?", "Delete UTCP manual " + uDel + "?"), function () {
+          runOp("delete-utcp", uDel, function () {
+            delete utcpManuals[uDel];
+            delete utcpTestResults[uDel];
+            render();
+          });
         });
       }
       return;
@@ -974,10 +998,12 @@
 
     if (act === "delete-srv") {
       var sDel = btn.getAttribute("data-srv");
-      if (sDel && confirm(T("Удалить сервер " + sDel + "?", "Delete server " + sDel + "?"))) {
-        runOp("delete", sDel, function () {
-          delete activeServers[sDel];
-          refreshStatus();
+      if (sDel) {
+        window.__agyConfirm(T("Удалить сервер " + sDel + "?", "Delete server " + sDel + "?"), function () {
+          runOp("delete", sDel, function () {
+            delete activeServers[sDel];
+            refreshStatus();
+          });
         });
       }
       return;
@@ -1025,11 +1051,11 @@
     }
 
     if (act === "reset-cfg") {
-      if (confirm(T("Восстановить эталонный файл mcp_config.json без npx/docker?", "Restore clean mcp_config.json without npx/docker?"))) {
+      window.__agyConfirm(T("Восстановить эталонный файл mcp_config.json без npx/docker?", "Restore clean mcp_config.json without npx/docker?"), function () {
         runOp("reset-config", "", function () {
           refreshStatus();
         });
-      }
+      });
       return;
     }
 

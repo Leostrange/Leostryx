@@ -63,8 +63,35 @@
     var q = (location.search || "").toLowerCase();
     if (q.indexOf("agysafe=1") !== -1) { SAFE = true; try { localStorage.setItem("agyFunSafeMode", "1"); } catch (e) {} }
   } catch (e) {}
-  if (SAFE) return;
-  if (get("agy.funDoneEnabled", "1") === "0") return;
+  function notificationsEnabled() {
+    return !SAFE && get("agy.funDoneEnabled", "1") !== "0";
+  }
+
+  /* --- Миграция «залипшего» выключения ------------------------------------
+     До этой версии блок настроек писал только `agy.funDoneEnabled`, поэтому
+     отличить осознанное «выключил» от случайного/сброшенного значения было
+     нельзя, и модуль мог годами молчать при выбранных пресете и звуке.
+     Теперь выключение помечается вторым ключом. Если отметки нет, а флаг
+     равен «0» — это наследие старой сборки, возвращаем показ включённым. */
+  (function migrateDisabledFlag() {
+    try {
+      if (get("agy.funDoneEnabled", "1") !== "1" &&
+          get("agy.funDoneDisabledByUser", "0") !== "1") {
+        localStorage.setItem("agy.funDoneEnabled", "1");
+        dbg("migrate:flag-reenabled");
+      }
+    } catch (e) {}
+  })();
+
+  /* Строка состояния в блоке настроек должна обновляться не только по
+     действию пользователя, но и когда триггер взводится сам. Держим список
+     активных обновляторов: смонтированный блок регистрирует свой. */
+  var statusUpdaters = [];
+  function refreshAllStatus() {
+    for (var i = 0; i < statusUpdaters.length; i++) {
+      try { statusUpdaters[i](); } catch (e) {}
+    }
+  }
 
   var PRESETS = {
     michael:  "/gifs/fun_michael.gif",   // Michael Rosen "Nice"
@@ -385,10 +412,15 @@
     lastShow = now;
     var inChat = get("agy.funDoneInChat", "1") !== "0";
     dbg("fire:inChat=" + inChat + (opts.force ? " force" : ""));
-    if (!inChat || opts.overlay) { show(); playSound(); return; }
+    var triggerSound = !opts.noSound;
+    if (!inChat || opts.overlay) {
+      show();
+      if (triggerSound) playSound();
+      return;
+    }
     chatInsert(expectedCascadeId, function (placed) {
-      if (!placed) { dbg("fallback:overlay"); show(); }
-      playSound();
+      if (!placed) { dbg("fallback:skip-overlay-in-chat"); }
+      if (triggerSound) playSound();
     });
   }
 
@@ -425,6 +457,7 @@
           try { a.muted = false; } catch (e) {}
           audioUnlocked = true;
           dbg("audio:unlocked");
+          refreshAllStatus();
           if (soundQueued) { soundQueued = false; playSound(); }
         }).catch(function (e) {
           try { a.muted = false; } catch (e2) {}
@@ -438,6 +471,7 @@
      звук. Проверять звук нужно независимо от audioUnlocked — иначе очередь
      после первой же успешной разблокировки уже не проигрывалась. */
   function onGesture() {
+    if (!notificationsEnabled()) return;
     if (audioUnlocked) {
       if (soundQueued) { soundQueued = false; playSound(); }
       return;
@@ -514,6 +548,7 @@
   }
 
   function armTrigger(source) {
+    if (!notificationsEnabled()) return;
     var now = Date.now();
     var id = convoId();
     arm = {
@@ -524,6 +559,7 @@
     };
     dbg("arm:" + source + " id=" + (arm.cascadeId || "?"));
     if (!armTicker) armTicker = setInterval(armTick, 700);
+    refreshAllStatus();
   }
 
   function disarm(reason) {
@@ -531,6 +567,7 @@
     arm = null;
     if (armTicker) { clearInterval(armTicker); armTicker = null; }
     dbg("disarm:" + reason);
+    refreshAllStatus();
   }
 
   /* ── Доставка завершения ────────────────────────────────────────
@@ -542,21 +579,29 @@
   var PENDING_TTL_MS = 15 * 60 * 1000;
   var pendingDone = null;
 
-  function announce(cascadeId) {
+  function announce(cascadeId, opts) {
+    if (!notificationsEnabled()) return;
+    opts = opts || {};
     if (!isForeground()) {
-      pendingDone = { at: Date.now(), cascadeId: cascadeId || "" };
-      dbg("announce:background -> pending");
+      pendingDone = { at: Date.now(), cascadeId: cascadeId || "", soundPlayed: true };
+      dbg("announce:background -> playSound & pending");
+      if (!opts.silent) playSound();
       return;
     }
     var cur = convoId();
-    if (cascadeId && cur && cur !== cascadeId) {
-      // Открыт другой чат. Гифку в чужую переписку не вставляем, но и
-      // молчать не должны — показываем оверлей и играем звук.
+    if (cascadeId && cur !== cascadeId) {
+      // Открыт другой экран или чат.
+      var inChat = get("agy.funDoneInChat", "1") !== "0";
+      if (inChat) {
+        dbg("announce:other-screen -> sound only (in-chat mode)");
+        if (!opts.silent) playSound();
+        return;
+      }
       dbg("announce:other-chat -> overlay");
-      funShow("", { force: true, overlay: true });
+      funShow("", { force: true, overlay: true, noSound: opts.silent });
       return;
     }
-    funShow(cascadeId);
+    funShow(cascadeId, { force: opts.force, noSound: opts.silent });
   }
 
   function flushPending() {
@@ -565,10 +610,11 @@
     pendingDone = null;
     if (Date.now() - p.at > PENDING_TTL_MS) { dbg("pending:expired"); return; }
     dbg("pending:deliver");
-    announce(p.cascadeId);
+    announce(p.cascadeId, { silent: !!p.soundPlayed });
   }
 
   function armTick() {
+    if (!notificationsEnabled()) { disarm("disabled"); return; }
     if (!arm) { disarm("idle"); return; }
     var now = Date.now();
     if (now - arm.at > ARM_TTL_MS) { disarm("ttl"); return; }
@@ -710,13 +756,35 @@
       '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
       '<input id="agy-fd-sound-url" placeholder="' + T("Ссылка на свой звук (https://...mp3)", "Link to your own sound (https://...mp3)") + '" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#1a1a1a);color:inherit">' +
       '<button id="agy-fd-sound-apply" style="padding:8px 14px;border-radius:8px;border:none;background:var(--primary,#4f7cff);color:#fff;cursor:pointer">' + T("ОК", "OK") + '</button></div>' +
-      '<button id="agy-fd-test" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#444);background:transparent;color:inherit;cursor:pointer">' + T("Показать пример", "Show a preview") + '</button>';
+      '<button id="agy-fd-test" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#444);background:transparent;color:inherit;cursor:pointer">' + T("Показать пример", "Show a preview") + '</button>' +
+      '<div id="agy-fd-status" style="margin-top:10px;font-size:12px;color:var(--muted-foreground,#888)"></div>';
 
     var on = box.querySelector("#agy-fd-on");
     on.checked = get("agy.funDoneEnabled", "1") !== "0";
     on.addEventListener("change", function () {
-      try { localStorage.setItem("agy.funDoneEnabled", on.checked ? "1" : "0"); } catch (e) {}
+      try {
+        localStorage.setItem("agy.funDoneEnabled", on.checked ? "1" : "0");
+        localStorage.setItem("agy.funDoneDisabledByUser", on.checked ? "0" : "1");
+      } catch (e) {}
+      refreshStatus();
     });
+    /* Живой статус: видно, взведён ли триггер прямо сейчас и разблокирован
+       ли звук. Без этого «не срабатывает» невозможно отличить от «выключено». */
+    function refreshStatus() {
+      var el = box.querySelector("#agy-fd-status");
+      if (!el) return;
+      var enabled = notificationsEnabled();
+      var unlocked = audioUnlocked;
+      var parts = [];
+      parts.push(enabled ? T("показ включён", "enabled") : T("показ выключен", "disabled"));
+      parts.push(unlocked ? T("звук разблокирован", "sound unlocked")
+                          : T("звук ждёт касания", "sound waits for a tap"));
+      if (arm) parts.push(T("триггер взведён", "trigger armed"));
+      el.textContent = parts.join(" · ");
+      el.style.color = enabled ? "var(--muted-foreground,#888)" : "var(--primary,#4f7cff)";
+    }
+    if (statusUpdaters.indexOf(refreshStatus) < 0) statusUpdaters.push(refreshStatus);
+    refreshStatus();
     var chat = box.querySelector("#agy-fd-chat");
     chat.checked = get("agy.funDoneInChat", "1") !== "0";
     chat.addEventListener("change", function () {
@@ -748,6 +816,7 @@
     box.querySelector("#agy-fd-test").addEventListener("click", function () {
       // Настройки открыты вне чата — in-chat вставка тут невозможна,
       // поэтому пример всегда показываем оверлеем.
+      if (SAFE) return;
       lastShow = 0;
       show();
       playSound();
@@ -755,8 +824,10 @@
     return box;
   }
 
-  function refreshSelection(box) {
-    try { loadGifDataUrl(gifSrc(), function(){}); } catch(e) {}
+  function refreshSelection(box, preload) {
+    if (preload !== false) {
+      try { loadGifDataUrl(gifSrc(), function(){}); } catch(e) {}
+    }
     var curP = get("agy.funDonePreset", ""), curU = get("agy.funDoneGif", "");
     var curS = get("agy.funDoneSound", "app-done");
     box.querySelectorAll("[data-preset]").forEach(function (b) {
@@ -777,7 +848,7 @@
     if (existing) return;      // React перемонтировал тот же хост — блок уже внутри
     el.style.cssText = "padding:4px 4px 24px;max-width:620px;box-sizing:border-box";
     var box = buildSettingsBox();
-    refreshSelection(box);
+    refreshSelection(box, false);
     el.appendChild(box);
   };
 
@@ -800,9 +871,30 @@
         log: (window.__agyFunDebug || []).slice(-20)
       };
     };
-    window.__agyFunFire = function () { lastShow = 0; announce(convoId()); return true; };
+    window.__agyFunFire = function (opts) {
+      lastShow = 0;
+      scriptStart = 0;
+      announce(convoId(), Object.assign({ force: true }, opts));
+      return true;
+    };
   } catch (e) {}
 
-  /* Блок настроек монтируется ТОЛЬКО через div.agy-fun-done-host на экране
-     «Оформление» (Appearance). Без polling-fallback, чтобы не попадать в «Общие». */
+  // React's ref may run before this deferred script has loaded.
+  // Mount on the dedicated Appearance host once it becomes available.
+  function mountAppearanceSettings() {
+    var host = document.querySelector(".agy-fun-done-host");
+    if (!host) {
+      var appearance = document.querySelector(".agy-brand-host");
+      if (!appearance) return;
+      host = document.createElement("div");
+      host.className = "agy-fun-done-host";
+      appearance.insertAdjacentElement("afterend", host);
+    }
+    window.__agyFunDoneMount(host);
+  }
+
+  mountAppearanceSettings();
+  new MutationObserver(mountAppearanceSettings).observe(document.documentElement, {
+    childList: true, subtree: true
+  });
 })();

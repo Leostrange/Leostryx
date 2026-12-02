@@ -16,3 +16,5 @@ signing/
 *.keystore
 .trashed*
 .agents/
+dist/.beta/
+SHA256SUMS*.txt

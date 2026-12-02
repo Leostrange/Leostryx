@@ -68,6 +68,24 @@
   }
 
   /* ---------------------------------------------------- UI Banner Feedback */
+  var bannerDismissed = false;
+  var bannerShown = false;
+  var restoredTimer;
+  function broadcastNetState(online) {
+    if (!isBrowser) return;
+    window.__agyNativeOnline = !!online;
+    try {
+      window.dispatchEvent(new CustomEvent("agy:net-state", { detail: { online: !!online } }));
+    } catch (e) {}
+  }
+  function hideBanner() {
+    bannerShown = false;
+    var b = state.bannerEl;
+    if (!b) return;
+    b.style.opacity = "0";
+    b.style.transform = "translateX(-50%) translateY(-100px)";
+    b.style.pointerEvents = "none";
+  }
   function ensureBanner() {
     if (!isBrowser || state.bannerEl) return state.bannerEl;
     var b = document.getElementById("agy-network-resume-banner");
@@ -81,6 +99,7 @@
         "display:flex;align-items:center;gap:8px;box-shadow:0 8px 30px rgba(0,0,0,0.5);" +
         "transition:transform .3s cubic-bezier(0.16,1,0.3,1), opacity .3s ease;opacity:0;" +
         "pointer-events:none;font-family:system-ui,-apple-system,sans-serif;";
+      b.addEventListener("click", function () { bannerDismissed = true; hideBanner(); });
       document.body.appendChild(b);
     }
     state.bannerEl = b;
@@ -88,8 +107,11 @@
   }
 
   function showReconnectingBanner(attempt, maxAttempts) {
+    clearTimeout(restoredTimer);
+    if (bannerDismissed) return;
     var b = ensureBanner();
     if (!b) return;
+    bannerShown = true;
     b.style.background = "linear-gradient(135deg, rgba(245,158,11,0.95), rgba(217,119,6,0.95))";
     b.style.color = "#ffffff";
     b.style.border = "1px solid rgba(255,255,255,0.3)";
@@ -97,28 +119,50 @@
       '<span style="display:inline-block;animation:agyPulse 1s infinite;">⚡</span> ' +
       '<span>' + T("Связь прервана. Авто-переподключение...", "Connection lost. Auto-reconnecting...") +
       ' (' + attempt + '/' + maxAttempts + ')</span>';
+    b.style.pointerEvents = "auto";
     b.style.opacity = "1";
     b.style.transform = "translateX(-50%) translateY(0)";
   }
 
   function showRestoredBanner() {
+    clearTimeout(restoredTimer);
+    if (bannerDismissed) { bannerDismissed = false; hideBanner(); return; }
     var b = ensureBanner();
     if (!b) return;
+    bannerShown = false;
     b.style.background = "linear-gradient(135deg, rgba(34,197,94,0.95), rgba(21,128,61,0.95))";
     b.style.color = "#ffffff";
     b.style.border = "1px solid rgba(255,255,255,0.3)";
     b.innerHTML =
       '<span>✓</span> ' +
       '<span>' + T("Связь восстановлена! Агент продолжает выполнение.", "Connection restored! Agent resuming...") + '</span>';
+    b.style.pointerEvents = "auto";
     b.style.opacity = "1";
     b.style.transform = "translateX(-50%) translateY(0)";
 
-    setTimeout(function () {
-      if (b) {
-        b.style.opacity = "0";
-        b.style.transform = "translateX(-50%) translateY(-100px)";
-      }
-    }, 3200);
+    restoredTimer = setTimeout(hideBanner, 3200);
+  }
+
+  function handleOnline(fromNative) {
+    var shouldAnnounce = bannerShown || state.isReconnecting;
+    state.isOnline = true;
+    state.isReconnecting = false;
+    if (!fromNative) broadcastNetState(true);
+    if (shouldAnnounce) {
+      showRestoredBanner();
+    } else {
+      hideBanner();
+    }
+  }
+
+  function handleOffline(fromNative) {
+    var wasOnline = state.isOnline;
+    state.isOnline = false;
+    if (!fromNative) broadcastNetState(false);
+    if (wasOnline || !bannerDismissed) {
+      bannerDismissed = false;
+      showReconnectingBanner(1, MAX_RECONNECT_ATTEMPTS);
+    }
   }
 
   /* ---------------------------------------------------- Backoff & Auto-Resume */
@@ -128,13 +172,24 @@
 
   function waitForOnline() {
     if (!isBrowser) return Promise.resolve();
-    if (navigator.onLine) return Promise.resolve();
+    if (typeof window.__agyNativeOnline === "boolean" ? window.__agyNativeOnline : navigator.onLine) return Promise.resolve();
     return new Promise(function (resolve) {
-      function onOnline() {
+      function cleanup() {
         window.removeEventListener("online", onOnline);
+        window.removeEventListener("agy:net-state", onNetState);
+      }
+      function onOnline() {
+        cleanup();
         resolve();
       }
+      function onNetState(e) {
+        if (e && e.detail && e.detail.online === true) {
+          cleanup();
+          resolve();
+        }
+      }
       window.addEventListener("online", onOnline);
+      window.addEventListener("agy:net-state", onNetState);
     });
   }
 
@@ -154,9 +209,8 @@
           return fetchFn();
         })
         .then(function (result) {
-          if (state.isReconnecting) {
-            state.isReconnecting = false;
-            showRestoredBanner();
+          if (state.isReconnecting || !state.isOnline) {
+            handleOnline(false);
           }
           return result;
         })
@@ -175,10 +229,7 @@
           }
           if (state.isReconnecting) {
             state.isReconnecting = false;
-            if (state.bannerEl) {
-              state.bannerEl.style.opacity = "0";
-              state.bannerEl.style.transform = "translateX(-50%) translateY(-100px)";
-            }
+            hideBanner();
           }
           throw err;
         });
@@ -234,17 +285,35 @@
 
   /* ------------------------------------------------ Lifecycle Listeners */
   if (isBrowser) {
+    if (typeof window.__agyNativeOnline === "boolean") {
+      state.isOnline = window.__agyNativeOnline;
+    }
     window.addEventListener("online", function () {
-      state.isOnline = true;
-      if (state.isReconnecting) {
-        showRestoredBanner();
-        state.isReconnecting = false;
-      }
+      handleOnline(false);
     });
 
     window.addEventListener("offline", function () {
-      state.isOnline = false;
-      showReconnectingBanner(1, MAX_RECONNECT_ATTEMPTS);
+      handleOffline(false);
+    });
+
+    window.addEventListener("agy:net-state", function (e) {
+      var online = e && e.detail && e.detail.online;
+      if (online === true) {
+        handleOnline(true);
+      } else if (online === false) {
+        handleOffline(true);
+      }
+    });
+
+    function verifyIfOffline() {
+      if ((!state.isOnline || navigator.onLine === false) && typeof window.__agyCheckNetStatus === "function") {
+        window.__agyCheckNetStatus();
+      }
+    }
+    window.addEventListener("focus", verifyIfOffline);
+    window.addEventListener("agy:host-resume", verifyIfOffline);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") verifyIfOffline();
     });
   }
 

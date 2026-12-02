@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Сборка Leostryx 3.2 (standard / bypass) из полного дерева.
+"""Сборка Leostryx 3.2.1 (standard / bypass) из полного дерева.
 
 Источники:
   app/                      — распакованное дерево standard-APK (без META-INF)
@@ -12,7 +12,10 @@
   python3 rebuild.py            # оба APK
   python3 rebuild.py standard
   python3 rebuild.py bypass
-Результат: dist/signed/<name>.apk
+Результат: dist/signed/<name>.apk и архив исходников, нарезанный томами
+Leostryx-repo-partN.zip примерно равного сжатого веса. Один том ~200 МБ не
+помещается в контекст агента, поэтому архив собирается частями; каждая часть —
+самостоятельный zip, а не сегмент многотомного (spanning) архива.
 
 Финализация (переименование в Leostryx-<version>-<name>.apk, mtime, SHA256SUMS,
 копирование в каталог проекта) применяется ТОЛЬКО к вариантам, собранным в этом
@@ -40,6 +43,13 @@ BYPASS = {
     "assets/runtime/bin/liblanguage_server.so": ROOT / "variants/bypass/assets/runtime/bin/liblanguage_server.so",
 }
 KEYSTORE = ROOT / "dist/antigravity-signing.p12"
+
+# Source archive is published as several volumes: a single ~200 MB zip is
+# unreadable for another agent (the whole point of the archive is hand-off).
+SOURCE_STEM = "Leostryx-repo"
+# 70 MB lands the packed tree on three volumes of 70.0 / 70.0 / 60.8 MB.
+# Tighter budgets leave a runt fourth part; wider ones unbalance the split.
+SOURCE_BUDGET = 70 * 1024 * 1024
 
 
 def which_exe(name):
@@ -84,11 +94,17 @@ def pack(out, overlay):
 
 
 def zipalign4(path):
-    """Аналог `zipalign -f 4`: данные STORED-записей выравниваются по 4 байта.
-
-    В extra локального заголовка добавляется валидная пустая запись (id+size=0
-    байт) плюс 0..3 байта добивки — так данные начинаются по границе 4."""
+    """Выравнивание APK: предпочитает нативный `zipalign -f -P 16 4` (16 КБ для .so
+    на Android 15/16+ и 4 байта для остальных STORED-записей), при отсутствии бинаря
+    откатывается на встроенное 4-байтное выравнивание."""
+    zipalign_bin = shutil.which("zipalign")
     tmp = path.with_suffix(".aligned.tmp")
+    if zipalign_bin:
+        subprocess.check_call([zipalign_bin, "-f", "-P", "16", "4", str(path), str(tmp)])
+        tmp.replace(path)
+        subprocess.check_call([zipalign_bin, "-c", "-P", "16", "4", str(path)])
+        print("zipalign -P 16 4 ok:", path.name)
+        return
     zin = zipfile.ZipFile(path)
     with zipfile.ZipFile(tmp, "w") as zout:
         offset = 0
@@ -163,6 +179,122 @@ def sign(unsigned):
     print("signed", out)
 
 
+def collect_sources():
+    """Файлы исходников для архива: без .git, dist и байткода сборки.
+
+    Готовые архивы и контрольные суммы — результаты сборки, а не исходники:
+    попав в том, старый `Leostryx-repo.zip` раздувает его на свои 200 МБ.
+    """
+    exclude_dirs = {".git", "dist", ".brand", "__pycache__", ".idea", ".vscode"}
+    found = []
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if d not in exclude_dirs]
+        for name in filenames:
+            if name.endswith((".pyc", ".tmp", ".log")):
+                continue
+            if name.startswith(SOURCE_STEM) or name.startswith("SHA256SUMS"):
+                continue
+            if name.startswith(".") and name != ".gitignore":
+                continue
+            full = Path(dirpath) / name
+            found.append(full.relative_to(ROOT).as_posix())
+    return sorted(found)
+
+
+def group_of(rel):
+    """Группа = каталог файла, но не глубже трёх уровней.
+
+    app/assets/runtime и app/assets/env должны попасть в разные тома, а
+    tests/unit — целиком в один, поэтому глубину ограничиваем, а не режем
+    дерево по произвольным файлам: иначе том перестаёт быть самостоятельным.
+    """
+    parts = rel.split("/")
+    if len(parts) == 1:
+        return "(root)"
+    return "/".join(parts[:min(len(parts) - 1, 3)])
+
+
+def exact_sizes(rels):
+    """Точные сжатые размеры всех файлов за один пробный проход.
+
+    Эвристика по выборке ошибалась до 15%: ядро и Bootstrap сжимаются
+    неравномерно, и том с ними вырастал сверх бюджета. Пробный zip стоит
+    около двадцати секунд, зато раскладка получается точной, а весь код
+    оценки исчезает.
+    """
+    probe = ROOT / "dist" / ".sizes-probe.zip"
+    probe.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with zipfile.ZipFile(probe, "w", compression=zipfile.ZIP_DEFLATED,
+                             compresslevel=1) as zf:
+            for rel in rels:
+                zf.write(ROOT / rel, rel)
+        with zipfile.ZipFile(probe) as zf:
+            return {info.filename: info.compress_size for info in zf.infolist()}
+    finally:
+        if probe.exists():
+            probe.unlink()
+
+
+def split_volumes(rels, budget, sizes):
+    """Раскладывает файлы по томам примерно равного сжатого веса.
+
+    Крупные группы (ядро, bootstrap, onnxruntime) идут по одной на том, мелкие
+    добивают текущий: так тома выходят ровными, а не «первый 120 МБ, остальные
+    по 20».
+    """
+    groups = {}
+    for rel in rels:
+        groups.setdefault(group_of(rel), []).append(rel)
+
+    sized = []
+    for key, members in groups.items():
+        total = sum(sizes[rel] for rel in members)
+        sized.append((total, key, members))
+    sized.sort(key=lambda item: -item[0])
+
+    bins = []
+    for total, key, members in sized:
+        target = None
+        for b in bins:
+            if b[0] + total <= budget:
+                target = b
+                break
+        if target is None:
+            # Подходящего тома нет — открываем новый. Группу тяжелее бюджета
+            # (ядро, bootstrap) отдаём целиком: дробить её между томами нельзя.
+            target = [0, []]
+            bins.append(target)
+        target[0] += total
+        target[1].extend(members)
+
+    return [sorted(members) for _, members in bins]
+
+
+def write_volume(path, rels, number, total):
+    """Пишет том и кладёт внутрь его собственный README.
+
+    Тома самостоятельны: каждый распаковывается сам по себе и содержит список
+    остальных частей, поэтому получателю не нужен внешний манифест.
+    """
+    note = (
+        "Leostryx — исходники релиза 3.2.1, том %d из %d.\n"
+        "\n"
+        "Это обычный zip: распакуйте все тома в один каталог, чтобы получить\n"
+        "полное дерево проекта. Тома не пересекаются по файлам, перезапись\n"
+        "не требуется.\n"
+        "\n"
+        "Список частей: %s.\n"
+        % (number, total, ", ".join(
+            "%s-part%d.zip" % (SOURCE_STEM, i) for i in range(1, total + 1)))
+    )
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED,
+                         compresslevel=1) as zf:
+        zf.writestr("VOLUME-%d-of-%d.txt" % (number, total), note)
+        for rel in rels:
+            zf.write(ROOT / rel, rel)
+
+
 def main():
     which = sys.argv[1] if len(sys.argv) > 1 else "both"
     jobs = []
@@ -174,12 +306,15 @@ def main():
         print("usage: python3 rebuild.py [standard|bypass|both]")
         return 2
     # Leostryx branding: icon pack + display name, driven by
-    # app/assets/web/brand/config.json. Sits on top of the variant delta so a
-    # bypass build is branded the same way as standard.
+    # app/assets/web/brand/config.json. Skip legacy -v4 overlay when app/res/
+    # already ships the pre-branded drawable-nodpi tree (r87+).
     brand_cfg = brand.load_brand(ROOT)
-    if brand_cfg:
+    legacy_res_v4 = (APP / "res/drawable-nodpi-v4").exists()
+    if brand_cfg and legacy_res_v4:
         print("brand: pack=%s name=%s color=%s"
               % (brand_cfg["pack"], brand_cfg["name"], brand_cfg["color"]))
+    elif brand_cfg:
+        print("brand: pre-branded res/ detected (skipping legacy -v4 overlay)")
     else:
         print("brand: no valid app/assets/web/brand/config.json — building unbranded")
 
@@ -197,7 +332,7 @@ def main():
 
     for name, overlay in jobs:
         merged = dict(overlay)
-        if brand_cfg:
+        if brand_cfg and legacy_res_v4:
             merged.update(brand.build_overlay(ROOT, brand_cfg, ROOT / "dist" / ".brand"))
         # assets/runtime/manifest.json is the integrity table the app verifies
         # before it starts the core. It must describe the files that actually go
@@ -210,8 +345,8 @@ def main():
         zipalign4(unsigned)
         sign(unsigned)
 
-    # Finalize release 3.2 artifacts
-    version = "3.2"
+    # Finalize release 3.2.1 artifacts
+    version = "3.2.1"
     signed_dir = ROOT / "dist/signed"
     parent_dir = ROOT.parent
     built = [name for name, _ in jobs]
@@ -236,24 +371,23 @@ def main():
             os.utime(target_idsig, None)
 
     # 2. Re-pack source code zip (fast, exclude .git and dist to avoid hangs)
-    zip_path = signed_dir / "Leostryx-repo.zip"
-    if zip_path.exists():
-        zip_path.unlink()
-    print("packing source archive Leostryx-repo.zip...")
+    #    Split into volumes: one 200 MB archive does not fit into an agent's
+    #    context window. Every volume is a standalone zip (no `-s` spanning),
+    #    so a damaged volume never takes the others down with it.
+    for old in sorted(signed_dir.glob(SOURCE_STEM + "-part*.zip")) + [signed_dir / (SOURCE_STEM + ".zip")]:
+        if old.exists():
+            old.unlink()
+    print("packing source archive", SOURCE_STEM + "-partN.zip ...")
     sys.stdout.flush()
-    exclude_dirs = {".git", "dist", ".brand", "__pycache__", ".idea", ".vscode"}
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
-        for dirpath, dirnames, filenames in os.walk(ROOT):
-            dirnames[:] = [d for d in dirnames if d not in exclude_dirs]
-            for f in filenames:
-                if f.endswith((".pyc", ".tmp", ".log")) or (f.startswith(".") and f != ".gitignore"):
-                    continue
-                full = Path(dirpath) / f
-                rel = full.relative_to(ROOT).as_posix()
-                zf.write(full, rel)
-    os.utime(zip_path, None)
-    print("source archive created:", zip_path.stat().st_size)
-    sys.stdout.flush()
+    sources = collect_sources()
+    volumes = split_volumes(sources, SOURCE_BUDGET, exact_sizes(sources))
+    for number, files in enumerate(volumes, start=1):
+        archive = signed_dir / f"{SOURCE_STEM}-part{number}.zip"
+        write_volume(archive, files, number, len(volumes))
+        os.utime(archive, None)
+        print("source archive created: %s (%.1f MB, %d files)"
+              % (archive.name, archive.stat().st_size / 1048576, len(files)))
+        sys.stdout.flush()
 
     # Checksums cover every variant that is present, so building one variant
     # never drops the other one from the published list.
@@ -261,9 +395,10 @@ def main():
     sums_plain = signed_dir / "SHA256SUMS.txt"
     present = [f"Leostryx-{version}-{k}.apk" for k in ("standard", "bypass")
                if (signed_dir / f"Leostryx-{version}-{k}.apk").exists()]
+    archives = [p.name for p in sorted(signed_dir.glob(SOURCE_STEM + "-part*.zip"))]
     with open(sums_path, "w", encoding="utf-8") as sf:
         subprocess.check_call(
-            ["sha256sum"] + present + ["Leostryx-repo.zip"],
+            ["sha256sum"] + present + archives,
             cwd=str(signed_dir), stdout=sf)
     shutil.copy2(sums_path, sums_plain)
     os.utime(sums_path, None)
@@ -279,8 +414,7 @@ def main():
     for kind in built:
         artifacts.append(f"Leostryx-{version}-{kind}.apk")
         artifacts.append(f"Leostryx-{version}-{kind}.apk.idsig")
-    for item in artifacts + [
-        "Leostryx-repo.zip",
+    for item in artifacts + archives + [
         f"SHA256SUMS-{version}.txt",
         "SHA256SUMS.txt"
     ]:
@@ -291,6 +425,12 @@ def main():
                 dest.unlink()
             shutil.copy2(src, dest)
             os.utime(dest, None)
+
+    # The single source archive is retired: leaving it behind would offer a
+    # 200 MB download next to the split volumes it no longer matches.
+    for stale in (parent_dir / (SOURCE_STEM + ".zip"),):
+        if stale.exists():
+            stale.unlink()
 
     for doc in ("CHANGELOG.md", "README.md"):
         src = ROOT / doc

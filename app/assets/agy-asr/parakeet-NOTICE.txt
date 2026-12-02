@@ -1,0 +1,5 @@
+NVIDIA Parakeet TDT-CTC 110M (English), NVIDIA Corporation. CC BY 4.0.
+https://huggingface.co/nvidia/parakeet-tdt_ctc-110m
+https://creativecommons.org/licenses/by/4.0/
+Converted to ONNX and quantized to INT8 by the sherpa-onnx project.
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models

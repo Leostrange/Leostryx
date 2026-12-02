@@ -254,16 +254,181 @@ function rpcPathFrom(url) {
   return s.slice(best).replace(/^\/+/, '') || null;
 }
 
+/*
+ * AGY 3.3 (beta): abort-aware startup retry + dead stream recovery.
+ *
+ * Ported from the fork archive (01-fon-i-wakelock), reduced to the two blocks
+ * that were missing here:
+ *   1. isAbortedError() — a user "Stop" no longer replays the request 30 times
+ *      (each 120 ms) before surfacing the real error.
+ *   2. activeStreams + recoverDeadStreams() — a live ConnectRPC stream that the
+ *      WebView quietly dropped while backgrounded is closed as soon as the host
+ *      reports a resume, so the transport reconnects instead of hanging until
+ *      the next message.
+ * StreamAudioTranscription is never reset: dictation must survive a fold or a
+ * trip to the background.
+ */
+var STREAM_MIN_AGE_MS = 1500;
+var STREAM_RECOVERY_DEBOUNCE_MS = 800;
+var activeStreams = new Set();
+var lastStreamRecovery = 0;
+
+function signalOf(opts, resource) {
+  try {
+    if (opts && opts.signal) return opts.signal;
+    if (resource && typeof resource === 'object' && resource.signal) return resource.signal;
+  } catch (e) {}
+  return null;
+}
+
+function isAbortedError(resource, opts, err) {
+  try {
+    if (err && (err.name === 'AbortError' || err.code === 20)) return true;
+    var sig = signalOf(opts, resource);
+    return !!(sig && sig.aborted);
+  } catch (e) { return false; }
+}
+
+function isStreamingRpc(pathOrUrl) {
+  var s = pathOrUrl ? String(pathOrUrl) : '';
+  if (s.indexOf('StreamAudioTranscription') !== -1) return false;
+  return (s.indexOf('exa.') !== -1 || s.indexOf('jetski.') !== -1 || s.indexOf('Service/') !== -1)
+      && (s.indexOf('Stream') !== -1 || s.indexOf('Subscribe') !== -1);
+}
+
+// Wrap a streaming response so a resume can end it from the outside. The
+// pending read is unblocked by racing it against a promise resolved in
+// recoverDeadStreams(); the wrapper then closes the stream cleanly, which the
+// Connect transport treats as a finished stream and reconnects.
+function trackStream(promise, pathOrUrl) {
+  if (!isStreamingRpc(pathOrUrl)) return promise;
+  var entry = { openedAt: Date.now(), close: null };
+  activeStreams.add(entry);
+  return promise.then(function (response) {
+    if (!response || !response.body || typeof response.body.getReader !== 'function'
+        || typeof ReadableStream === 'undefined') {
+      activeStreams.delete(entry);
+      return response;
+    }
+    var realBody = response.body;
+    var realReader = null;
+    var rejectPendingRead = null;
+    var closedByResume = false;
+
+    entry.close = function () {
+      if (closedByResume) return;
+      closedByResume = true;
+      if (rejectPendingRead) {
+        var wake = rejectPendingRead;
+        rejectPendingRead = null;
+        try { wake(); } catch (e) {}
+      }
+    };
+
+    var wrapped = new ReadableStream({
+      start: function () {
+        realReader = realBody.getReader();
+      },
+      pull: function (controller) {
+        if (closedByResume) { controller.close(); return Promise.resolve(); }
+        var interrupter = new Promise(function (resolve) { rejectPendingRead = resolve; });
+        return Promise.race([realReader.read(), interrupter]).then(function (res) {
+          rejectPendingRead = null;
+          if (!res || res.done || closedByResume) {
+            activeStreams.delete(entry);
+            controller.close();
+          } else {
+            controller.enqueue(res.value);
+          }
+        }).catch(function (err) {
+          rejectPendingRead = null;
+          activeStreams.delete(entry);
+          if (closedByResume) controller.close();
+          else controller.error(err);
+        });
+      },
+      cancel: function (reason) {
+        rejectPendingRead = null;
+        activeStreams.delete(entry);
+        if (realReader) {
+          try { return realReader.cancel(reason); } catch (e) {}
+        }
+      }
+    });
+
+    try {
+      return new Response(wrapped, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers
+      });
+    } catch (e) {
+      try {
+        Object.defineProperty(response, 'body', {
+          get: function () { return wrapped; },
+          configurable: true
+        });
+      } catch (e2) {}
+      return response;
+    }
+  }).catch(function (err) {
+    activeStreams.delete(entry);
+    throw err;
+  });
+}
+
+function recoverDeadStreams(reason) {
+  try {
+    var now = Date.now();
+    if ((now - lastStreamRecovery) < STREAM_RECOVERY_DEBOUNCE_MS) return;
+    lastStreamRecovery = now;
+    var closed = 0;
+    Array.from(activeStreams).forEach(function (entry) {
+      if (!entry || !entry.close) return;
+      if ((now - entry.openedAt) < STREAM_MIN_AGE_MS) return;
+      activeStreams.delete(entry);
+      try { entry.close(); closed++; } catch (e) {}
+    });
+    try { console.log('[AGY bridge.core] stream recovery (' + reason + '): ' + closed); } catch (e) {}
+    if (closed && typeof global.dispatchEvent === 'function') {
+      try { global.dispatchEvent(new global.Event('online')); } catch (e) {}
+      try { global.dispatchEvent(new global.Event('focus')); } catch (e) {}
+    }
+  } catch (e) { warn('recoverDeadStreams', e); }
+}
+
+function installStreamRecovery() {
+  if (global.__AG_STREAM_RECOVERY__) return;
+  global.__AG_STREAM_RECOVERY__ = true;
+  try {
+    global.addEventListener('agy:host-resume', function () {
+      recoverDeadStreams('agy:host-resume');
+    });
+  } catch (e) { warn('resume listener', e); }
+  try {
+    if (global.document && typeof global.document.addEventListener === 'function') {
+      global.document.addEventListener('visibilitychange', function () {
+        if (global.document.visibilityState !== 'visible') return;
+        setTimeout(function () { recoverDeadStreams('visibilitychange'); }, 150);
+      });
+    }
+  } catch (e) { warn('visibility listener', e); }
+}
+
+installStreamRecovery();
+
 function installFetchRewrite() {
   if (global.__AG_FETCH_REWRITE__ || typeof global.fetch !== 'function') return;
   var origFetch = global.fetch.bind(global);
 
-  function fetchWithStartupRetry(u, opts, retries) {
+  function fetchWithStartupRetry(u, opts, retries, resource) {
     return origFetch(u, opts).catch(function (err) {
+      // A cancelled request is a decision, not a transient failure.
+      if (isAbortedError(resource, opts, err)) throw err;
       if (retries > 0) {
         return new Promise(function (resolve) {
           setTimeout(function () {
-            resolve(fetchWithStartupRetry(u, opts, retries - 1));
+            resolve(fetchWithStartupRetry(u, opts, retries - 1, resource));
           }, 120);
         });
       }
@@ -303,7 +468,7 @@ function installFetchRewrite() {
                 body: bodyData,
                 credentials: 'omit'
               };
-              return fetchWithStartupRetry(targetUrl, nextOpts, 30);
+              return trackStream(fetchWithStartupRetry(targetUrl, nextOpts, 30, resource), targetUrl);
             });
           } catch (e) { warn('fetch rewrite (Request)', e); }
         }
@@ -325,7 +490,7 @@ function installFetchRewrite() {
           }
           next.headers = headers;
 
-          return fetchWithStartupRetry(url, next, 30);
+          return trackStream(fetchWithStartupRetry(url, next, 30, resource), url);
         }
       }
     } catch (e) { warn('fetch rewrite', e); }
