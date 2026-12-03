@@ -18,3 +18,6 @@ signing/
 .agents/
 dist/.beta/
 SHA256SUMS*.txt
+
+# Android media scanner: keep app resources out of the gallery
+.nomedia
