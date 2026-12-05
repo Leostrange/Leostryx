@@ -18,7 +18,7 @@
     <link rel="icon" type="image/png" href="./antigravity-icon.png" />
     <link rel="stylesheet" href="./jetbox.css?v=3.1.0" />
     <link rel="stylesheet" href="./compiled_tailwind.css?v=3.1.0" />
-    <link rel="stylesheet" href="./agy_ru.css?v=leostryx-3.2.1" />
+    <link rel="stylesheet" href="./agy_ru.css?v=leostryx-performance-103" />
 
     <!-- Возврат в текущий чат после перезапуска ядра.
          Переключение ядра останавливает core, а UI грузится с него же — WebView
@@ -150,13 +150,23 @@
     return true;
   }
 
+  function auxWindowBack() {
+    var pane = document.querySelector('[data-testid="aux-full-window"]:not([hidden])');
+    if (!pane) return false;
+    var trigger = pane.querySelector('[data-testid="aux-panel-plus-dropdown-trigger"][data-popup-open]');
+    var button = trigger || pane.querySelector('[data-testid="aux-full-window-close"]');
+    if (!button) return false;
+    button.click();
+    return true;
+  }
+
   function dispatchBack(source) {
     var now = performance.now();
     if (previousSource !== source && now - previousTime < 300) return true;
     if (window.__agySshClose?.()) return true;
     if (!window.__agyComposerPopovers?.cancel() && !window.__agyPathsClose?.() && !window.__agyContextClose?.() &&
         !window.__agyShieldClose?.()) {
-      if (!window.__agySubagentsClose?.() && !settingsBack() && !chatBack()) return false;
+      if (!window.__agySubagentsClose?.() && !auxWindowBack() && !settingsBack() && !chatBack()) return false;
     }
     previousSource = source;
     previousTime = now;
@@ -196,7 +206,7 @@
     <script defer src="./agy_select.js?v=leostryx-r73"></script>
     <script defer src="./agy_remote_control.js?v=leostryx-r74"></script>
     <script defer src="./agy_ssh.js?v=leostryx-r89-models-refresh"></script>
-    <script defer src="./generated/main.js?v=leostryx-3.2.1"></script>
+    <script defer src="./generated/main.js?v=leostryx-performance-103"></script>
     <script>
 (function () {
   "use strict";
@@ -342,9 +352,10 @@
     <script defer src="./agy_i18n.js?v=3.2.47-mcp"></script>
     <script defer src="./agy_compactor.js?v=3.2.0"></script>
     <script defer src="./agy_shield.js?v=leostryx-r85"></script>
-    <script defer src="./agy_tools.js?v=leostryx-3.2.2"></script>
-    <script defer src="./agy_term_keys.js?v=leostryx-3.2.2n"></script>
-    <script defer src="./agy_paths.js?v=back-stack-47-r27"></script>
+    <script defer src="./agy_tools.js?v=leostryx-3.2.3"></script>
+    <script defer src="./agy_term_keys.js?v=leostryx-terminal-menu-103"></script>
+    <script defer src="./agy_code_editor.js?v=leostryx-3.2.3"></script>
+    <script defer src="./agy_paths.js?v=leostryx-performance-103"></script>
     <script defer src="./agy_media.js?v=3.2.0"></script>
     <script defer src="./agy_player.js?v=3.2.0"></script>
     <script defer src="./agy_mcp.js?v=settings-dialogs-47-r6"></script>

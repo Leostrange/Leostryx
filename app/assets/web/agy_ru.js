@@ -1025,8 +1025,13 @@
     if (thTimer) return;                         // throttle to ~8/sec while streaming
     thTimer = setTimeout(function () { thTimer = 0; repaintThinking(); }, 120);
   }
-  new MutationObserver(function () {
-    try { if (document.querySelector(THINK)) repaintThinkingSoon(); } catch (e) {}
+  new MutationObserver(function (changes) {
+    // About/changelog updates are unrelated to the background chat. Scanning
+    // and forcing layout on its thinking blocks can disturb the transparent UI.
+    try {
+      if (document.querySelector('.agy-about-host [data-about-section], [data-changelog-modal]')) return;
+      if (document.querySelector(THINK)) repaintThinkingSoon();
+    } catch (e) {}
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   // Expand / collapse: repaint through the animation.
   document.addEventListener("click", function (e) {
@@ -1072,7 +1077,10 @@
   var sheetTriggers = new WeakMap();
   document.addEventListener("pointerdown", function (e) {
     var t = e.target && e.target.closest ? e.target.closest("button,[role='button']") : null;
-    if (t && !t.closest("[data-testid='bottom-sheet']")) lastTrigger = t;
+    if (t) {
+      var sh = t.closest("[data-testid='bottom-sheet']");
+      if (!sh || sh.querySelector("[data-testid='bottom-sheet-grabber']")) lastTrigger = t;
+    }
   }, true);
 
   var ITEM = "[role='menuitem'],[role='menuitemradio'],[role='menuitemcheckbox'],[role='option']";

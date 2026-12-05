@@ -62,7 +62,12 @@
     ".agy-path-flash{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:2147483001;",
     "max-width:86vw;padding:10px 14px;border-radius:12px;background:var(--card,#191919);",
     "color:var(--foreground,#cccccc);border:1px solid var(--card-border,var(--border,#222222));",
-    "box-shadow:0 12px 40px rgba(0,0,0,.4);font-family:var(--font-family,system-ui,sans-serif);font-size:13px;line-height:1.4}"
+    "box-shadow:0 12px 40px rgba(0,0,0,.4);font-family:var(--font-family,system-ui,sans-serif);font-size:13px;line-height:1.4}",
+    ".agy-err-code{max-height:42vh;overflow:auto;margin:0 0 12px;padding:8px 0;border-radius:10px;",
+    "background:var(--agy-muted);border:1px solid var(--agy-border);font-family:'JetBrains Mono','SFMono-Regular',ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.45}",
+    ".agy-err-line{display:flex;gap:10px;padding:1px 10px;white-space:pre}",
+    ".agy-err-line.hit{background:color-mix(in srgb,var(--agy-accent) 22%,transparent);font-weight:600}",
+    ".agy-err-num{min-width:36px;text-align:right;opacity:.55;user-select:none;flex:none}"
   ].join("");
 
   var sheet = null;
@@ -333,6 +338,7 @@
     if (!sheet) return;
     var s = sheet;
     sheet = null;
+    if (typeof s.__agyDestroy === "function") { try { s.__agyDestroy(); } catch (_) {} }
     s.classList.add("out");
     setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 180);
   }
@@ -392,38 +398,50 @@
   function installApk(path) {
     var rawPath = clean(path);
     var normPath = resolveAbsolutePath(rawPath);
-    flash(T("Запуск установки APK…", "Launching APK install…"));
-
-    // 1. Попытка через нативный мост AgyTools (системный PackageInstaller через FileProvider)
     var b = bridge("installApk");
-    if (b) {
-      try { b.installApk(normPath); } catch (_) {}
+    var st = bridge("start");
+    var savedProj = "";
+    try { savedProj = localStorage.getItem("agyProjectPath") || ""; } catch (_) {}
+
+    if (!b) {
+      flash(T("Нативный установщик недоступен в этой сборке.", "Native installer is unavailable in this build."));
+      closeSheet();
+      return;
     }
 
-    // 2. Запуск установки через Shizuku (rish am start PackageInstaller + pm install)
-    var pyCmd = [
-      'python3 -c "',
-      'import os, urllib.parse, subprocess;',
-      'raw = \'\'\'' + normPath.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + '\'\'\';',
-      'p = raw;',
-      'if not os.path.exists(p):',
-      '    for root in [\'/storage/emulated/0/Leostryx Projects/Leostryx-repo\', \'/storage/emulated/0/Documents\', \'/storage/emulated/0/Download\', \'/storage/emulated/0\']:',
-      '        cand = os.path.join(root, raw.lstrip(\'/\'));',
-      '        if os.path.exists(cand): p = cand; break;',
-      'p = os.path.realpath(p);',
-      'if os.path.isfile(p):',
-      '    enc = urllib.parse.quote(p);',
-      '    cmd_ui = \'am start -a android.intent.action.VIEW -d \"content://com.agyru.t2.fileprovider\' + enc + \'\" -t \"application/vnd.android.package-archive\" -f 0x10000001\';',
-      '    try: subprocess.run([\'rish\', \'-c\', cmd_ui], timeout=6);',
-      '    except Exception: pass;',
-      '    cmd_pm = \'pm install -r \"\' + p + \'\"\';',
-      '    try: subprocess.run([\'rish\', \'-c\', cmd_pm], timeout=25);',
-      '    except Exception: pass;',
-      '"'
-    ].join("");
-    runTerm(pyCmd);
-
+    flash(T("Открываю установщик APK…", "Opening APK installer…"));
     closeSheet();
+
+    var launch = function (finalPath) {
+      try {
+        b.installApk(finalPath);
+      } catch (e) {
+        flash(T("Не удалось запустить установщик APK.", "Failed to launch APK installer."));
+      }
+    };
+
+    if (!st) {
+      launch(normPath);
+      return;
+    }
+
+    var jobId = st.start("apkresolve", savedProj + "|" + rawPath);
+    if (!jobId || /^ERR/.test(jobId)) {
+      launch(normPath);
+      return;
+    }
+    pollFileLine(jobId, function (res) {
+      var found = "";
+      String((res && res.log) || "").split("\n").forEach(function (l) {
+        var m = /^@@apk-resolved (.+)$/.exec(l);
+        if (m) found = m[1].trim();
+      });
+      if (found) {
+        launch(found);
+      } else {
+        flash(T("APK-файл не найден: ", "APK file not found: ") + rawPath);
+      }
+    }, 0);
   }
 
   function flash(text) {
@@ -481,27 +499,296 @@
     box.classList.add("in");
   }
 
+  var ERR_EXTS = "(?:kt|kts|java|py|js|mjs|cjs|ts|tsx|jsx|c|cc|cpp|cxx|h|hpp|rs|go|dart|sh|xml|gradle|json|ya?ml|toml|css|html|md|smali)";
+  var PY_TRACE_RE = /File\s+["']([^"'\n\r]+)["'],\s*line\s+(\d+)/g;
+  var FILE_LINE_RE = new RegExp("((?:\\/(?:storage|sdcard|data|root|mnt|system)\\/[^\\s:\"'<>()\\[\\]{}*?]+|[A-Za-z0-9_./-]+\\." + ERR_EXTS + ")):(\\d+)(?::(\\d+))?", "g");
+
+  function parseErrorRef(text, offset) {
+    if (!text) return null;
+    var str = String(text);
+    var hasOffset = typeof offset === "number" && offset >= 0;
+    var m;
+
+    PY_TRACE_RE.lastIndex = 0;
+    while ((m = PY_TRACE_RE.exec(str))) {
+      var ps = m.index, pe = m.index + m[0].length;
+      if (!hasOffset || (offset >= ps && offset <= pe)) {
+        return { path: m[1].trim(), line: parseInt(m[2], 10) || 1, col: 0 };
+      }
+    }
+
+    FILE_LINE_RE.lastIndex = 0;
+    while ((m = FILE_LINE_RE.exec(str))) {
+      var fs = m.index, fe = m.index + m[0].length;
+      if (!hasOffset || (offset >= fs && offset <= fe)) {
+        var rawPath = m[1].trim();
+        if (/^https?:\/\//i.test(rawPath)) continue;
+        return { path: rawPath, line: parseInt(m[2], 10) || 1, col: m[3] ? (parseInt(m[3], 10) || 0) : 0 };
+      }
+    }
+    return null;
+  }
+
+  function isErrorJumpContainer(el) {
+    if (!el || !el.closest) return false;
+    if (el.closest(".agy-path-sheet") || el.closest("a[href]")) return false;
+    if (el.closest(".agy-t-log")) return true;
+    return isAllowedChatTarget(el) && !!el.closest("pre, code");
+  }
+
+  function errorRefAtPoint(x, y, target) {
+    var el = target || (document.elementFromPoint ? document.elementFromPoint(x, y) : null);
+    if (!isErrorJumpContainer(el)) return null;
+
+    var node = null, offset = -1;
+    try {
+      if (document.caretRangeFromPoint) {
+        var r = document.caretRangeFromPoint(x, y);
+        if (r) { node = r.startContainer; offset = r.startOffset; }
+      } else if (document.caretPositionFromPoint) {
+        var p = document.caretPositionFromPoint(x, y);
+        if (p) { node = p.offsetNode; offset = p.offset; }
+      }
+    } catch (_) {}
+
+    if (node && node.nodeType === 3) {
+      var fromCaret = parseErrorRef(node.nodeValue || "", offset);
+      if (fromCaret) return fromCaret;
+    }
+    var code = el.closest("code");
+    if (code && (code.textContent || "").length <= 260) {
+      return parseErrorRef(code.textContent || "", -1);
+    }
+    return null;
+  }
+
+  function pollFileLine(id, onDone, tries) {
+    var b = bridge("read");
+    if (!b) { onDone({ rc: "1", log: "" }); return; }
+    var r = {};
+    try { r = JSON.parse(b.read(id) || "{}"); } catch (_) {}
+    if (r.rc !== undefined && r.rc !== "") { onDone(r); return; }
+    if (tries > 120) { onDone({ rc: "1", log: "Timeout" }); return; }
+    setTimeout(function () { pollFileLine(id, onDone, tries + 1); }, 80);
+  }
+
+  function b64ToUtf8(b64) {
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8").decode(bytes) : decodeURIComponent(escape(bin));
+  }
+
+  function utf8ToB64(str) {
+    var bytes = typeof TextEncoder !== "undefined" ? new TextEncoder().encode(str) : null;
+    if (!bytes) return btoa(unescape(encodeURIComponent(str)));
+    var bin = "";
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function jumpTextareaToLine(ta, line) {
+    if (!ta) return;
+    var text = ta.value || "";
+    var target = Math.max(1, parseInt(line, 10) || 1);
+    var lines = text.split("\n");
+    var idx = Math.min(target - 1, Math.max(0, lines.length - 1));
+    var start = 0;
+    for (var i = 0; i < idx; i++) start += lines[i].length + 1;
+    var end = start + (lines[idx] ? lines[idx].length : 0);
+    try {
+      ta.focus();
+      ta.setSelectionRange(start, end);
+      var ratio = lines.length > 1 ? idx / lines.length : 0;
+      ta.scrollTop = Math.max(0, Math.round(ta.scrollHeight * ratio - ta.clientHeight * 0.35));
+    } catch (_) {}
+  }
+
+  var ideLoading = null;
+  function loadIdeEditor(cb) {
+    if (window.__agyIdeEditor && typeof window.__agyIdeEditor.open === "function") {
+      cb(window.__agyIdeEditor);
+      return;
+    }
+    if (ideLoading) { ideLoading.push(cb); return; }
+    ideLoading = [cb];
+    var done = function (api) {
+      var list = ideLoading || [];
+      ideLoading = null;
+      list.forEach(function (fn) { try { fn(api); } catch (_) {} });
+    };
+    try {
+      var sc = document.createElement("script");
+      var isHttp = typeof location !== "undefined" && (location.protocol === "http:" || location.protocol === "https:");
+      sc.src = (isHttp ? "/agy_code_editor.js" : "./agy_code_editor.js") + "?v=leostryx-3.2.3";
+      sc.async = true;
+      sc.onload = function () {
+        done(window.__agyIdeEditor && typeof window.__agyIdeEditor.open === "function" ? window.__agyIdeEditor : null);
+      };
+      sc.onerror = function () { done(null); };
+      (document.head || document.documentElement || document.body).appendChild(sc);
+    } catch (_) { done(null); }
+  }
+
+  function openInEditor(absPath, line, col) {
+    closeSheet();
+    loadIdeEditor(function (ide) {
+      if (ide) {
+        ide.open({ path: absPath, line: line || 1, col: col || 1, markError: !!line });
+      } else {
+        flash(T("Не удалось загрузить редактор кода.", "Could not load code editor."));
+      }
+    });
+  }
+
+  function openCodeEditorPicker(initialDir) {
+    closeSheet();
+    loadIdeEditor(function (ide) {
+      if (ide) {
+        ide.open({ dir: initialDir || "", showDrawer: true });
+      } else {
+        flash(T("Не удалось загрузить редактор кода.", "Could not load code editor."));
+      }
+    });
+  }
+
+  function openErrorJump(ref) {
+    if (!ref || !ref.path) return;
+    styleOnce();
+    closeSheet();
+    var line = Math.max(1, parseInt(ref.line, 10) || 1);
+    var resolvedPath = ref.path;
+    var savedProj = "";
+    try { savedProj = localStorage.getItem("agyProjectPath") || ""; } catch (_) {}
+
+    var box = document.createElement("div");
+    box.className = "agy-path-sheet";
+    box.innerHTML =
+      '<div class="agy-path-card">' +
+        '<div class="agy-path-label">' + T("Переход к ошибке", "Jump to error") + '</div>' +
+        '<div class="agy-path-value" data-path></div>' +
+        '<div class="agy-err-code" data-code><div class="agy-err-line">' + T("Загрузка строки…", "Loading line…") + '</div></div>' +
+        '<div class="agy-path-row">' +
+          '<button class="agy-path-btn agy-path-btn--primary" data-act="editor">' + T("Открыть в редакторе", "Open in editor") + '</button>' +
+          '<button class="agy-path-btn" data-act="open">' + T("Открыть папку", "Open folder") + '</button>' +
+          '<button class="agy-path-btn agy-path-btn--ghost" data-act="copy">' + T("Копировать", "Copy") + '</button>' +
+          '<button class="agy-path-btn agy-path-btn--ghost" data-act="close">' + T("Закрыть", "Close") + '</button>' +
+        '</div>' +
+      '</div>';
+
+    var pathEl = box.querySelector("[data-path]");
+    var codeEl = box.querySelector("[data-code]");
+    pathEl.textContent = ref.path + ":" + line + (ref.col ? ":" + ref.col : "");
+
+    box.addEventListener("pointerdown", function (e) {
+      if (e.target === box) closeSheet();
+    });
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest("button[data-act]") : null;
+      if (!b) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var act = b.getAttribute("data-act");
+      if (act === "editor") openInEditor(resolvedPath, line, ref.col);
+      else if (act === "open") openPath(resolvedPath);
+      else if (act === "copy") {
+        var loc = resolvedPath + ":" + line + (ref.col ? ":" + ref.col : "");
+        flash(copy(loc) ? T("Путь скопирован.", "Path copied.") : T("Не удалось скопировать.", "Copy failed."));
+      } else closeSheet();
+    }, true);
+
+    document.body.appendChild(box);
+    sheet = box;
+    void box.offsetWidth;
+    box.classList.add("in");
+
+    var st = bridge("start");
+    if (!st) {
+      codeEl.textContent = T("Нативный мост недоступен.", "Native bridge unavailable.");
+      return;
+    }
+    var jobId = st.start("fileline", line + "|" + savedProj + "|" + ref.path);
+    if (!jobId || /^ERR/.test(jobId)) {
+      codeEl.textContent = T("Не удалось прочитать файл.", "Could not read file.");
+      return;
+    }
+    pollFileLine(jobId, function (res) {
+      if (sheet !== box) return;
+      var lines = [];
+      var err = "";
+      String(res.log || "").split("\n").forEach(function (l) {
+        var m;
+        if ((m = /^@@file-resolved (.+)$/.exec(l))) resolvedPath = m[1].trim();
+        else if ((m = /^@@file-ctx (\d+) (.*)$/.exec(l))) lines.push({ n: parseInt(m[1], 10), t: m[2] });
+        else if ((m = /^@@error (.+)$/.exec(l))) err = m[1].trim();
+      });
+      pathEl.textContent = resolvedPath + ":" + line + (ref.col ? ":" + ref.col : "");
+      codeEl.textContent = "";
+      if (err || !lines.length) {
+        var msg = document.createElement("div");
+        msg.className = "agy-err-line";
+        msg.textContent = err || T("Файл не найден.", "File not found.");
+        codeEl.appendChild(msg);
+        return;
+      }
+      var hitEl = null;
+      lines.forEach(function (item) {
+        var row = document.createElement("div");
+        row.className = "agy-err-line" + (item.n === line ? " hit" : "");
+        var num = document.createElement("span");
+        num.className = "agy-err-num";
+        num.textContent = String(item.n);
+        var txt = document.createElement("span");
+        txt.textContent = item.t;
+        row.appendChild(num);
+        row.appendChild(txt);
+        codeEl.appendChild(row);
+        if (item.n === line) hitEl = row;
+      });
+      if (hitEl && hitEl.scrollIntoView) {
+        try { hitEl.scrollIntoView({ block: "center" }); } catch (_) {}
+      }
+    }, 0);
+  }
+
   var lastClickAt = 0, lastMissLog = 0, pendingTap = 0;
 
   function tryIntercept(e, source) {
     if (sheet) return false;
     var target = e.target;
-    if (!isAllowedChatTarget(target)) return false;
-
     var x = e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
     var y = e.clientY !== undefined ? e.clientY : (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
-    var path = pathAtPoint(x, y, target);
-    if (!path || !isApk(path)) return false;
 
-    e.preventDefault();
-    e.stopPropagation();
-    if (typeof e.stopImmediatePropagation === "function") {
-      e.stopImmediatePropagation();
+    if (isAllowedChatTarget(target)) {
+      var path = pathAtPoint(x, y, target);
+      if (path && isApk(path)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === "function") {
+          e.stopImmediatePropagation();
+        }
+        lastClickAt = Date.now();
+        try { console.info("[agy_paths] intercepted APK via " + source + ": " + path); } catch (_) {}
+        openSheet(path);
+        return true;
+      }
     }
-    lastClickAt = Date.now();
-    try { console.info("[agy_paths] intercepted APK via " + source + ": " + path); } catch (_) {}
-    openSheet(path);
-    return true;
+
+    if (source === "click") {
+      try {
+        var sel = window.getSelection ? String(window.getSelection() || "").trim() : "";
+        if (sel) return false;
+      } catch (_) {}
+      var ref = errorRefAtPoint(x, y, target);
+      if (ref) {
+        e.preventDefault();
+        e.stopPropagation();
+        lastClickAt = Date.now();
+        openErrorJump(ref);
+        return true;
+      }
+    }
+    return false;
   }
 
   // 1. Ранний перехват pointerdown в фазе capture (предотвращает срабатывание встроенных обработчиков IDE для APK)
@@ -546,9 +833,12 @@
       var tabs = document.querySelectorAll('[role="tab"], [data-testid*="tab"], .tab');
       for (var i = 0; i < tabs.length; i++) {
         var t = tabs[i];
+        // Avoid reading text from entire tab panels: some contain the whole
+        // conversation and terminal, and this scan runs in the UI thread.
+        var closeBtn = t.querySelector('button[aria-label*="close" i], button[aria-label*="Close" i], [data-testid*="close"]');
+        if (!closeBtn || t.querySelector('[data-testid="conversation-view"], [data-testid="terminal-surface"], [data-testid="terminal-tab-surface"]')) continue;
         var text = (t.textContent || "") + " " + (t.getAttribute("title") || "");
         if (/\.apk\b/i.test(text)) {
-          var closeBtn = t.querySelector('button[aria-label*="close" i], button[aria-label*="Close" i], [data-testid*="close"]');
           if (closeBtn) {
             try { console.info("[agy_paths] auto-closing stuck APK tab: " + text); } catch (_) {}
             closeBtn.click();
@@ -558,24 +848,105 @@
     } catch (_) {}
   }
 
+  // Freeze only the current artifacts drawer while its plus menu is opening.
+  // Android WebView can report a transient shorter layout for a single frame.
+  (function () {
+    var sheet = null, timer = null;
+    function release() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (!sheet) return;
+      sheet.classList.remove("agy-aux-plus-opening");
+      sheet.style.removeProperty("--agy-aux-plus-height");
+      sheet = null;
+    }
+    document.addEventListener("pointerdown", function (e) {
+      var trigger = e.target && e.target.closest && e.target.closest('[data-testid="aux-panel-plus-dropdown-trigger"]');
+      if (!trigger) return;
+      var drawer = trigger.closest('[data-testid="bottom-sheet"].aux-drawer-popup');
+      if (!drawer || drawer.hasAttribute("data-starting-style") || drawer.hasAttribute("data-ending-style")) return;
+      var height = drawer.getBoundingClientRect().height;
+      if (!isFinite(height) || height < 1) return;
+      release();
+      sheet = drawer;
+      sheet.style.setProperty("--agy-aux-plus-height", height + "px");
+      sheet.classList.add("agy-aux-plus-opening");
+      timer = setTimeout(release, 1500);
+    }, true);
+    window.addEventListener("resize", release, {passive: true});
+  })();
+
+  function mountWorkspaceEditorButton() {
+    try {
+      var bars = document.querySelectorAll("[data-aux-pane-open] [data-active-tab-id]");
+      for (var i = 0; i < bars.length; i++) {
+        var bar = bars[i];
+        if (!bar.hasAttribute("data-base-ui-swipe-ignore")) {
+          bar.setAttribute("data-base-ui-swipe-ignore", "");
+        }
+        if (bar.querySelector("[data-agy-code-editor-btn]")) continue;
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.setAttribute("data-agy-code-editor-btn", "1");
+        btn.setAttribute("aria-label", T("Редактор кода", "Code editor"));
+        btn.setAttribute("title", T("Редактор кода", "Code editor"));
+        btn.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;border:none;background:transparent;color:var(--muted-foreground,#9ca3af);cursor:pointer;flex:none;padding:0;margin:0 2px;";
+        btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>';
+        btn.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openCodeEditorPicker("");
+        });
+        var plusBtn = bar.querySelector('[data-testid="aux-panel-plus-dropdown-trigger"]');
+        if (plusBtn && plusBtn.parentElement === bar) {
+          bar.insertBefore(btn, plusBtn);
+        } else {
+          bar.appendChild(btn);
+        }
+      }
+    } catch (_) {}
+  }
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
       setTimeout(autoCloseApkTabs, 300);
       setTimeout(autoCloseApkTabs, 1200);
+      setTimeout(mountWorkspaceEditorButton, 400);
     });
   } else {
     setTimeout(autoCloseApkTabs, 300);
     setTimeout(autoCloseApkTabs, 1200);
+    setTimeout(mountWorkspaceEditorButton, 400);
   }
-  setInterval(autoCloseApkTabs, 2000);
+  // Mount the editor control as soon as the toolbar is inserted, rather than
+  // waiting for the periodic scan. Batch DOM changes to a single frame.
+  var workspaceButtonRaf = 0;
+  function scheduleWorkspaceButton() {
+    if (workspaceButtonRaf) return;
+    workspaceButtonRaf = requestAnimationFrame(function () {
+      workspaceButtonRaf = 0;
+      mountWorkspaceEditorButton();
+    });
+  }
+  new MutationObserver(scheduleWorkspaceButton).observe(document.documentElement, {childList:true, subtree:true});
+  scheduleWorkspaceButton();
+  setInterval(autoCloseApkTabs, 2500);
 
   try { console.info("[agy_paths] installed, hash=" + (location.hash || "")); } catch (e) {}
 
   window.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && sheet) closeSheet();
+    if (e.key === "Escape") {
+      if (window.__agyIdeEditor && window.__agyIdeEditor.isOpen()) {
+        window.__agyIdeEditor.close();
+      } else if (sheet) {
+        closeSheet();
+      }
+    }
   }, true);
 
   window.__agyPathsClose = function () {
+    if (window.__agyIdeEditor && window.__agyIdeEditor.isOpen()) {
+      return window.__agyIdeEditor.close();
+    }
     if (!sheet) return false;
     closeSheet();
     return true;
@@ -584,6 +955,10 @@
   window.__agyPaths = {
     __installed: true,
     openSheet: openSheet,
+    openErrorJump: openErrorJump,
+    openInEditor: openInEditor,
+    openCodeEditor: openCodeEditorPicker,
+    parseErrorRef: parseErrorRef,
     pathAtPoint: pathAtPoint,
     close: closeSheet,
     clean: clean,

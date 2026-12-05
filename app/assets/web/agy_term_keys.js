@@ -122,7 +122,7 @@
   }
 
   function resolveSurfaceColors(p) {
-    if (!p.bg) return { bg: "", barBg: "", fg: "", cur: "", border: "", btnBg: "", light: false };
+    if (!p.bg) return { bg: "", barBg: "", sideBg: "", fg: "", cur: "", border: "", accBorder: "", accBg: "", btnBg: "", light: false };
     var op = cfg.opacity;
     if (p.adaptiveLight) {
       var appL = isAppLight();
@@ -133,9 +133,12 @@
       return {
         bg: "color-mix(in srgb, " + tinted + " " + op + "%, transparent)",
         barBg: "color-mix(in srgb, " + tinted + " 92%, transparent)",
+        sideBg: "color-mix(in srgb, " + tinted + " 90%, transparent)",
         fg: baseFg,
         cur: acc,
         border: "color-mix(in srgb, " + acc + " 28%, rgba(0,0,0,0.16))",
+        accBorder: "color-mix(in srgb, " + acc + " 45%, rgba(0,0,0,0.14))",
+        accBg: "color-mix(in srgb, " + acc + " 14%, transparent)",
         btnBg: "color-mix(in srgb, " + baseFg + " 7%, transparent)",
         light: true
       };
@@ -144,9 +147,12 @@
     return {
       bg: hexToRgba(p.bg, op),
       barBg: hexToRgba(p.bg, Math.min(96, op + 12)),
+      sideBg: hexToRgba(p.bg, 90),
       fg: p.fg,
       cur: cur,
       border: hexToRgba(p.fg || p.acc, 32),
+      accBorder: hexToRgba(cur || p.acc || p.fg, 48),
+      accBg: hexToRgba(cur || p.acc || p.fg, 16),
       btnBg: hexToRgba(p.fg, 9),
       light: isLightHex(p.bg)
     };
@@ -264,11 +270,30 @@
     var css = "";
 
     if (c.bg) {
+      var sb = "html body [data-agy-tglass] [data-testid='in-tab-sidebar-overlay']";
       css +=
         onSurf(" .xterm") + "," + onSurf(" .xterm-viewport") + "," + onSurf(" .xterm-screen") + "{background:transparent !important;}" +
         "#" + BAR_ID + "{background:" + c.barBg + " !important;border-top-color:" + c.border + " !important;}" +
         "#" + BAR_ID + " .agy-tk-btn{color:" + c.fg + " !important;border-color:" + c.border + " !important;background:" + c.btnBg + " !important;}" +
-        "#" + BAR_ID + " .agy-tk-btn.is-menu{color:" + c.cur + " !important;border-color:" + c.cur + " !important;}";
+        "#" + BAR_ID + " .agy-tk-btn.is-menu{color:" + c.cur + " !important;border-color:" + c.cur + " !important;}" +
+        sb + "{" +
+          "background:" + c.sideBg + " !important;" +
+          "background-color:" + c.sideBg + " !important;" +
+          "border-color:" + c.accBorder + " !important;" +
+          "color:" + c.fg + " !important;" +
+          "--primary:" + c.cur + ";--ring:" + c.cur + ";--border:" + c.accBorder + ";--accent:" + c.accBg + ";" +
+        "}" +
+        sb + " :is(h1,h2,h3,p,span,div,button,a,label){color:" + c.fg + " !important;}" +
+        sb + " svg{color:" + c.cur + " !important;}" +
+        sb + " :is([data-active='true'],[aria-selected='true'],[aria-current='true']){background:" + c.accBg + " !important;border-color:" + c.accBorder + " !important;}" +
+        sb + " button:hover," + sb + " [role='button']:hover{background:" + c.btnBg + " !important;}";
+      // Menus are portalled outside the terminal window, so they need the
+      // active terminal palette explicitly rather than the application palette.
+      var menu = "html body:has([data-agy-tglass]) :is([role='menu'], .agy-aux-plus-menu)";
+      css += menu + ",html body:has([data-agy-tglass]) .z-\\[6000\\] > .agy-aux-plus-menu{background:" + c.sideBg + " !important;background-color:" + c.sideBg + " !important;border-color:" + c.accBorder + " !important;color:" + c.fg + " !important;}" +
+        menu + " :is(button,span,svg,[role='menuitem']){color:" + c.fg + " !important;}" +
+        menu + " :is([role='menuitem']:hover,[role='menuitem'][data-highlighted]){background:" + c.accBg + " !important;}" +
+        "html body [data-agy-tglass] :is([data-testid='aux-panel-plus-dropdown-trigger'],[data-testid='terminal-add-button']){color:" + c.fg + " !important;}";
       if (c.light) {
         css +=
           "[data-agy-tglass='light'],[data-agy-tglass='light'] button,[data-agy-tglass='light'] span,[data-agy-tglass='light'] svg{color:" + c.fg + " !important;}";
@@ -1177,5 +1202,6 @@
     window.visualViewport.addEventListener("scroll", updatePosition);
   }
   document.addEventListener("focusin", schedule, true);
-  setInterval(sync, 200);
+  // DOM/focus changes already schedule an immediate sync; retain a slow fallback.
+  setInterval(sync, 1000);
 })();

@@ -110,23 +110,112 @@
      выбор пользователя продолжал работать; изменились только подписи и файлы. */
   var SOUNDS = {
     "app-done": "/antigravityCascadeDone.mp3", // встроенный звук приложения
-    chime: "/leostryx_portal.mp3",             // Portal — «портальный» гул
-    pop:   "/leostryx_bell.mp3"                // Bell — короткий колокольчик
+    chime:      "/leostryx_portal.mp3",        // Portal — «портальный» гул
+    pop:        "/leostryx_bell.mp3",          // Bell — короткий колокольчик
+    excellent:  "/leostryx_excellent.mp3"      // Excellent!
   };
 
-  function soundSrc() {
+  var ERR_PRESETS = {
+    facepalm: "/gifs/fail_facepalm.gif",
+    gosling:  "/gifs/fail_gosling.gif",
+    misha:    "/gifs/fail_misha.gif",
+    dunk:     "/gifs/fail_dunk.gif"
+  };
+
+  var ERR_SOUNDS = {
+    terminated: "/leostryx_fail_terminated.mp3",
+    winxp:      "/leostryx_fail_winxp.mp3",
+    mgs:        "/leostryx_fail_mgs.mp3",
+    spongebob:  "/leostryx_fail_spongebob.mp3"
+  };
+
+  var customGifDataUrl = "";
+  var customSoundDataUrl = "";
+  var customErrGifDataUrl = "";
+  var customErrSoundDataUrl = "";
+
+  function openMediaDb(cb) {
+    try {
+      if (typeof indexedDB === "undefined") { cb(null); return; }
+      var req = indexedDB.open("agyFunMedia", 1);
+      req.onupgradeneeded = function () {
+        try { req.result.createObjectStore("files"); } catch (_) {}
+      };
+      req.onsuccess = function () { cb(req.result); };
+      req.onerror = function () { cb(null); };
+    } catch (_) { cb(null); }
+  }
+  function mediaSave(key, val, cb) {
+    openMediaDb(function (db) {
+      if (!db) { if (cb) cb(false); return; }
+      try {
+        var tx = db.transaction("files", "readwrite");
+        tx.objectStore("files").put(val, key);
+        tx.oncomplete = function () { if (cb) cb(true); };
+        tx.onerror = function () { if (cb) cb(false); };
+      } catch (_) { if (cb) cb(false); }
+    });
+  }
+  function mediaLoad(key, cb) {
+    openMediaDb(function (db) {
+      if (!db) { cb(null); return; }
+      try {
+        var tx = db.transaction("files", "readonly");
+        var req = tx.objectStore("files").get(key);
+        req.onsuccess = function () { cb(req.result || null); };
+        req.onerror = function () { cb(null); };
+      } catch (_) { cb(null); }
+    });
+  }
+  function mediaDelete(key, cb) {
+    openMediaDb(function (db) {
+      if (!db) { if (cb) cb(); return; }
+      try {
+        var tx = db.transaction("files", "readwrite");
+        tx.objectStore("files").delete(key);
+        tx.oncomplete = function () { if (cb) cb(); };
+        tx.onerror = function () { if (cb) cb(); };
+      } catch (_) { if (cb) cb(); }
+    });
+  }
+
+  // Warm up saved custom media from IndexedDB on load
+  mediaLoad("gif", function (rec) { if (rec && rec.dataUrl) { customGifDataUrl = rec.dataUrl; refreshAllStatus(); } });
+  mediaLoad("sound", function (rec) { if (rec && rec.dataUrl) { customSoundDataUrl = rec.dataUrl; refreshAllStatus(); } });
+  mediaLoad("err_gif", function (rec) { if (rec && rec.dataUrl) { customErrGifDataUrl = rec.dataUrl; refreshAllStatus(); } });
+  mediaLoad("err_sound", function (rec) { if (rec && rec.dataUrl) { customErrSoundDataUrl = rec.dataUrl; refreshAllStatus(); } });
+
+  function soundSrc(isErr) {
+    if (isErr) {
+      var ep = get("agy.funErrSound", "terminated");
+      if (ep === "custom" && customErrSoundDataUrl) return customErrSoundDataUrl;
+      if (ERR_SOUNDS[ep]) return ERR_SOUNDS[ep];
+      var eu = get("agy.funErrSoundUrl", "");
+      if (eu && /^(https?:|data:audio|blob:)/.test(eu)) return eu;
+      return ERR_SOUNDS.terminated;
+    }
     var p = get("agy.funDoneSound", "app-done");
+    if (p === "custom" && customSoundDataUrl) return customSoundDataUrl;
     if (SOUNDS[p]) return SOUNDS[p];
     var u = get("agy.funDoneSoundUrl", "");
-    if (u && /^https?:\/\//.test(u)) return u;
+    if (u && /^(https?:|data:audio|blob:)/.test(u)) return u;
     return SOUNDS["app-done"];
   }
 
-  function gifSrc() {
+  function gifSrc(isErr) {
+    if (isErr) {
+      var ep = get("agy.funErrPreset", "facepalm");
+      if (ep === "custom" && customErrGifDataUrl) return customErrGifDataUrl;
+      if (ep && ERR_PRESETS[ep]) return ERR_PRESETS[ep];
+      var eu = get("agy.funErrGif", "");
+      if (eu && /^(https?:|data:image|blob:|\.?\/)/.test(eu)) return eu;
+      return ERR_PRESETS.facepalm;
+    }
     var preset = get("agy.funDonePreset", "");
+    if (preset === "custom" && customGifDataUrl) return customGifDataUrl;
     if (preset && PRESETS[preset]) return PRESETS[preset];
     var u = get("agy.funDoneGif", "");
-    if (u && /^(https?:|data:image|\.?\/)/.test(u)) return u;
+    if (u && /^(https?:|data:image|blob:|\.?\/)/.test(u)) return u;
     return PRESETS.michael;
   }
 
@@ -134,6 +223,7 @@
      data: URL работает в любом WebView без SSL/CORS ограничений */
   var GIF_CACHE = {};
   function loadGifDataUrl(src, callback) {
+    if (src && /^(data:|blob:)/.test(src)) { callback(src); return; }
     if (GIF_CACHE[src]) { callback(GIF_CACHE[src]); return; }
     var origin = "";
     try { origin = window.location.origin; } catch(e) {}
@@ -170,27 +260,28 @@
   }
   var loadGifBlob = loadGifDataUrl;
 
-  // Предзагрузка активной гифки в память сразу при запуске
+  // Предзагрузка активных гифок (успех и ошибка) в память сразу при запуске
   setTimeout(function() {
-    try { loadGifDataUrl(gifSrc(), function() { dbg("preload:ready"); }); } catch(e) {}
+    try { loadGifDataUrl(gifSrc(false), function() { dbg("preload:ok-ready"); }); } catch(e) {}
+    try { loadGifDataUrl(gifSrc(true), function() { dbg("preload:err-ready"); }); } catch(e) {}
   }, 1000);
 
   var overlay = null, hideTimer = null;
 
-  function buildOverlay(blobSrc) {
+  function buildOverlay(blobSrc, isErr) {
     var el = document.createElement("div");
     el.id = "agy-fun-done";
     el.setAttribute("style",
       "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;flex-direction:column;" +
       "background:rgba(0,0,0,.6);opacity:0;transition:opacity .25s ease;backdrop-filter:blur(2px);");
     var img = document.createElement("img");
-    img.src = blobSrc || gifSrc();
-    img.alt = T("Задача выполнена!", "Task done!");
+    img.src = blobSrc || gifSrc(isErr);
+    img.alt = isErr ? T("Ошибка выполнения!", "Task failed!") : T("Задача выполнена!", "Task done!");
     img.setAttribute("style",
       "max-width:76vw;max-height:60vh;border-radius:18px;box-shadow:0 12px 48px rgba(0,0,0,.8);" +
       "transform:scale(.85);transition:transform .25s cubic-bezier(.2,1.4,.4,1);background:#1a1a1a;");
     var label = document.createElement("div");
-    label.textContent = T("Задача завершена! 🎉", "Task complete! 🎉");
+    label.textContent = isErr ? T("Ошибка выполнения ❌", "Task failed ❌") : T("Задача завершена! 🎉", "Task complete! 🎉");
     label.setAttribute("style",
       "margin-top:20px;color:#fff;" +
       "font:600 20px/1.3 system-ui,sans-serif;text-shadow:0 2px 8px rgba(0,0,0,.8);pointer-events:none;");
@@ -199,17 +290,14 @@
     return el;
   }
 
-  function show() {
+  function show(isErr) {
     if (overlay) {
       clearTimeout(hideTimer);
-      overlay.style.opacity = "1";
-      var img2 = overlay.querySelector("img");
-      if (img2) img2.style.transform = "scale(1)";
-      hideTimer = setTimeout(hide, DURATION_MS);
-      return;
+      try { overlay.remove(); } catch (_) {}
+      overlay = null;
     }
-    loadGifDataUrl(gifSrc(), function (dataSrc) {
-      overlay = buildOverlay(dataSrc);
+    loadGifDataUrl(gifSrc(isErr), function (dataSrc) {
+      overlay = buildOverlay(dataSrc, isErr);
       (document.body || document.documentElement).appendChild(overlay);
       void overlay.offsetWidth;
       overlay.style.opacity = "1";
@@ -371,13 +459,10 @@
   /* done(placed) вызывается всегда: true — гифка в чате, false — ставить
      некуда (открыт не чат или другой каскад). Тогда funShow покажет
      обычный оверлей вместо молчания. */
-  function chatInsert(expectedCascadeId, done) {
+  function chatInsert(expectedCascadeId, done, isErr) {
     done = done || function () {};
     var chat = findChatContainer();
     if (!chat) {
-      // Пользователь не в чате (настройки / проекты). Гифку НЕ откладываем:
-      // раньше она «ждала» до 30 секунд и потом появлялась в ЛЮБОМ открытом
-      // чате — отсюда баг «зашёл в старую переписку, а там гифка».
       dbg("chatInsert:not-on-chat-screen -> overlay");
       done(false);
       return;
@@ -388,7 +473,7 @@
       done(false);
       return;
     }
-    loadGifDataUrl(gifSrc(), function (dataUrl) {
+    loadGifDataUrl(gifSrc(isErr), function (dataUrl) {
       done(!!insertGifToElement(chat, dataUrl));
     });
   }
@@ -401,38 +486,28 @@
   }
   function funShow(expectedCascadeId, opts) {
     opts = opts || {};
+    var isErr = !!opts.isErr;
     var now = Date.now();
     if (!opts.force) {
       if (now - scriptStart < 8000) { dbg("skip:warmup"); return; }
-      // Только защита от двойного вызова в пределах одного хода: сам ход
-      // выдаётся один раз (disarm), поэтому длинное «окно тишины» лишь
-      // съедало завершение следующей, быстро прошедшей задачи.
       if (now - lastShow < 2000) { dbg("skip:dup"); return; }
     }
     lastShow = now;
     var inChat = get("agy.funDoneInChat", "1") !== "0";
-    dbg("fire:inChat=" + inChat + (opts.force ? " force" : ""));
+    dbg("fire:inChat=" + inChat + " err=" + isErr + (opts.force ? " force" : ""));
     var triggerSound = !opts.noSound;
     if (!inChat || opts.overlay) {
-      show();
-      if (triggerSound) playSound();
+      show(isErr);
+      if (triggerSound) playSound(isErr);
       return;
     }
     chatInsert(expectedCascadeId, function (placed) {
       if (!placed) { dbg("fallback:skip-overlay-in-chat"); }
-      if (triggerSound) playSound();
-    });
+      if (triggerSound) playSound(isErr);
+    }, isErr);
   }
 
-  /* --- Звук ---
-     WebView по умолчанию требует «жеста» пользователя для воспроизведения
-     (setMediaPlaybackRequiresUserGesture). `new Audio(...).play()` без жеста
-     отклоняется с NotAllowedError, а ошибка глушилась — поэтому звук
-     завершения молчал. Теперь один общий элемент Audio создаётся заранее,
-     разблокируется первым же касанием беззвучным прогоном, а если play()
-     всё-таки отклонён, звук встаёт в очередь и повторяется на следующем
-     жесте вместо того, чтобы потеряться. */
-  var AUDIO = null, audioUnlocked = false, soundQueued = false;
+  var AUDIO = null, audioUnlocked = false, soundQueued = false, soundQueuedErr = false;
 
   function audioEl() {
     if (AUDIO) return AUDIO;
@@ -449,7 +524,7 @@
     if (!a) return;
     try {
       a.muted = true;
-      if (a.getAttribute("src") !== soundSrc()) a.setAttribute("src", soundSrc());
+      if (a.getAttribute("src") !== soundSrc(false)) a.setAttribute("src", soundSrc(false));
       var p = a.play();
       if (p && typeof p.then === "function") {
         p.then(function () {
@@ -458,7 +533,7 @@
           audioUnlocked = true;
           dbg("audio:unlocked");
           refreshAllStatus();
-          if (soundQueued) { soundQueued = false; playSound(); }
+          if (soundQueued) { var qErr = soundQueuedErr; soundQueued = false; soundQueuedErr = false; playSound(qErr); }
         }).catch(function (e) {
           try { a.muted = false; } catch (e2) {}
           dbg("audio:unlock-err=" + ((e && e.name) || "err"));
@@ -467,13 +542,10 @@
     } catch (e) { dbg("audio:unlock-ex"); }
   }
 
-  /* Жест пользователя: он и разблокирует Audio, и повторяет отложенный
-     звук. Проверять звук нужно независимо от audioUnlocked — иначе очередь
-     после первой же успешной разблокировки уже не проигрывалась. */
   function onGesture() {
     if (!notificationsEnabled()) return;
     if (audioUnlocked) {
-      if (soundQueued) { soundQueued = false; playSound(); }
+      if (soundQueued) { var qErr = soundQueuedErr; soundQueued = false; soundQueuedErr = false; playSound(qErr); }
       return;
     }
     unlockAudio();
@@ -484,21 +556,21 @@
     catch (e) { try { document.addEventListener(ev, onGesture, true); } catch (e2) {} }
   });
 
-  function playSound() {
+  function playSound(isErr) {
     var a = audioEl();
     if (!a) { dbg("audio:none"); return; }
     try {
-      var src = soundSrc();
+      var src = soundSrc(isErr);
       if (a.getAttribute("src") !== src) a.setAttribute("src", src);
       try { a.currentTime = 0; } catch (e) {}
       a.muted = false;
       try { a.volume = 1; } catch (e) {}
       var p = a.play();
       if (p && typeof p.then === "function") {
-        p.then(function () { audioUnlocked = true; dbg("audio:ok"); })
+        p.then(function () { audioUnlocked = true; dbg("audio:ok err=" + !!isErr); })
          .catch(function (e) {
            var n = (e && e.name) || "err";
-           if (n === "NotAllowedError") { soundQueued = true; dbg("audio:blocked -> queued"); }
+           if (n === "NotAllowedError") { soundQueued = true; soundQueuedErr = !!isErr; dbg("audio:blocked -> queued"); }
            else dbg("audio:err=" + n);
          });
       }
@@ -555,6 +627,7 @@
       at: now,
       cascadeId: (id && id !== "conversation") ? id : "",
       seenBusy: false,
+      failed: false,
       lastActivity: now
     };
     dbg("arm:" + source + " id=" + (arm.cascadeId || "?"));
@@ -570,38 +643,55 @@
     refreshAllStatus();
   }
 
-  /* ── Доставка завершения ────────────────────────────────────────
-     Раньше завершение в фоне или в другом чате просто выбрасывалось:
-     `done:background -> skip`. Для длинной задачи (сборка, установка, NDK)
-     это значило, что пользователь не увидит ни гифки, ни звука вообще —
-     уведомления-то в шторке на завершение хода нет. Теперь такое событие
-     запоминается и показывается при возврате в приложение. */
+  function detectTurnError() {
+    try {
+      var roots = [
+        document.querySelector('[data-turn-content="latest"]'),
+        convoEl(),
+        document.querySelector('[data-testid="conversation-view"]')
+      ];
+      for (var i = 0; i < roots.length; i++) {
+        var root = roots[i];
+        if (!root) continue;
+        var errNode = root.querySelector('[data-testid*="error" i], [role="alert"], [class*="error-banner" i], [class*="ErrorBanner"]');
+        if (errNode && (errNode.textContent || "").trim()) return true;
+      }
+      var latest = roots[0] || roots[1] || roots[2];
+      if (!latest) return false;
+      var txt = (latest.textContent || "").slice(-1500);
+      if (/(?:Agent terminated due to error|Request failed|Rate limit|Quota exceeded|Resource exhausted|Failed to fetch|NetworkError|Network error|Connection (?:lost|failed|refused|reset)|Service unavailable|Timed out|Internal server error|HTTP\s*(?:400|401|403|404|408|429|500|502|503|504)|Превышен лимит|Исчерпан лимит|Ошибка запроса|Ошибка сети|Нет соединения|Потеряно соединение|Сервер недоступен|Агент остановлен из-за ошибки)/i.test(txt)) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   var PENDING_TTL_MS = 15 * 60 * 1000;
   var pendingDone = null;
 
   function announce(cascadeId, opts) {
     if (!notificationsEnabled()) return;
     opts = opts || {};
+    var isErr = !!opts.isErr;
     if (!isForeground()) {
-      pendingDone = { at: Date.now(), cascadeId: cascadeId || "", soundPlayed: true };
-      dbg("announce:background -> playSound & pending");
-      if (!opts.silent) playSound();
+      pendingDone = { at: Date.now(), cascadeId: cascadeId || "", soundPlayed: true, isErr: isErr };
+      dbg("announce:background err=" + isErr + " -> playSound & pending");
+      if (!opts.silent) playSound(isErr);
       return;
     }
     var cur = convoId();
     if (cascadeId && cur !== cascadeId) {
-      // Открыт другой экран или чат.
       var inChat = get("agy.funDoneInChat", "1") !== "0";
       if (inChat) {
         dbg("announce:other-screen -> sound only (in-chat mode)");
-        if (!opts.silent) playSound();
+        if (!opts.silent) playSound(isErr);
         return;
       }
       dbg("announce:other-chat -> overlay");
-      funShow("", { force: true, overlay: true, noSound: opts.silent });
+      funShow("", { force: true, overlay: true, noSound: opts.silent, isErr: isErr });
       return;
     }
-    funShow(cascadeId, { force: opts.force, noSound: opts.silent });
+    funShow(cascadeId, { force: opts.force, noSound: opts.silent, isErr: isErr });
   }
 
   function flushPending() {
@@ -610,7 +700,7 @@
     pendingDone = null;
     if (Date.now() - p.at > PENDING_TTL_MS) { dbg("pending:expired"); return; }
     dbg("pending:deliver");
-    announce(p.cascadeId, { silent: !!p.soundPlayed });
+    announce(p.cascadeId, { silent: !!p.soundPlayed, isErr: !!p.isErr });
   }
 
   function armTick() {
@@ -619,7 +709,6 @@
     var now = Date.now();
     if (now - arm.at > ARM_TTL_MS) { disarm("ttl"); return; }
 
-    // Новый чат: настоящий cascadeId появляется только после отправки
     if (!arm.cascadeId) {
       var id = convoId();
       if (id && id !== "conversation") arm.cascadeId = id;
@@ -629,34 +718,27 @@
       arm.lastActivity = now;
       return;
     }
-    if (!arm.seenBusy) return;                       // работа ещё не началась
-    if (now - arm.lastActivity < SETTLE_MS) return;   // агент молчит недолго
+    if (!arm.seenBusy && (arm.failed || detectTurnError())) {
+      arm.seenBusy = true;
+      arm.failed = true;
+      arm.lastActivity = now;
+    }
+    if (!arm.seenBusy) return;
+    if (now - arm.lastActivity < SETTLE_MS) return;
 
     var done = arm;
     disarm("completed");
-    dbg("trigger:task-completed");
-    announce(done.cascadeId);
+    var isErr = !!(done.failed || detectTurnError());
+    dbg("trigger:task-completed err=" + isErr);
+    announce(done.cascadeId, { isErr: isErr });
   }
 
-  /* Стриминг ответа лишь продлевает «тишину» — решение принимает armTick. */
   function markActivity() {
     if (!arm) return;
     arm.lastActivity = Date.now();
-    arm.seenBusy = true;   // GetTurnDiff запрашивается только для активного хода
+    arm.seenBusy = true;
   }
 
-  /* Возврат в приложение.
-     Пока WebView в фоне, Android приостанавливает таймеры, поэтому за время
-     свёрнутого приложения armTick может не выполниться ни разу: индикатор
-     занятости уже исчез, `seenBusy` так и остался false — и завершение
-     терялось. Если нас вернули в приложение, а шаг был взведён и агент
-     сейчас не работает, считаем, что работа прошла, и отдаём решение
-     обычному SETTLE_MS вместо бесконечного ожидания.
-     Проверка отложена на GRACE_MS, чтобы дать индикатору занятости
-     отрисоваться: иначе мгновенный возврат после отправки засчитывался
-     как завершение. Порог не зависит от того, сколько пользователь
-     отсутствовал, — привязка к времени взвода оставляла взвод навсегда
-     в состоянии «работа ещё не началась». */
   var GRACE_MS = 1500;
   try {
     document.addEventListener("visibilitychange", function () {
@@ -680,15 +762,34 @@
     var origFetch = window.fetch;
     if (typeof origFetch === "function") {
       window.fetch = function (input) {
+        var low = "";
         try {
           var url = typeof input === "string" ? input : (input && input.url) || "";
           if (url) {
-            var low = url.toLowerCase();
+            low = url.toLowerCase();
             if (low.indexOf("sendusercascademessage") !== -1) armTrigger("rpc");
             else if (low.indexOf("getturndiff") !== -1) markActivity();
           }
         } catch (e) {}
-        return origFetch.apply(this, arguments);
+        var resP = origFetch.apply(this, arguments);
+        if (low && (low.indexOf("sendusercascademessage") !== -1 || low.indexOf("streamagentstateupdates") !== -1) && resP && typeof resP.then === "function") {
+          resP.then(function (resp) {
+            if (resp && resp.status >= 400 && arm) {
+              arm.failed = true;
+              arm.seenBusy = true;
+              arm.lastActivity = Date.now();
+              dbg("rpc:http-err=" + resp.status);
+            }
+          }, function () {
+            if (arm) {
+              arm.failed = true;
+              arm.seenBusy = true;
+              arm.lastActivity = Date.now();
+              dbg("rpc:net-err");
+            }
+          });
+        }
+        return resP;
       };
     }
   } catch (e) {}
@@ -731,33 +832,94 @@
     box.setAttribute("style",
       "margin:16px 0;padding:16px;border:1px solid var(--border,#333);border-radius:12px;" +
       "background:var(--background,transparent);color:var(--foreground,#eee);font:14px system-ui,sans-serif;");
+
+    var okGifLabels = { michael: "😐 Nice", nice: "👏 DiCaprio", bateman: "😏 Bateman", deadpool: "🗡 Deadpool", jeremiah: "🤠 Jeremiah" };
+    var okSndLabels = { "app-done": "🔔 " + T("Стандартный", "Default"), chime: "🌀 Portal", pop: "🛎 Bell", excellent: "🏆 Excellent" };
+    var errGifLabels = { facepalm: "🤦 Facepalm", gosling: "❄️ Gosling", misha: "😐 " + T("Миша", "Misha"), dunk: "🏀 Dunk" };
+    var errSndLabels = { terminated: "🤖 Terminated", winxp: "🪟 WinXP", mgs: "❗ MGS", spongebob: "🎺 SpongeBob" };
+
+    function gifGrid(map, labels, attr) {
+      return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
+        Object.keys(map).map(function (k) {
+          return '<button type="button" ' + attr + '="' + k + '" style="padding:4px;display:flex;flex-direction:column;align-items:center;gap:4px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#222);color:inherit;cursor:pointer;font-size:12px">' +
+            '<img src="' + map[k] + '" style="width:80px;height:50px;object-fit:cover;border-radius:6px">' +
+            (labels[k] || k) + '</button>';
+        }).join("") + '</div>';
+    }
+    function soundGrid(map, labels, attr) {
+      return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
+        Object.keys(map).map(function (k) {
+          return '<button type="button" ' + attr + '="' + k + '" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#222);color:inherit;cursor:pointer;font-size:13px">' +
+            (labels[k] || k) + '</button>';
+        }).join("") + '</div>';
+    }
+    function pickerRow(idPrefix, accept, labelText) {
+      return '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">' +
+        '<label for="' + idPrefix + '-file" id="' + idPrefix + '-pick" style="display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#222);color:inherit;cursor:pointer;font-size:13px">📂 ' + labelText + '</label>' +
+        '<input id="' + idPrefix + '-file" type="file" accept="' + accept + '" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">' +
+        '<span id="' + idPrefix + '-badge" style="display:none;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;font-size:12px;background:rgba(79,124,255,.15);border:1px solid var(--primary,#4f7cff)">' +
+          '<span id="' + idPrefix + '-name" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>' +
+          '<button type="button" id="' + idPrefix + '-clear" style="background:none;border:none;color:inherit;cursor:pointer;padding:0 2px;font-size:13px" title="' + T("Удалить", "Remove") + '">✕</button>' +
+        '</span></div>';
+    }
+
     box.innerHTML =
-      '<div style="font-weight:600;margin-bottom:8px">🎉 ' + T("Прикол при завершении задачи", "Fun on task completion") + '</div>' +
+      '<div style="font-weight:600;margin-bottom:8px">🎉 ' + T("Гифка и звук при завершении задачи", "GIF & sound on task completion") + '</div>' +
       '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
       '<input type="checkbox" id="agy-fd-on"> ' + T("Показывать гифку, когда приложение на экране", "Show the GIF while the app is on screen") + '</label>' +
-      '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
+      '<label style="display:flex;align-items:center;gap:8px;margin-bottom:12px">' +
       '<input type="checkbox" id="agy-fd-chat"> ' + T("Показывать гифку в чате (в переписке, а не на весь экран)", "Show the GIF inline in the chat (instead of full screen)") + '</label>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
-      Object.keys(PRESETS).map(function (k) {
-        return '<button data-preset="' + k + '" style="padding:4px;display:flex;flex-direction:column;align-items:center;gap:4px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#222);color:inherit;cursor:pointer">' +
-          '<img src="' + PRESETS[k] + '" style="width:72px;height:56px;object-fit:cover;border-radius:6px">' +
-          ({ michael: "😐 Nice", nice: "👏 DiCaprio", bateman: "😏 Bateman", deadpool: "🗡 Deadpool", jeremiah: "🤠 Jeremiah" })[k] +
-          '</button>';
-      }).join("") + '</div>' +
-      '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
-      '<input id="agy-fd-url" placeholder="' + T("Ссылка на свою гифку (https://...)", "Link to your own GIF (https://...)") + '" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#1a1a1a);color:inherit">' +
-      '<button id="agy-fd-apply" style="padding:8px 14px;border-radius:8px;border:none;background:var(--primary,#4f7cff);color:#fff;cursor:pointer">' + T("ОК", "OK") + '</button></div>' +
-      '<div style="font-weight:600;margin:10px 0 8px">🔊 ' + T("Звук при завершении", "Completion sound") + '</div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
-      Object.keys(SOUNDS).map(function (k) {
-        return '<button data-sound="' + k + '" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#222);color:inherit;cursor:pointer">' +
-          ({ "app-done": "🔔 " + T("Стандартный", "Default"), chime: "🌀 Portal", pop: "🛎 Bell" })[k] + '</button>';
-      }).join("") + '</div>' +
-      '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
-      '<input id="agy-fd-sound-url" placeholder="' + T("Ссылка на свой звук (https://...mp3)", "Link to your own sound (https://...mp3)") + '" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#1a1a1a);color:inherit">' +
-      '<button id="agy-fd-sound-apply" style="padding:8px 14px;border-radius:8px;border:none;background:var(--primary,#4f7cff);color:#fff;cursor:pointer">' + T("ОК", "OK") + '</button></div>' +
-      '<button id="agy-fd-test" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#444);background:transparent;color:inherit;cursor:pointer">' + T("Показать пример", "Show a preview") + '</button>' +
+      '<div style="display:flex;gap:6px;margin-bottom:12px;padding:3px;border-radius:10px;background:var(--secondary,#222);border:1px solid var(--border,#444)">' +
+        '<button type="button" data-fun-tab="ok" style="flex:1;padding:7px 10px;border-radius:8px;border:none;cursor:pointer;font-size:13px;font-weight:600">✅ ' + T("При успехе", "On success") + '</button>' +
+        '<button type="button" data-fun-tab="err" style="flex:1;padding:7px 10px;border-radius:8px;border:none;cursor:pointer;font-size:13px;font-weight:600">❌ ' + T("При ошибке", "On error") + '</button>' +
+      '</div>' +
+      '<div data-fun-pane="ok">' +
+        gifGrid(PRESETS, okGifLabels, "data-preset") +
+        pickerRow("agy-fd-gif", "image/gif,image/webp,image/png,image/jpeg", T("Выбрать гифку с устройства", "Choose GIF from device")) +
+        '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
+        '<input id="agy-fd-url" placeholder="' + T("Ссылка на свою гифку (https://...)", "Link to your own GIF (https://...)") + '" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#1a1a1a);color:inherit">' +
+        '<button type="button" id="agy-fd-apply" style="padding:8px 14px;border-radius:8px;border:none;background:var(--primary,#4f7cff);color:#fff;cursor:pointer">' + T("ОК", "OK") + '</button></div>' +
+        '<div style="font-weight:600;margin:10px 0 8px">🔊 ' + T("Звук при успехе", "Success sound") + '</div>' +
+        soundGrid(SOUNDS, okSndLabels, "data-sound") +
+        pickerRow("agy-fd-sound", "audio/*,.mp3,.wav,.ogg,.m4a", T("Выбрать звук с устройства", "Choose sound from device")) +
+        '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
+        '<input id="agy-fd-sound-url" placeholder="' + T("Ссылка на свой звук (https://...mp3)", "Link to your own sound (https://...mp3)") + '" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#1a1a1a);color:inherit">' +
+        '<button type="button" id="agy-fd-sound-apply" style="padding:8px 14px;border-radius:8px;border:none;background:var(--primary,#4f7cff);color:#fff;cursor:pointer">' + T("ОК", "OK") + '</button></div>' +
+        '<button type="button" id="agy-fd-test" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#444);background:transparent;color:inherit;cursor:pointer">▶ ' + T("Показать пример (успех)", "Preview (success)") + '</button>' +
+      '</div>' +
+      '<div data-fun-pane="err" style="display:none">' +
+        gifGrid(ERR_PRESETS, errGifLabels, "data-err-preset") +
+        pickerRow("agy-fe-gif", "image/gif,image/webp,image/png,image/jpeg", T("Выбрать гифку ошибки с устройства", "Choose error GIF from device")) +
+        '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
+        '<input id="agy-fe-url" placeholder="' + T("Ссылка на гифку ошибки (https://...)", "Link to error GIF (https://...)") + '" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#1a1a1a);color:inherit">' +
+        '<button type="button" id="agy-fe-apply" style="padding:8px 14px;border-radius:8px;border:none;background:var(--primary,#4f7cff);color:#fff;cursor:pointer">' + T("ОК", "OK") + '</button></div>' +
+        '<div style="font-weight:600;margin:10px 0 8px">🔊 ' + T("Звук при ошибке", "Error sound") + '</div>' +
+        soundGrid(ERR_SOUNDS, errSndLabels, "data-err-sound") +
+        pickerRow("agy-fe-sound", "audio/*,.mp3,.wav,.ogg,.m4a", T("Выбрать звук ошибки с устройства", "Choose error sound from device")) +
+        '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
+        '<input id="agy-fe-sound-url" placeholder="' + T("Ссылка на звук ошибки (https://...mp3)", "Link to error sound (https://...mp3)") + '" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border,#444);background:var(--secondary,#1a1a1a);color:inherit">' +
+        '<button type="button" id="agy-fe-sound-apply" style="padding:8px 14px;border-radius:8px;border:none;background:var(--primary,#4f7cff);color:#fff;cursor:pointer">' + T("ОК", "OK") + '</button></div>' +
+        '<button type="button" id="agy-fe-test" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#444);background:transparent;color:inherit;cursor:pointer">▶ ' + T("Показать пример (ошибка)", "Preview (error)") + '</button>' +
+      '</div>' +
       '<div id="agy-fd-status" style="margin-top:10px;font-size:12px;color:var(--muted-foreground,#888)"></div>';
+
+    var activeTab = "ok";
+    function switchTab(t) {
+      activeTab = t === "err" ? "err" : "ok";
+      box.querySelectorAll("[data-fun-pane]").forEach(function (p) {
+        p.style.display = p.getAttribute("data-fun-pane") === activeTab ? "" : "none";
+      });
+      box.querySelectorAll("[data-fun-tab]").forEach(function (b) {
+        var on = b.getAttribute("data-fun-tab") === activeTab;
+        b.style.background = on ? "var(--primary,#4f7cff)" : "transparent";
+        b.style.color = on ? "#fff" : "inherit";
+        b.style.opacity = on ? "1" : "0.75";
+      });
+    }
+    box.querySelectorAll("[data-fun-tab]").forEach(function (b) {
+      b.addEventListener("click", function () { switchTab(b.getAttribute("data-fun-tab")); });
+    });
+    switchTab("ok");
 
     var on = box.querySelector("#agy-fd-on");
     on.checked = get("agy.funDoneEnabled", "1") !== "0";
@@ -768,8 +930,6 @@
       } catch (e) {}
       refreshStatus();
     });
-    /* Живой статус: видно, взведён ли триггер прямо сейчас и разблокирован
-       ли звук. Без этого «не срабатывает» невозможно отличить от «выключено». */
     function refreshStatus() {
       var el = box.querySelector("#agy-fd-status");
       if (!el) return;
@@ -785,17 +945,53 @@
     }
     if (statusUpdaters.indexOf(refreshStatus) < 0) statusUpdaters.push(refreshStatus);
     refreshStatus();
+
     var chat = box.querySelector("#agy-fd-chat");
     chat.checked = get("agy.funDoneInChat", "1") !== "0";
     chat.addEventListener("change", function () {
       try { localStorage.setItem("agy.funDoneInChat", chat.checked ? "1" : "0"); } catch (e) {}
     });
+
+    function wireFilePicker(prefix, dbKey, lsKey, lsNameKey, lsUrlKey, fallbackVal, setter) {
+      var inp = box.querySelector("#" + prefix + "-file");
+      inp.addEventListener("change", function () {
+        var f = inp.files && inp.files[0];
+        if (!f) return;
+        var fr = new FileReader();
+        fr.onload = function () {
+          var dataUrl = String(fr.result || "");
+          if (!dataUrl) return;
+          setter(dataUrl);
+          mediaSave(dbKey, { name: f.name, dataUrl: dataUrl });
+          try {
+            localStorage.setItem(lsKey, "custom");
+            localStorage.setItem(lsNameKey, f.name);
+            if (lsUrlKey) localStorage.removeItem(lsUrlKey);
+          } catch (e) {}
+          refreshSelection(box, false);
+        };
+        fr.readAsDataURL(f);
+      });
+      box.querySelector("#" + prefix + "-clear").addEventListener("click", function () {
+        setter("");
+        mediaDelete(dbKey);
+        try {
+          localStorage.removeItem(lsNameKey);
+          if (get(lsKey, "") === "custom") localStorage.setItem(lsKey, fallbackVal);
+        } catch (e) {}
+        inp.value = "";
+        refreshSelection(box, false);
+      });
+    }
+
+    // Success controls
     box.querySelectorAll("[data-preset]").forEach(function (b) {
       b.addEventListener("click", function () {
         try { localStorage.setItem("agy.funDonePreset", b.getAttribute("data-preset")); localStorage.removeItem("agy.funDoneGif"); } catch (e) {}
         refreshSelection(box);
       });
     });
+    wireFilePicker("agy-fd-gif", "gif", "agy.funDonePreset", "agy.funDoneGifName", "agy.funDoneGif", "michael", function (v) { customGifDataUrl = v; });
     var url = box.querySelector("#agy-fd-url");
     url.value = get("agy.funDoneGif", "");
     box.querySelector("#agy-fd-apply").addEventListener("click", function () {
@@ -805,41 +1001,96 @@
     box.querySelectorAll("[data-sound]").forEach(function (b) {
       b.addEventListener("click", function () {
         try { localStorage.setItem("agy.funDoneSound", b.getAttribute("data-sound")); } catch (e) {}
-        refreshSelection(box);
+        refreshSelection(box, false);
       });
     });
+    wireFilePicker("agy-fd-sound", "sound", "agy.funDoneSound", "agy.funDoneSoundName", null, "app-done", function (v) { customSoundDataUrl = v; });
     var surl = box.querySelector("#agy-fd-sound-url");
     surl.value = get("agy.funDoneSoundUrl", "");
     box.querySelector("#agy-fd-sound-apply").addEventListener("click", function () {
-      try { localStorage.setItem("agy.funDoneSoundUrl", surl.value.trim()); } catch (e) {}
+      var v = surl.value.trim();
+      try { localStorage.setItem("agy.funDoneSoundUrl", v); if (v) localStorage.setItem("agy.funDoneSound", "url"); } catch (e) {}
+      refreshSelection(box, false);
     });
     box.querySelector("#agy-fd-test").addEventListener("click", function () {
-      // Настройки открыты вне чата — in-chat вставка тут невозможна,
-      // поэтому пример всегда показываем оверлеем.
       if (SAFE) return;
       lastShow = 0;
-      show();
-      playSound();
+      show(false);
+      playSound(false);
+    });
+
+    // Error controls
+    box.querySelectorAll("[data-err-preset]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        try { localStorage.setItem("agy.funErrPreset", b.getAttribute("data-err-preset")); localStorage.removeItem("agy.funErrGif"); } catch (e) {}
+        refreshSelection(box);
+      });
+    });
+    wireFilePicker("agy-fe-gif", "err_gif", "agy.funErrPreset", "agy.funErrGifName", "agy.funErrGif", "facepalm", function (v) { customErrGifDataUrl = v; });
+    var eurl = box.querySelector("#agy-fe-url");
+    eurl.value = get("agy.funErrGif", "");
+    box.querySelector("#agy-fe-apply").addEventListener("click", function () {
+      try { localStorage.setItem("agy.funErrGif", eurl.value.trim()); localStorage.removeItem("agy.funErrPreset"); } catch (e) {}
+      refreshSelection(box);
+    });
+    box.querySelectorAll("[data-err-sound]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        try { localStorage.setItem("agy.funErrSound", b.getAttribute("data-err-sound")); } catch (e) {}
+        refreshSelection(box, false);
+      });
+    });
+    wireFilePicker("agy-fe-sound", "err_sound", "agy.funErrSound", "agy.funErrSoundName", null, "terminated", function (v) { customErrSoundDataUrl = v; });
+    var esurl = box.querySelector("#agy-fe-sound-url");
+    esurl.value = get("agy.funErrSoundUrl", "");
+    box.querySelector("#agy-fe-sound-apply").addEventListener("click", function () {
+      var v = esurl.value.trim();
+      try { localStorage.setItem("agy.funErrSoundUrl", v); if (v) localStorage.setItem("agy.funErrSound", "url"); } catch (e) {}
+      refreshSelection(box, false);
+    });
+    box.querySelector("#agy-fe-test").addEventListener("click", function () {
+      if (SAFE) return;
+      lastShow = 0;
+      show(true);
+      playSound(true);
     });
     return box;
   }
 
   function refreshSelection(box, preload) {
     if (preload !== false) {
-      try { loadGifDataUrl(gifSrc(), function(){}); } catch(e) {}
+      try { loadGifDataUrl(gifSrc(false), function(){}); } catch(e) {}
+      try { loadGifDataUrl(gifSrc(true), function(){}); } catch(e) {}
     }
+    function syncGroup(selAttr, curVal, blocked) {
+      box.querySelectorAll("[" + selAttr + "]").forEach(function (b) {
+        var sel = !blocked && b.getAttribute(selAttr) === curVal;
+        b.style.borderColor = sel ? "var(--primary,#4f7cff)" : "var(--border,#444)";
+        b.style.boxShadow = sel ? "0 0 0 2px var(--primary,#4f7cff)" : "none";
+      });
+    }
+    function syncBadge(prefix, isCustom, name) {
+      var badge = box.querySelector("#" + prefix + "-badge");
+      var pick = box.querySelector("#" + prefix + "-pick");
+      if (!badge || !pick) return;
+      badge.style.display = (isCustom && !!name) ? "inline-flex" : "none";
+      var nm = box.querySelector("#" + prefix + "-name");
+      if (nm) nm.textContent = name || "";
+      pick.style.borderColor = (isCustom && !!name) ? "var(--primary,#4f7cff)" : "var(--border,#444)";
+    }
+
     var curP = get("agy.funDonePreset", ""), curU = get("agy.funDoneGif", "");
     var curS = get("agy.funDoneSound", "app-done");
-    box.querySelectorAll("[data-preset]").forEach(function (b) {
-      var sel = b.getAttribute("data-preset") === curP && !curU;
-      b.style.borderColor = sel ? "var(--primary,#4f7cff)" : "var(--border,#444)";
-      b.style.boxShadow = sel ? "0 0 0 2px var(--primary,#4f7cff)" : "none";
-    });
-    box.querySelectorAll("[data-sound]").forEach(function (b) {
-      var sel = b.getAttribute("data-sound") === curS;
-      b.style.borderColor = sel ? "var(--primary,#4f7cff)" : "var(--border,#444)";
-      b.style.boxShadow = sel ? "0 0 0 2px var(--primary,#4f7cff)" : "none";
-    });
+    syncGroup("data-preset", curP, !!curU);
+    syncBadge("agy-fd-gif", curP === "custom", get("agy.funDoneGifName", ""));
+    syncGroup("data-sound", curS, false);
+    syncBadge("agy-fd-sound", curS === "custom", get("agy.funDoneSoundName", ""));
+
+    var errP = get("agy.funErrPreset", "facepalm"), errU = get("agy.funErrGif", "");
+    var errS = get("agy.funErrSound", "terminated");
+    syncGroup("data-err-preset", errP, !!errU);
+    syncBadge("agy-fe-gif", errP === "custom", get("agy.funErrGifName", ""));
+    syncGroup("data-err-sound", errS, false);
+    syncBadge("agy-fe-sound", errS === "custom", get("agy.funErrSoundName", ""));
   }
 
   window.__agyFunDoneMount = function (el) {

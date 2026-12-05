@@ -720,14 +720,269 @@
              {title: ["Android Gradle Plugin", "Android Gradle Plugin"], ids: ["agp-9.1.1", "agp-9.0.0", "agp-8.7.3"]}]
   };
 
+  var health = null;
+
+  function healthResult(j) {
+    var log = j.log || "";
+    var rows = Array.from(log.matchAll(/^@@(ok|fail) ([\w.-]+)(?: ([^\r\n]*))?\r?$/gm), function (m) {
+      return { ok: m[1] === "ok", name: m[2], text: m[3] || "" };
+    });
+    var passed = rows.filter(function (row) { return row.ok; }).length;
+    var failed = rows.length - passed;
+    var total = /^@@verified (\d+) (\d+)\r?$/m.exec(log);
+    var complete = !!total && rows.length > 0 && +total[1] === passed && +total[2] === failed &&
+      String(j.rc) === (failed ? "1" : "0");
+    return { rows: rows, passed: passed, failed: failed, complete: complete };
+  }
+
+  function healthSummary(result) {
+    return (result.complete ? "" : T("Проверка не завершена. ", "Check did not complete. ")) +
+      T("Успешно: ", "Passed: ") + result.passed + " · " + T("Ошибок: ", "Failed: ") + result.failed;
+  }
+
+  var projectProfile = null;
+  var projectPath = (function () { return store("agyProjectPath") || ""; })();
+
+  function projectTypeLabel(t) {
+    var map = {
+      android: "Android",
+      nodejs: "Node.js",
+      python: "Python",
+      flutter: "Flutter",
+      rust: "Rust",
+      go: "Go",
+      cmake: "C/C++ (CMake)",
+      unknown: T("Не определён", "Unknown")
+    };
+    return map[t] || t;
+  }
+
+  function parseProjectProfile(j, fallbackPath) {
+    var log = (j && j.log) || "";
+    var out = {
+      dir: fallbackPath || "",
+      types: [],
+      reqs: [],
+      gradle: null,
+      agp: null,
+      notes: [],
+      candidates: [],
+      error: ""
+    };
+    log.split("\n").forEach(function (line) {
+      var m;
+      if ((m = /^@@project-candidate (.+)$/.exec(line))) out.candidates.push(m[1].trim());
+      else if ((m = /^@@project-dir (.+)$/.exec(line))) out.dir = m[1].trim();
+      else if ((m = /^@@project-type (.+)$/.exec(line))) out.types = m[1].trim().split(",").filter(Boolean);
+      else if ((m = /^@@project-req (\S+) (ok|missing) (.+)$/.exec(line))) {
+        out.reqs.push({ id: m[1], ok: m[2] === "ok", label: m[3].trim() });
+      }
+      else if ((m = /^@@project-gradle (\S+) (\S+) (ok|cached|missing|none) (\S+)$/.exec(line))) {
+        out.gradle = {
+          requested: m[1] === "-" ? "" : m[1],
+          active: m[2] === "-" ? "" : m[2],
+          state: m[3],
+          source: m[4] === "-" ? "" : m[4]
+        };
+      }
+      else if ((m = /^@@project-agp (\S+) (\S+) (ok|cached|missing|none)$/.exec(line))) {
+        out.agp = {
+          requested: m[1] === "-" ? "" : m[1],
+          active: m[2] === "-" ? "" : m[2],
+          state: m[3]
+        };
+      }
+      else if ((m = /^@@project-note (\S+)/.exec(line))) out.notes.push(m[1]);
+      else if ((m = /^@@error (.+)$/.exec(line))) out.error = m[1].trim();
+    });
+    if (!out.error && String(j && j.rc) !== "0") {
+      out.error = cleanLog(log).trim() || T("Не удалось проверить проект.", "Failed to inspect project.");
+    }
+    return out;
+  }
+
+  function confirmAction(message, onOk) {
+    if (typeof window.__agyConfirm === "function") {
+      window.__agyConfirm(message, onOk);
+      return;
+    }
+    if (typeof confirm === "function" && confirm(message)) onOk();
+  }
+
+  function scanProjectPath(path) {
+    var trimmed = String(path || "").trim();
+    if (!trimmed) {
+      projectProfile = { loading: false, result: { error: T("Укажите путь к папке проекта.", "Enter a project directory path."), types: [], reqs: [], notes: [], candidates: [] } };
+      render();
+      return;
+    }
+    projectPath = trimmed;
+    store("agyProjectPath", trimmed);
+    var prevCandidates = (projectProfile && projectProfile.result && projectProfile.result.candidates) || [];
+    projectProfile = { loading: true, mode: "scan", result: null, candidates: prevCandidates };
+    run("project", trimmed, T("Анализ проекта", "Inspecting project"), function (res) {
+      var parsed = parseProjectProfile(res, trimmed);
+      parsed.candidates = prevCandidates;
+      projectProfile = { loading: false, mode: "scan", result: parsed };
+      render();
+    }, true);
+  }
+
+  var wsClean = null;
+
+  function formatBytes(bytes) {
+    var b = Math.max(0, Number(bytes) || 0);
+    if (b < 1024) return b + " B";
+    if (b < 1048576) return (b / 1024).toFixed(1) + " KB";
+    if (b < 1073741824) return (b / 1048576).toFixed(1) + " MB";
+    return (b / 1073741824).toFixed(2) + " GB";
+  }
+
+  function parseCleanWs(j) {
+    var log = (j && j.log) || "";
+    var out = { items: [], total: 0, freed: null, error: "" };
+    log.split("\n").forEach(function (line) {
+      var m;
+      if ((m = /^@@cleanws-item (\S+) (\d+) (\d+)$/.exec(line))) {
+        out.items.push({ id: m[1], bytes: parseInt(m[2], 10) || 0, count: parseInt(m[3], 10) || 0 });
+      } else if ((m = /^@@cleanws-total (\d+)$/.exec(line))) {
+        out.total = parseInt(m[1], 10) || 0;
+      } else if ((m = /^@@cleanws-freed (\d+)$/.exec(line))) {
+        out.freed = parseInt(m[1], 10) || 0;
+      } else if ((m = /^@@error (.+)$/.exec(line))) {
+        out.error = m[1].trim();
+      }
+    });
+    if (!out.items.length && String((j && j.rc) || "") !== "0" && !out.error) {
+      out.error = T("Не удалось проанализировать кэш.", "Could not scan cache.");
+    }
+    return out;
+  }
+
+  var binCheck = null;
+  var binCheckPath = (function () { return store("agyBinCheckPath") || ""; })();
+
+  function parseBinCheck(j, fallbackPath) {
+    var log = (j && j.log) || "";
+    var out = { path: fallbackPath || "", kind: "", arch: "", loader: "", noexec: false, exec: false, verdict: "", reason: "", candidates: [], error: "" };
+    log.split("\n").forEach(function (line) {
+      var m;
+      if ((m = /^@@bin-candidate (.+)$/.exec(line))) out.candidates.push(m[1].trim());
+      else if ((m = /^@@bin-path (.+)$/.exec(line))) out.path = m[1].trim();
+      else if ((m = /^@@bin-kind (.+)$/.exec(line))) out.kind = m[1].trim();
+      else if ((m = /^@@bin-arch (.+)$/.exec(line))) out.arch = m[1].trim();
+      else if ((m = /^@@bin-loader (.+)$/.exec(line))) out.loader = m[1].trim();
+      else if ((m = /^@@bin-noexec (yes|no)$/.exec(line))) out.noexec = m[1] === "yes";
+      else if ((m = /^@@bin-exec (yes|no)$/.exec(line))) out.exec = m[1] === "yes";
+      else if ((m = /^@@bin-verdict (\S+) (.+)$/.exec(line))) { out.verdict = m[1]; out.reason = m[2].trim(); }
+      else if ((m = /^@@error (.+)$/.exec(line))) out.error = m[1].trim();
+    });
+    if (!out.error && String(j && j.rc) !== "0") {
+      out.error = cleanLog(log).trim() || T("Не удалось проверить файл.", "Failed to inspect file.");
+    }
+    return out;
+  }
+
+  function inspectBinaryBuffer(buf, fileName) {
+    var u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf || 0);
+    var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    var out = { path: fileName || "", kind: "unknown", arch: "-", loader: "-", noexec: null, exec: null, verdict: "warn", reason: T("Неизвестный формат файла", "Unknown file format"), candidates: [], error: "" };
+    var MACHINES = { 3: "x86 (32-bit)", 40: "ARM (32-bit)", 62: "x86_64", 183: "ARM64 (aarch64)", 243: "RISC-V" };
+    if (u8.length >= 52 && u8[0] === 0x7f && u8[1] === 0x45 && u8[2] === 0x4c && u8[3] === 0x46) {
+      var cls = u8[4];
+      var le = u8[5] === 1;
+      out.kind = cls === 2 ? "ELF 64-bit" : "ELF 32-bit";
+      var mach = dv.getUint16(18, le);
+      out.arch = MACHINES[mach] || ("ELF machine " + mach);
+      var interp = "";
+      try {
+        if (cls === 2 && u8.length >= 64) {
+          var phoff = Number(dv.getBigUint64(32, le));
+          var phent = dv.getUint16(54, le);
+          var phnum = Math.min(dv.getUint16(56, le), 64);
+          for (var i = 0; i < phnum; i++) {
+            var off = phoff + i * phent;
+            if (off + 40 > u8.length) break;
+            if (dv.getUint32(off, le) === 3) {
+              var ioff = Number(dv.getBigUint64(off + 8, le));
+              var isz = Math.min(Number(dv.getBigUint64(off + 32, le)), 256);
+              if (ioff + isz <= u8.length) {
+                var s = "";
+                for (var k = 0; k < isz && u8[ioff + k] !== 0; k++) s += String.fromCharCode(u8[ioff + k]);
+                interp = s;
+              }
+              break;
+            }
+          }
+        } else if (cls === 1) {
+          var phoff32 = dv.getUint32(28, le);
+          var phent32 = dv.getUint16(42, le);
+          var phnum32 = Math.min(dv.getUint16(44, le), 64);
+          for (var j = 0; j < phnum32; j++) {
+            var off32 = phoff32 + j * phent32;
+            if (off32 + 20 > u8.length) break;
+            if (dv.getUint32(off32, le) === 3) {
+              var ioff32 = dv.getUint32(off32 + 4, le);
+              var isz32 = Math.min(dv.getUint32(off32 + 16, le), 256);
+              if (ioff32 + isz32 <= u8.length) {
+                var s32 = "";
+                for (var k32 = 0; k32 < isz32 && u8[ioff32 + k32] !== 0; k32++) s32 += String.fromCharCode(u8[ioff32 + k32]);
+                interp = s32;
+              }
+              break;
+            }
+          }
+        }
+      } catch (_) {}
+      out.loader = interp || "static";
+      if (mach !== 183) {
+        out.verdict = "incompatible";
+        out.reason = T("Архитектура ", "Architecture ") + out.arch + T(" не подходит для ARM64 (aarch64)", " does not match ARM64 (aarch64)");
+      } else if (interp && /ld-linux|glibc|ld-musl/.test(interp)) {
+        out.verdict = "incompatible";
+        out.reason = T("Чужой загрузчик (", "Non-Android loader (") + interp + T("); Android требует bionic (/system/bin/linker64) или static", "); Android requires bionic (/system/bin/linker64) or static");
+      } else if (interp && interp.indexOf("/system/bin/linker") !== 0) {
+        out.verdict = "incompatible";
+        out.reason = T("Неподдерживаемый загрузчик: ", "Unsupported loader: ") + interp;
+      } else {
+        out.verdict = "ok";
+        out.reason = T("Совместимый ARM64-бинарник (для запуска скопируйте в $PREFIX/bin или $HOME, т.к. общая память смонтирована с noexec)", "Compatible ARM64 binary (copy to $PREFIX/bin or $HOME to run, as shared storage is mounted noexec)");
+      }
+    } else if (u8.length >= 2 && u8[0] === 0x23 && u8[1] === 0x21) {
+      var line = "";
+      for (var c = 2; c < Math.min(u8.length, 256) && u8[c] !== 10 && u8[c] !== 13; c++) line += String.fromCharCode(u8[c]);
+      out.kind = "script";
+      out.arch = "text/script";
+      out.loader = line.trim() || "-";
+      out.verdict = "warn";
+      out.reason = T("Скрипт — на общей памяти (noexec) запускайте через bash или python", "Script — invoke via bash or python on shared storage (noexec)");
+    } else if (u8.length >= 2 && u8[0] === 0x4d && u8[1] === 0x5a) {
+      out.kind = "Windows PE";
+      out.arch = "Windows";
+      out.verdict = "incompatible";
+      out.reason = T("Исполняемый файл Windows не запустится нативно на Android", "Windows executable cannot run natively on Android");
+    } else if (u8.length >= 4 && u8[0] === 0x50 && u8[1] === 0x4b && u8[2] === 0x03 && u8[3] === 0x04) {
+      out.kind = "ZIP/APK archive";
+      out.arch = "archive";
+      out.verdict = "warn";
+      out.reason = T("Архив/APK, не нативный ELF-бинарник", "Archive/APK, not a native ELF binary");
+    } else if (u8.length >= 4 && u8[0] === 0x64 && u8[1] === 0x65 && u8[2] === 0x78 && u8[3] === 0x0a) {
+      out.kind = "Android DEX";
+      out.arch = "Dalvik/ART";
+      out.verdict = "warn";
+      out.reason = T("Байткод DEX, не нативный ELF-бинарник", "DEX bytecode, not a native ELF binary");
+    }
+    return out;
+  }
+
   function render() {
     if (!root || !root.isConnected) return;
     var busy = !!job || queue.length > 0;
     Object.keys(selected).forEach(function (k) { if (ITEMS[k] && installed(ITEMS[k])) delete selected[k]; });
     var nsel = Object.keys(selected).filter(function (k) { return selected[k]; }).length;
-    var h = '<div class="agy-t-head"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div class="agy-t-title">' + esc(T("Инструменты", "Tools")) + '</div><button type="button" class="agy-t-btn sec" data-act="tools-menu" aria-label="' + esc(T("Меню инструментов", "Tools menu")) + '">☰</button></div>' +
+    var h = '<div class="agy-t-head"><div class="agy-t-head-row"><div class="agy-t-title">' + esc(T("Инструменты", "Tools")) + '</div><button type="button" class="agy-t-btn sec" style="padding:7px 11px;line-height:1" data-act="tools-menu" aria-label="' + esc(T("Меню инструментов", "Tools menu")) + '">☰</button></div>' +
       '<div class="agy-t-sub">' + esc(T("Компоненты для разработки прямо в приложении: Node.js для плагинов, Java, Android SDK/NDK, компиляторы. Устанавливаются в окружение агента и сразу доступны ему.", "Development components inside the app: Node.js for plugins, Java, Android SDK/NDK, compilers. Installed into the agent environment and available to it right away.")) + "</div>" +
-      '<div class="agy-t-actions"><button type="button" data-act="refresh"' + (busy ? " disabled" : "") + ">" + esc(T("Проверить", "Check")) + "</button>" +
+      '<div class="agy-t-actions">' +
       '<button type="button" data-act="selfheal"' + (busy ? " disabled" : "") + ">" + esc(T("Починить окружение", "Repair environment")) + "</button>" +
       '<button type="button" data-act="upgrade"' + (busy ? " disabled" : "") + ">" + esc(T("Обновить всё", "Upgrade all")) + "</button>" +
       '<button type="button" data-act="selftest-save"' + (busy ? " disabled" : "") + ">" + esc(T("Тест сохранения", "Save test")) + "</button></div></div>"; /* AGY-P1-5-SELFTEST */
@@ -799,8 +1054,9 @@
       "</div>";
     root.innerHTML = h;
     renderLog();
+    renderDiagModal();
   }
-  var QUIET = { status: 1, verify: 1 };
+  var QUIET = { status: 1, verify: 1, project: 1, bincheck: 1, cleanws: 1 };
   // Log text: drop machine lines and curl "####" bars; keep the last state of \r-lines.
   function cleanLog(raw) {
     return (raw || "").split("\n").map(function (l) { var p = l.split("\r"); while (p.length && !p[p.length - 1].trim()) p.pop(); return p.pop() || ""; })
@@ -940,13 +1196,129 @@
     var act = b.getAttribute("data-act");
     if (act === "tools-menu") openToolsMenu();
     else if (act === "selftest-save") { try { selftestSave15(); } catch (e15) { alert("selftest error: " + e15); } } /* AGY-P1-5-SELFTEST */
-    else if (act === "refresh") refreshStatus(function (res) {
-      if (String(res.rc) === "0") {
+    else if (act === "refresh" && !job && !queue.length) {
+      health = { result: null };
+      refreshStatus(function (res) {
+        if (String(res.rc) !== "0") { health.result = healthResult(res); return; }
         checks = {};
         saveCache();
-        run("verify", "all", T("Проверка инструментов", "Verifying tools"));
+        run("verify", "all", T("Проверка инструментов", "Verifying tools"), function (result) {
+          health.result = healthResult(result);
+        });
+      });
+    }
+    else if (act === "copy-health" && health && health.result) {
+      copyHealthReport(b, health.result);
+    }
+    else if (b.getAttribute("data-project-pick") && !job && !queue.length) {
+      scanProjectPath(b.getAttribute("data-project-pick"));
+    }
+    else if (act === "project-scan" && !job && !queue.length) {
+      var inp = (modal && modal.querySelector ? modal.querySelector("[data-project-path]") : null) ||
+        (root && root.querySelector ? root.querySelector("[data-project-path]") : null);
+      scanProjectPath(inp ? inp.value : projectPath);
+    }
+    else if (act === "project-discover" && !job && !queue.length) {
+      projectProfile = { loading: true, mode: "discover", result: null, candidates: [] };
+      run("project", "discover", T("Поиск проектов", "Finding projects"), function (res) {
+        var parsed = parseProjectProfile(res, "");
+        if (!parsed.error && !parsed.candidates.length) {
+          parsed.error = T("Проекты в стандартных папках не найдены. Укажите путь вручную.", "No projects found in default folders. Enter a path manually.");
+        }
+        projectProfile = { loading: false, mode: "discover", result: parsed, candidates: parsed.candidates };
+        render();
+      }, true);
+    }
+    else if (act === "project-switch-gradle" && !job && !queue.length && projectProfile && projectProfile.result && projectProfile.result.gradle && projectProfile.result.gradle.requested) {
+      var gr = projectProfile.result.gradle;
+      var grMsg = gr.state === "cached"
+        ? T("Переключить активный Gradle на уже установленную версию ", "Switch active Gradle to already installed version ") + gr.requested + "?"
+        : T("Скачать и переключить активный Gradle на версию ", "Download and switch active Gradle to version ") + gr.requested + "?";
+      confirmAction(grMsg, function () {
+        run("gradle", gr.requested, T("Переключение Gradle ", "Switching Gradle ") + gr.requested, function () {
+          refreshStatus();
+          if (projectPath) scanProjectPath(projectPath);
+        });
+      });
+    }
+    else if (act === "project-install-missing" && !job && !queue.length && projectProfile && projectProfile.result) {
+      var miss = projectProfile.result.reqs.filter(function (r) { return !r.ok && ITEMS[r.id]; });
+      if (miss.length) {
+        var missNames = miss.map(function (r) { return r.label; }).join(", ");
+        confirmAction(T("Установить недостающие инструменты для проекта: ", "Install missing project tools: ") + missNames + "?", function () {
+          installIds(miss.map(function (r) { return r.id; }));
+        });
       }
-    });
+    }
+    else if (b.getAttribute("data-bincheck-pick") && !job && !queue.length) {
+      var pickFile = b.getAttribute("data-bincheck-pick");
+      var prevBinCands = (binCheck && binCheck.candidates) || (binCheck && binCheck.result && binCheck.result.candidates) || [];
+      binCheckPath = pickFile;
+      store("agyBinCheckPath", pickFile);
+      binCheck = { loading: true, result: null, candidates: prevBinCands };
+      run("bincheck", pickFile, T("Проверка бинарника", "Inspecting binary"), function (res) {
+        var parsed = parseBinCheck(res, pickFile);
+        parsed.candidates = prevBinCands;
+        binCheck = { loading: false, result: parsed, candidates: prevBinCands };
+        render();
+      }, true);
+    }
+    else if (act === "bincheck-discover" && !job && !queue.length) {
+      binCheck = { loading: true, result: null, candidates: [] };
+      run("bincheck", "discover", T("Поиск файлов", "Finding files"), function (res) {
+        var parsed = parseBinCheck(res, "");
+        if (!parsed.error && !parsed.candidates.length) {
+          parsed.error = T("В Загрузках не найдено бинарников и архивов. Нажмите «Выбрать файл».", "No binaries or archives found in Download. Tap Choose file.");
+        }
+        binCheck = { loading: false, result: parsed, candidates: parsed.candidates };
+        render();
+      }, true);
+    }
+    else if (act === "bincheck-run" && !job && !queue.length) {
+      var binInp = (modal && modal.querySelector ? modal.querySelector("[data-bincheck-path]") : null) ||
+        (root && root.querySelector ? root.querySelector("[data-bincheck-path]") : null);
+      var targetFile = String(binInp ? binInp.value : binCheckPath).trim();
+      var prevC = (binCheck && binCheck.candidates) || (binCheck && binCheck.result && binCheck.result.candidates) || [];
+      if (!targetFile) {
+        binCheck = { loading: false, result: { error: T("Выберите файл или укажите путь.", "Choose a file or enter a path."), candidates: prevC }, candidates: prevC };
+        render();
+        return;
+      }
+      binCheckPath = targetFile;
+      store("agyBinCheckPath", targetFile);
+      binCheck = { loading: true, result: null, candidates: prevC };
+      run("bincheck", targetFile, T("Проверка бинарника", "Inspecting binary"), function (res) {
+        var parsed = parseBinCheck(res, targetFile);
+        parsed.candidates = prevC;
+        binCheck = { loading: false, result: parsed, candidates: prevC };
+        render();
+      }, true);
+    }
+    else if (act === "cleanws-scan" && !job && !queue.length) {
+      wsClean = { loading: true, mode: "scan", result: wsClean && wsClean.result };
+      renderDiagModal();
+      run("cleanws", "scan", T("Подсчёт кэша", "Scanning workspace cache"), function (res) {
+        wsClean = { loading: false, mode: "scan", result: parseCleanWs(res) };
+        render();
+      }, true);
+    }
+    else if (act === "cleanws-run" && !job && !queue.length) {
+      var curTot = wsClean && wsClean.result ? wsClean.result.total : 0;
+      var msgClean = T(
+        "Очистить кэш рабочей области (" + formatBytes(curTot) + ")?\nУстановленные пакеты, SDK/NDK, Gradle/AGP и проекты не будут затронуты.",
+        "Clean workspace cache (" + formatBytes(curTot) + ")?\nInstalled packages, SDK/NDK, Gradle/AGP, and projects will not be touched."
+      );
+      var doClean = function () {
+        wsClean = { loading: true, mode: "run", result: wsClean && wsClean.result };
+        renderDiagModal();
+        run("cleanws", "run", T("Очистка кэша", "Cleaning workspace cache"), function (res) {
+          wsClean = { loading: false, mode: "run", result: parseCleanWs(res) };
+          render();
+        }, true);
+      };
+      if (typeof window.__agyConfirm === "function") window.__agyConfirm(msgClean, doClean);
+      else if (confirm(msgClean)) doClean();
+    }
     else if (act === "repairbt") { run("repairbt", "", T("Починка build-tools", "Repairing build-tools")); refreshStatus(); }
     else if (act === "selfheal") { run("selfheal", "", T("Починка окружения", "Repairing environment")); refreshStatus(function (res) { if (String(res.rc) === "0") { checks = {}; saveCache(); run("verify", "all", T("Проверка инструментов", "Verifying tools")); } }); }
     /* AGY-P2-11: предпоказ объёма и подтверждение перед pkg upgrade */
@@ -1017,11 +1389,11 @@
     else if (b.getAttribute("data-rm")) removeId(b.getAttribute("data-rm"));
   }
 
-  var termJobId = null, termTimer = null, modal = null, historyText = "";
+  var termJobId = null, termTimer = null, modal = null, historyText = "", diagTab = null;
   var scroll21List = [];
   function closeToolsModal() {
     if (modal && modal.__agyUnlockScroll) { try { modal.__agyUnlockScroll(); } catch (_) {} }
-    if (modal) modal.remove(); modal = null;
+    if (modal) modal.remove(); modal = null; diagTab = null;
     if (termTimer) clearTimeout(termTimer); termTimer = null;
     scroll21List.forEach(function (fn) { try { if (fn && fn.__off) fn.__off(); } catch (_) {} });
     scroll21List.length = 0;
@@ -1041,15 +1413,304 @@
     modal.__agyUnlockScroll = function () { try { scroller.removeEventListener("scroll", lock); } catch (_) {} };
     modal.addEventListener("touchmove", function (e) {
       if (e.target.closest && e.target.closest("[data-donation-cards]")) return;
-      var pane = e.target.closest && e.target.closest("[data-history],[data-terminal]");
+      var pane = e.target.closest && e.target.closest("[data-history],[data-terminal],[data-diag-scroll]");
       if (!pane) e.preventDefault();
     }, { passive: false });
     return modal;
   }
+
+  function pillBadge(text, tone) {
+    var styles = {
+      ok: "background:rgba(34,197,94,.14);color:#4ade80;border:1px solid rgba(34,197,94,.32)",
+      warn: "background:rgba(245,158,11,.14);color:#fbbf24;border:1px solid rgba(245,158,11,.32)",
+      bad: "background:rgba(239,68,68,.14);color:#f87171;border:1px solid rgba(239,68,68,.32)",
+      info: "background:rgba(59,130,246,.14);color:#60a5fa;border:1px solid rgba(59,130,246,.32)"
+    };
+    return '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:500;' + (styles[tone] || styles.info) + '">' + esc(text) + '</span>';
+  }
+
+  var MODAL_BTN_PRI = "display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 14px;border-radius:10px;border:none;background:var(--primary,#0b84ff);color:var(--primary-foreground,#fff);font-size:13px;font-weight:600;line-height:1.25;cursor:pointer;white-space:nowrap;";
+  var MODAL_BTN_SEC = "display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border-radius:10px;border:1px solid var(--border,rgba(127,127,127,.28));background:var(--muted,#2a2a2e);color:var(--foreground,#eee);font-size:12.5px;font-weight:500;line-height:1.25;cursor:pointer;white-space:nowrap;";
+  var MODAL_BTN_CHIP = "display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:999px;border:1px solid var(--border,rgba(127,127,127,.28));background:var(--muted,#2a2a2e);color:var(--foreground,#eee);font-size:12px;font-weight:500;line-height:1.2;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+
+  function renderHealthCompact(busy) {
+    var r = health && health.result;
+    var h = '<section data-diag-body style="display:grid;gap:10px">' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' +
+        '<button type="button" style="' + MODAL_BTN_PRI + (busy ? "opacity:.5;cursor:default;" : "") + '" data-act="refresh"' + (busy ? " disabled" : "") + '>' + esc(T("Проверить всё", "Check all")) + '</button>' +
+        (r ? '<button type="button" style="' + MODAL_BTN_SEC + '" data-act="copy-health">' + esc(T("Скопировать отчёт", "Copy report")) + '</button>' : '') +
+      '</div>';
+    if (!health) {
+      h += '<div class="agy-t-sub" role="status" style="margin:0;padding:10px 12px;border-radius:10px;font-size:12.5px;background:var(--muted,#2a2a2e);border:1px solid var(--border,rgba(127,127,127,.2))">' +
+        esc(T("Проверка ещё не запускалась.", "No check has been run yet.")) + '</div>';
+    } else if (!r) {
+      h += '<div class="agy-t-sub" role="status" style="margin:0;padding:10px 12px;border-radius:10px;font-size:12.5px;background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.28)">' +
+        esc(T("Проверка выполняется…", "Checking…")) + '</div>';
+    } else {
+      h += '<div role="status" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' +
+        pillBadge("✓ " + T("Успешно: ", "Passed: ") + r.passed, "ok") +
+        pillBadge("✗ " + T("Ошибок: ", "Failed: ") + r.failed, r.failed ? "bad" : "ok") +
+        (!r.complete ? pillBadge(T("Проверка не завершена", "Check did not complete"), "warn") : "") +
+        '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">' + esc(healthSummary(r)) + '</span>' +
+      '</div>' +
+      '<div class="agy-t-sub" role="status" data-health-copy-status style="margin:0;font-size:12px"></div>' +
+      '<textarea data-health-copy-text hidden readonly rows="6" style="width:100%;box-sizing:border-box;font-size:11.5px;border-radius:8px;padding:8px;background:var(--muted,#2a2a2e);color:inherit;border:1px solid var(--border,rgba(127,127,127,.25));user-select:text;-webkit-user-select:text" aria-label="' +
+      esc(T("Отчёт о здоровье окружения", "Environment health report")) + '"></textarea>';
+      if (r.rows.length) {
+        var sorted = r.rows.slice().sort(function (a, b) { return (a.ok === b.ok) ? 0 : (a.ok ? 1 : -1); });
+        h += '<details' + (r.failed ? ' open' : '') + ' style="border-radius:10px;padding:8px 10px;background:var(--muted,#2a2a2e);border:1px solid var(--border,rgba(127,127,127,.2))"><summary style="font-size:12.5px;font-weight:500;cursor:pointer">' +
+          esc(T("Результаты по инструментам (", "Results by tool (") + sorted.length + ")") + '</summary>' +
+          '<div style="display:grid;gap:4px;margin-top:8px;font-size:12px">' +
+          sorted.map(function (row) {
+            var color = row.ok ? "#4ade80" : "#f87171";
+            return '<div style="display:flex;gap:6px;align-items:baseline;overflow-wrap:anywhere"><span style="color:' + color + ';font-weight:700">' + (row.ok ? "✓" : "✗") + '</span><span><strong>' + esc(row.name) + '</strong>' + (!row.ok && row.text ? ': <span style="opacity:.85">' + esc(row.text) + '</span>' : '') + '</span></div>';
+          }).join("") + '</div></details>';
+      }
+    }
+    return h + '</section>';
+  }
+
+  function renderProjectCompact(busy) {
+    var pr = projectProfile && projectProfile.result;
+    var cands = (pr && pr.candidates && pr.candidates.length) ? pr.candidates : ((projectProfile && projectProfile.candidates) || []);
+    var h = '<section data-diag-body style="display:grid;gap:10px">' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+        '<button type="button" style="' + MODAL_BTN_PRI + (busy ? "opacity:.5;cursor:default;" : "") + '" data-act="project-discover"' + (busy ? " disabled" : "") + '>📂 ' + esc(T("Найти проекты", "Find projects")) + '</button>' +
+        '<button type="button" style="' + MODAL_BTN_SEC + (busy ? "opacity:.5;cursor:default;" : "") + '" data-act="project-scan"' + (busy ? " disabled" : "") + '>' + esc(T("Проверить путь", "Inspect path")) + '</button>' +
+      '</div>' +
+      '<input id="agy-project-path" type="text" data-project-path value="' + esc(projectPath) + '" placeholder="/storage/emulated/0/..." aria-label="' + esc(T("Папка проекта", "Project folder")) + '" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid var(--border,rgba(127,127,127,.28));background:var(--background,rgba(0,0,0,.15));color:inherit;font-size:12px">';
+    if (cands.length) {
+      h += '<div style="display:flex;flex-wrap:wrap;gap:6px">' + cands.map(function (cp) {
+        var shortName = cp.split("/").filter(Boolean).pop() || cp;
+        return '<button type="button" style="' + MODAL_BTN_CHIP + (busy ? "opacity:.5;cursor:default;" : "") + '" data-project-pick="' + esc(cp) + '"' + (busy ? " disabled" : "") + '>📁 ' + esc(shortName) + '</button>';
+      }).join("") + '</div>';
+    }
+    if (projectProfile && projectProfile.loading) {
+      h += '<div class="agy-t-sub" role="status" style="margin:0;padding:10px 12px;border-radius:10px;font-size:12.5px;background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.28)">' + esc(T("Анализ проекта…", "Inspecting project…")) + '</div>';
+    } else if (pr && pr.error) {
+      h += '<div role="status" style="padding:10px 12px;border-radius:10px;font-size:12.5px;background:rgba(239,68,68,.12);color:#f87171;border:1px solid rgba(239,68,68,.3)">' + esc(T("Ошибка: ", "Error: ") + pr.error) + '</div>';
+    } else if (pr && pr.types && pr.types.length) {
+      var missingIds = pr.reqs.filter(function (r) { return !r.ok && ITEMS[r.id]; }).map(function (r) { return r.id; });
+      h += '<div style="display:grid;gap:8px;padding:10px 12px;border-radius:12px;background:var(--muted,#2a2a2e);border:1px solid var(--border,rgba(127,127,127,.2))">' +
+        '<div role="status" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-size:12px;opacity:.75">' + esc(T("Профиль:", "Profile:")) + '</span>' +
+        '<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">' + esc(T("Профиль: ", "Profile: ") + pr.types.map(projectTypeLabel).join(", ")) + '</span>' +
+        pr.types.map(function (t) { return pillBadge(projectTypeLabel(t), "info"); }).join("") + '</div>';
+      if (pr.reqs.length) {
+        h += '<div style="display:flex;flex-wrap:wrap;gap:5px">' + pr.reqs.map(function (r) {
+          return pillBadge((r.ok ? "✓ " : "✗ ") + r.label, r.ok ? "ok" : "bad");
+        }).join("") + '</div>';
+      }
+      if (pr.gradle && pr.gradle.requested) {
+        var g = pr.gradle;
+        var srcLabel = g.source === "toolchain" ? ".agy-toolchain" : "gradle-wrapper.properties";
+        if (g.state === "ok") {
+          h += '<div style="font-size:12px;color:#4ade80">✓ ' + esc("Gradle " + g.requested + " (" + srcLabel + ") — " + T("совпадает", "active")) + '</div>';
+        } else {
+          h += '<div style="font-size:12px;padding:8px 10px;border-radius:8px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.28);display:grid;gap:8px">' +
+            '<div>' + esc(T("Проект требует Gradle ", "Project requires Gradle ") + g.requested + " (" + srcLabel + ")" + (g.active ? " · " + T("сейчас ", "active ") + g.active : "")) + '</div>' +
+            '<div><button type="button" style="' + MODAL_BTN_PRI + (busy ? "opacity:.5;cursor:default;" : "") + '" data-act="project-switch-gradle"' + (busy ? " disabled" : "") + '>' +
+            esc((g.state === "cached" ? T("Переключить на Gradle ", "Switch to Gradle ") : T("Установить Gradle ", "Install Gradle ")) + g.requested) + '</button></div></div>';
+        }
+      }
+      if (pr.notes && pr.notes.indexOf("noexec") >= 0) {
+        h += '<div style="font-size:11.5px;opacity:.8">⚠ ' + esc(T("Общая память (noexec): запускайте скрипты через bash/python и gradle вместо ./gradlew.", "Shared storage (noexec): run scripts via bash/python and gradle instead of ./gradlew.")) + '</div>';
+      }
+      if (missingIds.length) {
+        h += '<div><button type="button" style="' + MODAL_BTN_PRI + (busy ? "opacity:.5;cursor:default;" : "") + '" data-act="project-install-missing"' + (busy ? " disabled" : "") + '>' +
+          esc(T("Установить недостающие (", "Install missing (") + missingIds.length + ")") + '</button></div>';
+      }
+      h += '</div>';
+    }
+    return h + '</section>';
+  }
+
+  function renderBinCheckCompact(busy) {
+    var bc = binCheck && binCheck.result;
+    var cands = (bc && bc.candidates && bc.candidates.length) ? bc.candidates : ((binCheck && binCheck.candidates) || []);
+    var h = '<section data-diag-body style="display:grid;gap:10px">' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' +
+        '<label for="agy-bincheck-file" style="' + MODAL_BTN_PRI + '">📂 ' + esc(T("Выбрать файл", "Choose file")) + '</label>' +
+        '<input id="agy-bincheck-file" type="file" data-bincheck-file style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">' +
+        '<button type="button" style="' + MODAL_BTN_SEC + (busy ? "opacity:.5;cursor:default;" : "") + '" data-act="bincheck-discover"' + (busy ? " disabled" : "") + '>' + esc(T("Из Загрузок", "From Download")) + '</button>' +
+      '</div>';
+    if (cands.length) {
+      h += '<div style="display:flex;flex-wrap:wrap;gap:6px">' + cands.map(function (fp) {
+        var shortName = fp.split("/").filter(Boolean).pop() || fp;
+        return '<button type="button" style="' + MODAL_BTN_CHIP + (busy ? "opacity:.5;cursor:default;" : "") + '" data-bincheck-pick="' + esc(fp) + '"' + (busy ? " disabled" : "") + '>' + esc(shortName) + '</button>';
+      }).join("") + '</div>';
+    }
+    h += '<details style="font-size:12px"><summary style="cursor:pointer;opacity:.75">' + esc(T("Указать путь вручную", "Enter path manually")) + '</summary>' +
+      '<div style="display:flex;gap:6px;margin-top:8px">' +
+        '<input id="agy-bincheck-path" type="text" data-bincheck-path value="' + esc(binCheckPath) + '" placeholder="/storage/emulated/0/Download/tool" aria-label="' + esc(T("Путь к файлу", "File path")) + '" style="flex:1;min-width:0;box-sizing:border-box;padding:7px 9px;border-radius:8px;border:1px solid var(--border,rgba(127,127,127,.28));background:var(--background,rgba(0,0,0,.15));color:inherit;font-size:12px">' +
+        '<button type="button" style="' + MODAL_BTN_SEC + (busy ? "opacity:.5;cursor:default;" : "") + '" data-act="bincheck-run"' + (busy ? " disabled" : "") + '>' + esc(T("Проверить", "Inspect")) + '</button>' +
+      '</div></details>';
+    if (binCheck && binCheck.loading) {
+      h += '<div class="agy-t-sub" role="status" style="margin:0;padding:10px 12px;border-radius:10px;font-size:12.5px;background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.28)">' + esc(T("Читаю заголовки файла…", "Reading file headers…")) + '</div>';
+    } else if (bc && bc.error) {
+      h += '<div role="status" style="padding:10px 12px;border-radius:10px;font-size:12.5px;background:rgba(239,68,68,.12);color:#f87171;border:1px solid rgba(239,68,68,.3)">' + esc(T("Ошибка: ", "Error: ") + bc.error) + '</div>';
+    } else if (bc && bc.verdict) {
+      var tone = bc.verdict === "ok" ? "ok" : bc.verdict === "warn" ? "warn" : "bad";
+      var vLabel = bc.verdict === "ok" ? T("Совместим", "Compatible") :
+        bc.verdict === "warn" ? T("Есть ограничения", "Needs adjustment") :
+        T("Несовместим", "Incompatible");
+      var noexecTxt = bc.noexec === null ? T("общая память (осторожно)", "shared storage") : (bc.noexec ? T("да", "yes") : T("нет", "no"));
+      var execTxt = bc.exec === null ? "-" : (bc.exec ? T("да", "yes") : T("нет", "no"));
+      h += '<div style="display:grid;gap:8px;padding:10px 12px;border-radius:12px;background:var(--muted,#2a2a2e);border:1px solid var(--border,rgba(127,127,127,.2))">' +
+        '<div role="status" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' + pillBadge(vLabel, tone) +
+        (bc.path ? '<span style="font-size:11.5px;opacity:.75;overflow-wrap:anywhere">' + esc(bc.path.split("/").pop()) + '</span>' : '') + '</div>' +
+        '<div style="font-size:12px;line-height:1.4">' + esc(bc.reason) + '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-size:11.5px">' +
+          '<div style="padding:6px 8px;border-radius:8px;background:var(--background,rgba(0,0,0,.15))"><div style="opacity:.6">' + esc(T("Формат", "Format")) + '</div><div><strong>' + esc(bc.kind || "-") + '</strong></div></div>' +
+          '<div style="padding:6px 8px;border-radius:8px;background:var(--background,rgba(0,0,0,.15))"><div style="opacity:.6">' + esc(T("Архитектура", "Architecture")) + '</div><div><strong>' + esc(bc.arch || "-") + '</strong></div></div>' +
+          '<div style="padding:6px 8px;border-radius:8px;background:var(--background,rgba(0,0,0,.15));grid-column:span 2;overflow-wrap:anywhere"><div style="opacity:.6">' + esc(T("Загрузчик", "Loader")) + '</div><div><strong>' + esc(bc.loader || "-") + '</strong></div></div>' +
+          '<div style="padding:6px 8px;border-radius:8px;background:var(--background,rgba(0,0,0,.15));grid-column:span 2"><div style="opacity:.6">noexec · +x</div><div><strong>' + esc("noexec: " + noexecTxt + " · +x: " + execTxt) + '</strong></div></div>' +
+        '</div>' +
+      '</div>';
+    }
+    return h + '</section>';
+  }
+
+  function cleanWsCatLabel(id) {
+    var map = {
+      npm: T("Кэш npm (_cacache, _npx, _logs)", "npm cache (_cacache, _npx, _logs)"),
+      pip: T("Кэш pip и jadx", "pip & jadx cache"),
+      tmp: T("Временные файлы (tmp / cache)", "Temp files (tmp / cache)"),
+      jobs: T("Старые журналы задач (agy-tools)", "Old task logs (agy-tools)"),
+      pkg: T("Скачанные архивы пакетов (.deb)", "Downloaded package archives (.deb)")
+    };
+    return map[id] || id;
+  }
+
+  function renderCleanWsCompact(busy) {
+    var res = wsClean && wsClean.result;
+    var loading = wsClean && wsClean.loading;
+    var hasCache = res && res.total > 0;
+    var h = '<section data-diag-body style="display:grid;gap:10px">' +
+      '<div style="font-size:12px;line-height:1.45;opacity:.85">' +
+        esc(T("Удаляет только временные файлы и кэш. Установленные пакеты, SDK/NDK, кэш Gradle/AGP, проекты и настройки не затрагиваются.", "Removes only temporary files and caches. Installed packages, SDK/NDK, Gradle/AGP caches, projects, and settings are never touched.")) +
+      '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' +
+        '<button type="button" style="' + MODAL_BTN_PRI + ((busy || !hasCache) ? "opacity:.5;cursor:default;" : "") + '" data-act="cleanws-run"' + ((busy || !hasCache) ? " disabled" : "") + '>🧹 ' + esc(T("Очистить кэш", "Clean cache")) + (hasCache ? ' (' + esc(formatBytes(res.total)) + ')' : '') + '</button>' +
+        '<button type="button" style="' + MODAL_BTN_SEC + (busy ? "opacity:.5;cursor:default;" : "") + '" data-act="cleanws-scan"' + (busy ? " disabled" : "") + '>' + esc(T("Обновить", "Refresh")) + '</button>' +
+      '</div>';
+    if (loading) {
+      h += '<div class="agy-t-sub" role="status" style="margin:0;padding:10px 12px;border-radius:10px;font-size:12.5px;background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.28)">' +
+        esc(wsClean.mode === "run" ? T("Очищаю кэш рабочей области…", "Cleaning workspace cache…") : T("Подсчитываю размер кэша…", "Scanning cache size…")) + '</div>';
+    } else if (res && res.error) {
+      h += '<div role="status" style="padding:10px 12px;border-radius:10px;font-size:12.5px;background:rgba(239,68,68,.12);color:#f87171;border:1px solid rgba(239,68,68,.3)">' + esc(T("Ошибка: ", "Error: ") + res.error) + '</div>';
+    } else if (res) {
+      if (res.freed !== null) {
+        h += '<div role="status" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' +
+          pillBadge("✓ " + T("Освобождено: ", "Freed: ") + formatBytes(res.freed), "ok") + '</div>';
+      }
+      h += '<div style="display:grid;gap:6px;padding:10px 12px;border-radius:12px;background:var(--muted,#2a2a2e);border:1px solid var(--border,rgba(127,127,127,.2))">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;padding-bottom:6px;border-bottom:1px solid var(--border,rgba(127,127,127,.18))">' +
+          '<span>' + esc(T("Всего к очистке", "Total reclaimable")) + '</span>' +
+          '<strong>' + esc(formatBytes(res.total)) + '</strong>' +
+        '</div>' +
+        res.items.map(function (it) {
+          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px">' +
+            '<span style="opacity:.85">' + esc(cleanWsCatLabel(it.id)) + (it.count ? ' <span style="opacity:.6">(' + it.count + ')</span>' : '') + '</span>' +
+            '<strong style="white-space:nowrap">' + esc(formatBytes(it.bytes)) + '</strong>' +
+          '</div>';
+        }).join("") +
+      '</div>';
+    }
+    return h + '</section>';
+  }
+
+  function renderDiagModal() {
+    if (!modal || !diagTab) return;
+    var host = modal.querySelector ? modal.querySelector("[data-diag-scroll]") : null;
+    if (!host) return;
+    var busy = !!job || queue.length > 0;
+    if (diagTab === "health") host.innerHTML = renderHealthCompact(busy);
+    else if (diagTab === "project") host.innerHTML = renderProjectCompact(busy);
+    else if (diagTab === "bincheck") host.innerHTML = renderBinCheckCompact(busy);
+    else if (diagTab === "cleanws") host.innerHTML = renderCleanWsCompact(busy);
+  }
+
+  function openDiagModal(tab) {
+    var which = tab || "health";
+    var titles = {
+      health: T("🩺 Здоровье окружения", "🩺 Environment health"),
+      project: T("📁 Профили проектов", "📁 Project profiles"),
+      bincheck: T("🔍 Проверка бинарника", "🔍 Binary check"),
+      cleanws: T("🧹 Очистка рабочей области", "🧹 Clean workspace cache")
+    };
+    var m = modalBox(titles[which] || T("Диагностика", "Diagnostics"),
+      '<div data-diag-scroll style="overflow:auto;max-height:68vh;margin-top:12px;padding-right:2px"></div>'
+    );
+    diagTab = which;
+    m.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest("button[data-act],button[data-project-pick],button[data-bincheck-pick]") : null;
+      if (btn) onClick(e);
+    });
+    m.addEventListener("change", function (e) {
+      var fi = e.target && e.target.matches && e.target.matches("[data-bincheck-file]") ? e.target : null;
+      if (!fi || !fi.files || !fi.files[0]) return;
+      var file = fi.files[0];
+      var prevC = (binCheck && binCheck.candidates) || (binCheck && binCheck.result && binCheck.result.candidates) || [];
+      binCheck = { loading: true, result: null, candidates: prevC };
+      renderDiagModal();
+      var slice = file.slice(0, 65536);
+      var finishBuf = function (buf) {
+        var parsed = inspectBinaryBuffer(buf, file.name);
+        parsed.candidates = prevC;
+        binCheck = { loading: false, result: parsed, candidates: prevC };
+        renderDiagModal();
+      };
+      if (typeof slice.arrayBuffer === "function") {
+        slice.arrayBuffer().then(finishBuf, function () {
+          binCheck = { loading: false, result: { error: T("Не удалось прочитать выбранный файл.", "Could not read selected file."), candidates: prevC }, candidates: prevC };
+          renderDiagModal();
+        });
+      } else if (typeof FileReader !== "undefined") {
+        var fr = new FileReader();
+        fr.onload = function () { finishBuf(fr.result); };
+        fr.onerror = function () {
+          binCheck = { loading: false, result: { error: T("Не удалось прочитать выбранный файл.", "Could not read selected file."), candidates: prevC }, candidates: prevC };
+          renderDiagModal();
+        };
+        fr.readAsArrayBuffer(slice);
+      }
+    });
+    renderDiagModal();
+    if (which === "cleanws" && !job && !queue.length) {
+      wsClean = { loading: true, mode: "scan", result: wsClean && wsClean.result };
+      renderDiagModal();
+      run("cleanws", "scan", T("Подсчёт кэша", "Scanning workspace cache"), function (res) {
+        wsClean = { loading: false, mode: "scan", result: parseCleanWs(res) };
+        render();
+      }, true);
+    }
+  }
+
   function openToolsMenu() {
-    var m=modalBox(T("Инструменты", "Tools"), '<div style="display:grid;gap:12px;margin-top:16px"><button type="button" data-modal="history" style="display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:14px 18px;border-radius:12px;background:var(--muted, #2a2a2e);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.3));font-size:14px;font-weight:500;cursor:pointer;transition:background .15s">📜 ' + esc(T("История ошибок", "Error history")) + '</button><button type="button" data-modal="terminal" style="display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:14px 18px;border-radius:12px;background:var(--muted, #2a2a2e);color:var(--foreground, #eee);border:1px solid var(--border, rgba(127,127,127,.3));font-size:14px;font-weight:500;cursor:pointer;transition:background .15s">💻 ' + esc(T("Консоль приложения", "App console")) + '</button></div>');
-    m.querySelector('[data-modal="history"]').onclick=openErrorHistory;
-    m.querySelector('[data-modal="terminal"]').onclick=openToolsTerminal;
+    function menuRow(id, icon, tint, title, sub) {
+      return '<button type="button" data-modal="' + id + '" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 12px;border-radius:12px;background:var(--muted,#2a2a2e);color:var(--foreground,#eee);border:1px solid var(--border,rgba(127,127,127,.22));cursor:pointer">' +
+        '<span style="width:34px;height:34px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;font-size:17px;flex:none;background:' + tint + '">' + icon + '</span>' +
+        '<span style="display:grid;gap:2px;min-width:0"><span style="font-size:13.5px;font-weight:600;line-height:1.2">' + esc(title) + '</span>' +
+        '<span style="font-size:11.5px;opacity:.7;line-height:1.25">' + esc(sub) + '</span></span></button>';
+    }
+    var m = modalBox(T("Инструменты", "Tools"),
+      '<div style="display:grid;gap:8px;margin-top:12px">' +
+        '<div style="font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;padding:0 2px">' + esc(T("Диагностика", "Diagnostics")) + '</div>' +
+        menuRow("health", "🩺", "rgba(34,197,94,.16)", T("Здоровье окружения", "Environment health"), T("Проверка всех инструментов и отчёт", "Verify all tools and copy report")) +
+        menuRow("project", "📁", "rgba(59,130,246,.16)", T("Профили проектов", "Project profiles"), T("Android / Node.js / Python и пины Gradle", "Android / Node.js / Python & Gradle pins")) +
+        menuRow("bincheck", "🔍", "rgba(245,158,11,.16)", T("Проверка бинарника", "Binary check"), T("Архитектура, загрузчик и noexec без запуска", "Arch, loader & noexec without executing")) +
+        '<div style="font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;padding:6px 2px 0">' + esc(T("Утилиты", "Utilities")) + '</div>' +
+        menuRow("cleanws", "🧹", "rgba(20,184,166,.16)", T("Очистка рабочей области", "Clean workspace cache"), T("Кэш npm, pip, tmp и старые логи без удаления пакетов", "npm, pip, tmp cache & old logs without removing packages")) +
+        menuRow("history", "📜", "rgba(168,85,247,.16)", T("История ошибок", "Error history"), T("Журнал прошлых сбоев", "Previous failure logs")) +
+        menuRow("terminal", "💻", "rgba(100,116,139,.2)", T("Консоль приложения", "App console"), T("Прямой shell в окружении", "Direct shell in app environment")) +
+      '</div>');
+    m.querySelector('[data-modal="health"]').onclick = function () { openDiagModal("health"); };
+    m.querySelector('[data-modal="project"]').onclick = function () { openDiagModal("project"); };
+    m.querySelector('[data-modal="bincheck"]').onclick = function () { openDiagModal("bincheck"); };
+    var btnClean = m.querySelector('[data-modal="cleanws"]');
+    if (btnClean) btnClean.onclick = function () { openDiagModal("cleanws"); };
+    m.querySelector('[data-modal="history"]').onclick = openErrorHistory;
+    m.querySelector('[data-modal="terminal"]').onclick = openToolsTerminal;
   }
   function pollAux(id, done, tries) {
     if (!modal) return;
@@ -1069,19 +1730,58 @@
     if (tries > 20000) { done({rc:"1",log:"Timeout after 50 min"}); return; }
     setTimeout(function () { pollStandalone(id, done, tries + 1); }, 250);
   }
+  function copyHealthReport(button, result) {
+    var panel = button && typeof button.closest === "function" ? button.closest("section") : null;
+    var status = panel && panel.querySelector ? panel.querySelector("[data-health-copy-status]") : null;
+    var report = panel && panel.querySelector ? panel.querySelector("[data-health-copy-text]") : null;
+    var text = [T("Здоровье окружения", "Environment health"), healthSummary(result)].concat(
+      result.rows.map(function (row) { return (row.ok ? "OK" : "FAIL") + " " + row.name; })
+    ).join("\n");
+    copyText(text, function (ok) {
+      if (panel && !panel.isConnected) return;
+      if (report) report.hidden = ok;
+      if (status) {
+        status.textContent = ok ? T("Отчёт скопирован", "Report copied") :
+          T("Не удалось скопировать автоматически. Удерживайте выделенный текст и выберите «Копировать».",
+            "Automatic copy failed. Long-press the selected text and choose Copy.");
+      }
+      if (!ok && report) {
+        report.value = text;
+        if (report.focus) report.focus();
+        if (report.select) report.select();
+      }
+    });
+  }
+
   /* AGY-P2-18: clipboard API first (execCommand мёртв в Android WebView) */
-  function copyText(txt) {
-    var fail=function(){ alert(T("Не удалось скопировать; выделите текст вручную.", "Copy failed; select the text manually.")); };
-    var legacyCopy=function(){
-      var a=document.createElement("textarea"); a.value=txt; a.style.cssText="position:fixed;left:-9999px";
-      document.body.appendChild(a); a.select();
-      var ok=false; try { ok=document.execCommand("copy"); } catch (_) {} a.remove();
-      if (!ok) fail();
+  function copyText(txt, done) {
+    var finish = done || function (ok) {
+      if (!ok) alert(T("Не удалось скопировать; выделите текст вручную.", "Copy failed; select the text manually."));
     };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).catch(legacyCopy);
-      return;
+    function legacyCopy() {
+      var a = document.createElement("textarea");
+      a.value = txt;
+      a.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+      a.readOnly = true;
+      document.body.appendChild(a);
+      var ok = false;
+      var previous = document.activeElement;
+      try {
+        if (a.focus) a.focus({ preventScroll: true });
+        if (a.select) a.select();
+        ok = document.execCommand("copy");
+      } catch (_) {} finally {
+        if (a.remove) a.remove();
+        if (previous && previous.isConnected && previous.focus) previous.focus({ preventScroll: true });
+      }
+      finish(!!ok);
     }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function () { finish(true); }, legacyCopy);
+        return;
+      }
+    } catch (_) {}
     legacyCopy();
   }
 
@@ -2355,10 +3055,6 @@
     // Opening the catalog uses the saved snapshot; checks are user initiated.
     if (!loaded) loadCache();
     render();
-    if (!job && !queue.length && bridge()) {
-      var failed = Object.keys(checks).filter(function (v) { return checks[v] && !checks[v].ok; });
-      if (failed.length) run("verify", failed.join(","), T("Перепроверка инструментов", "Re-verifying tools"));
-    }
   };
   var openToolsHost = document.querySelector(".agy-tools-host");
   if (openToolsHost) window.__agyToolsMount(openToolsHost);

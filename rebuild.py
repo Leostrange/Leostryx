@@ -342,8 +342,9 @@ def main():
         zipalign4(unsigned)
         sign(unsigned)
 
-    # Finalize release 3.2.2 artifacts
-    version = "3.2.2"
+    # Finalize release artifacts using the actual versionName from AndroidManifest.xml
+    import axml_version
+    version = axml_version.patch(str(APP / "AndroidManifest.xml"), write=False)[0]
     signed_dir = ROOT / "dist/signed"
     parent_dir = ROOT.parent
     built = [name for name, _ in jobs]

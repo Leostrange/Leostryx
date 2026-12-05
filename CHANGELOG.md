@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.2.2)
-# Changelog — Leostryx (3.2.2)
+# Список изменений — Leostryx (3.2.3)
+# Changelog — Leostryx (3.2.3)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,100 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.2.3 — 2026-12-05 (build 103)
+
+<!-- RU -->
+### Добавлено
+- **Полноэкранный встроенный IDE-редактор кода (CodeMirror 6)** (`agy_code_editor.js`, `agy_codemirror.js`, `agy_paths.js`, `agy_tools.sh`):
+  - кнопка **`</>`** в верхней панели окна Артефактов открывает полноценный редактор на весь экран: шапка с кнопкой выхода `←`, проводником, путём файла, индикатором несохранённых изменений `●` и кнопкой сохранения; вкладки открытых файлов; выезжающий слева проводник (папки, фильтр, недавние файлы, создание нового файла `+`); нижняя панель инструментов (Undo/Redo, поиск и замена, переход к строке `:N`, перенос строк, размер шрифта `A−`/`A+`, статус-бар `Стр, Кол` и язык);
+  - клик по `file.ext:line[:col]` или Python traceback в чате и логе `.agy-t-log` разрешает путь (включая короткие имена вроде `MainActivity.kt:42`), показывает контекст вокруг строки и открывает файл в редакторе прямо на нужной строке и колонке с подсветкой синтаксиса (JS/TS, Java/Kotlin/Gradle, Python, JSON, XML/HTML, CSS, C/C++, Markdown, Rust), нумерацией строк, подсветкой строки ошибки, `Ctrl+S` и атомарным сохранением.
+- **Раздельные гифки и звуки «✅ При успехе» и «❌ При ошибке» в «Настройки → Оформление»** (`agy_fun_notify.js`):
+  - все 9 встроенных гифок (5 успеха + 4 ошибки: `Facepalm`, `Gosling`, `Миша`, `Dunk`) приведены к единому прямоугольному формату **240×150** без текста и водяных знаков;
+  - добавлен звук успеха **`🏆 Excellent`** и 4 звука ошибки (**`🤖 Terminated`**, **`🪟 WinXP`**, **`❗ MGS`**, **`🎺 SpongeBob`**);
+  - для обоих режимов добавлены кнопки выбора собственной гифки и звука с устройства (хранение в IndexedDB `agyFunMedia`, бейдж имени файла, сброс и отдельные кнопки превью);
+  - при сетевом сбое, ошибке RPC/HTTP, лимите или появлении баннера ошибки в чате автоматически воспроизводятся гифка и звук ошибки.
+- **Компактная диагностика и утилиты в меню `☰` («Настройки → Инструменты»)** — каждый пункт открывается в отдельном компактном окне:
+  - **Здоровье окружения**: кнопка «Проверить всё» запускает `status`, затем `verify all`; показывает счётчики, ошибки первыми и копируемый отчёт без вывода команд;
+  - **Профили проектов (`project`)**: определяет Android-, Node.js-, Python-, Flutter-, Rust-, Go- и CMake-проекты, ищет проекты в стандартных папках, показывает недостающие инструменты, читает пины Gradle/AGP из `.agy-toolchain` (с приоритетом над `gradle-wrapper.properties`) и предупреждает о `noexec` на общей памяти; переключение Gradle и доустановка выполняются только после подтверждения;
+  - **Проверка бинарника (`bincheck`)**: выбор файла через системный проводник, чипы из «Загрузок» или путь вручную; читает только заголовки (ELF32/64, `PT_INTERP`, shebang, PE/ZIP/DEX) без запуска файла — показывает архитектуру, загрузчик (`bionic`/`glibc`/`static`), права `+x` и ограничение `noexec`;
+  - **Очистка рабочей области (`cleanws`)**: подсчитывает и безопасно удаляет только кэш и временные файлы (`~/.npm`, `~/.cache/pip|jadx`, `tmp`/`cache`, старые журналы `agy-tools/job-*`, скачанные `.deb`-архивы) с подтверждением; установленные пакеты, SDK/NDK, кэш Gradle/AGP, проекты и настройки не затрагиваются.
+
+### Изменено
+- **Полноценное окно «Артефакты» вместо выдвижной шторки**:
+  - выдвижная шторка заменена отдельным полноэкранным окном с заголовком «Артефакты» и кнопкой возврата в чат (тем же значком, что открывает Артефакты);
+  - высота заголовка выровнена по заголовку чата, чтобы интерфейс не смещался при переключении;
+  - сохранены прозрачность, темы терминала и кнопка редактора кода `</>`.
+- **Выпадающее меню кнопки `+` (Файлы / Проверка / Терминал)**:
+  - у пунктов «Открыть файл» и «Новый терминал» убраны подписи сочетаний клавиш, список стал компактнее;
+  - правая граница меню выровнена по правому краю значка `+` во всех трёх вкладках;
+  - из строки терминала возле кнопки-гамбургера убран дублирующий `+` (создание нового терминала доступно через верхний `+` рядом с кнопкой редактора);
+  - при активном терминале всплывающие меню (фон, рамка, текст и пункты) окрашиваются в цвета выбранной темы терминала.
+- **Системная кнопка «Назад» и `Escape`**: сначала закрывают открытое меню `+`, затем окно «Артефакты», и только потом переходят к настройкам и чату.
+
+### Исправлено
+- **Отзывчивость панели артефактов и фон чата за «О приложении» (сборка 103, требуется проверка на устройстве)**: создание кнопки редактора больше не ждёт периодического опроса; сокращены периодические обходы текста вкладок и проверки терминала; при открытом разделе «О приложении» и истории изменений отключены лишние принудительные пересчёты фоновых блоков размышления. Изменения направлены на уменьшение задержки нажатий и мерцания чата; их результат пока не подтверждён тестом на Android.
+
+- **Дёргание и подпрыгивание окна Артефактов при нажатии `+` и верхних кнопок**: изменено позиционирование выпадающего меню (немодальный фиксированный режим без захвата фокуса и фиксация высоты на время открытия), устраняющее скачки интерфейса.
+- **Окно «Открыть файл» (`Поиск файлов...`)**: поднято поверх окна Артефактов (`z-index`), больше не открывается позади него в чате.
+- **Боковая панель артефактов / файлов / проверки / терминалов**: задан плотный фон (~10% прозрачности в тёмной, светлой и OLED-темах) и `z-index` выше `sticky`-заголовков диффов; в терминале панель наследует цвета и акцент выбранной темы терминала.
+- **Установка APK из карточки/артефакта**: реальный путь к APK разрешается на диске перед вызовом системного Android-инсталлятора (`AgyTools.installApk()`), при отсутствии файла выводится понятное сообщение.
+- **Экран «Инструменты»**: отключена автоперепроверка кэшированных ошибок при открытии (блокировавшая установку); выровнены отступы шапки и стили кнопок в окнах диагностики.
+- **Проверка `verify jvm`**: нативная копия `agy-tools.sh` находит `AgyTruststore.java` в `$HOME/web`, запускает каждую JDK с `LD_LIBRARY_PATH="$PREFIX/lib"` без `JAVA_TOOL_OPTIONS`/`JDK_JAVA_OPTIONS`/`_JAVA_OPTIONS` и выводит реальную причину сбоя вместо нулей `0 anchors`.
+- **Копирование отчёта «Здоровье окружения»**: добавлено подтверждение копирования и резервное выделяемое поле при отказе буфера обмена WebView.
+- **Упаковка и сборка APK**: финальная версия релиза берётся из `app/AndroidManifest.xml`; исправлено выравнивание несжатых `.so`-файлов (включая `assets`), проверены целостность ZIP и подписи v2/v3.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.2.3-standard.apk`: `48167e4637a4c312ae424105f896ced475a7e95221df8d2bc76ec836f6e662d6`
+- `Leostryx-3.2.3-bypass.apk`: `6ac2d8c9c12cc52eed6a0982deda5249e94c2893a51274999463210de277352b`
+- `Leostryx-3.2.3-source.zip`: `6ab032477fba4165d88ef4fab52f75cbd202b9381e097fa10d5eb36d9145835b`
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+- **Full-screen built-in CodeMirror 6 IDE editor** (`agy_code_editor.js`, `agy_codemirror.js`, `agy_paths.js`, `agy_tools.sh`):
+  - added a **`</>`** button in the Artifacts top toolbar opening a full-screen editor with a top header (Exit `←`, Explorer toggle, file path, unsaved dot `●`, Save), open file tabs, slide-out file explorer (folders, filter, recent files, `+` new file), and bottom toolbar (Undo/Redo, Find & Replace, Go to line `:N`, Word wrap, `A−`/`A+` font size, live `Ln, Col` + language status bar);
+  - clicking `file.ext:line[:col]` or a Python traceback in chat or `.agy-t-log` resolves the path (including short names like `MainActivity.kt:42`), previews surrounding lines, and opens the file at that line and column with syntax highlighting (JS/TS, Java/Kotlin/Gradle, Python, JSON, XML/HTML, CSS, C/C++, Markdown, Rust), line numbers, error-line highlighting, `Ctrl+S`, and atomic save.
+- **Separate "On success" and "On error" GIFs & sounds in Settings → Appearance** (`agy_fun_notify.js`):
+  - all 9 bundled GIFs (5 success + 4 error: `Facepalm`, `Gosling`, `Misha`, `Dunk`) normalized to a clean rectangular **240×150** format with all text and watermarks removed;
+  - added **`🏆 Excellent`** success sound and 4 error sounds (**`🤖 Terminated`**, **`🪟 WinXP`**, **`❗ MGS`**, **`🎺 SpongeBob`**);
+  - both modes support picking custom GIF and audio files from the device (stored in IndexedDB `agyFunMedia`, filename badge, reset, separate preview buttons);
+  - automatically plays the error GIF and sound on network failures, RPC/HTTP errors, rate limits, or error banners in chat.
+- **Compact diagnostics and utilities in the `☰` menu (Settings → Tools)** — each tool opens in its own compact modal window:
+  - **Environment health**: Check all runs `status` followed by `verify all`; shows pass/fail counts, failures first, and a copyable report without command output;
+  - **Project profiles (`project`)**: detects Android, Node.js, Python, Flutter, Rust, Go, and CMake projects, discovers projects in default folders, lists missing tools, reads Gradle/AGP pins from `.agy-toolchain` (taking priority over `gradle-wrapper.properties`), and warns about `noexec` on shared storage; Gradle switches and installs require confirmation;
+  - **Binary compatibility check (`bincheck`)**: pick via system file picker, Download chips, or manual path; inspects headers only (ELF32/64, `PT_INTERP`, shebang, PE/ZIP/DEX) without executing the file — reports architecture, loader (`bionic`/`glibc`/`static`), `+x`, and `noexec`;
+  - **Clean workspace cache (`cleanws`)**: scans and safely removes only caches and temporary files (`~/.npm`, `~/.cache/pip|jadx`, `tmp`/`cache`, old `agy-tools/job-*` logs, downloaded `.deb` archives) after confirmation; installed packages, SDK/NDK, Gradle/AGP caches, projects, and settings are never touched.
+
+### Changed
+- **Full-screen "Artifacts" window instead of a bottom sheet**:
+  - replaced the slide-up drawer with a dedicated full-screen window featuring an "Artifacts" header and a return-to-chat button using the same icon;
+  - matched header height to the chat header so the layout stays aligned when switching;
+  - preserved translucency, terminal themes, and the `</>` code editor button.
+- **`+` dropdown menu (Files / Review / Terminal)**:
+  - removed keyboard shortcut labels from "Open File" and "New Terminal" and narrowed the menu;
+  - aligned the menu's right edge with the `+` icon across all three tabs;
+  - removed the duplicate `+` next to the hamburger icon in the terminal row (new terminals remain available via the top `+` menu);
+  - applied the active terminal theme's colors (background, border, text, items) to popup menus while the terminal is active.
+- **System Back button and `Escape`**: closes an open `+` menu first, then the Artifacts window, before settings or chat history.
+
+### Fixed
+- **Artifacts responsiveness and the chat behind About (build 103; device testing pending)**: mount the editor button without waiting for polling, reduce periodic tab-text and terminal scans, and avoid unnecessary forced layout of background thinking blocks while About or changelog is open. These changes target tap latency and chat flickering; their effect has not yet been verified on Android.
+
+- **Artifacts window jiggle when tapping `+` and top buttons**: switched the dropdown to non-modal fixed positioning without stealing focus and pinned layout height while opening, eliminating UI jumps.
+- **"Open File" picker (`Search files...`)**: raised `z-index` above the Artifacts window so it no longer opens behind it in chat.
+- **Artifacts / files / review / terminal sidebar**: uses a ~90–92% opaque background (~8–10% transparency in dark, light, and OLED themes) above sticky diff/file headers; inside the terminal tab, inherits the active terminal theme's background, border, text, and accent colors.
+- **APK installation from popup/artifact**: resolves the real APK path on disk before calling the native `AgyTools.installApk()` bridge, with a clear message if missing.
+- **Tools screen**: disabled automatic re-verification of cached failures on mount (which blocked installs); refined header spacing and modal button styling.
+- **`verify jvm`**: native `agy-tools.sh` locates `AgyTruststore.java` in `$HOME/web`, runs each JDK with `LD_LIBRARY_PATH="$PREFIX/lib"` without `JAVA_TOOL_OPTIONS`/`JDK_JAVA_OPTIONS`/`_JAVA_OPTIONS`, and reports the real failure reason instead of `0 anchors`.
+- **Environment health report copy**: confirms successful copies and reveals a selectable field when Android WebView rejects clipboard writes.
+- **APK packaging & build**: derives the release version from `app/AndroidManifest.xml`; fixed alignment of uncompressed `.so` files (including `assets`) and verified ZIP integrity and v2/v3 signatures.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.2.3-standard.apk`: `48167e4637a4c312ae424105f896ced475a7e95221df8d2bc76ec836f6e662d6`
+- `Leostryx-3.2.3-bypass.apk`: `6ac2d8c9c12cc52eed6a0982deda5249e94c2893a51274999463210de277352b`
+- `Leostryx-3.2.3-source.zip`: `6ab032477fba4165d88ef4fab52f75cbd202b9381e097fa10d5eb36d9145835b`
+<!-- /EN -->
 
 ## v3.2.2 — 2026-12-05 (Stable Release, build 96: каталог «Инструменты», мобильная панель и темы терминала, пакеты pip и честный verify)
 

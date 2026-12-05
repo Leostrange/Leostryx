@@ -50,6 +50,8 @@ AGENTS="$PREFIX/etc/antigravity/AGENTS.md"
 AGY_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 TS_DIR="$PREFIX/etc/antigravity/truststore"
 TS_SRC="$AGY_SELF_DIR/AgyTruststore.java"
+# The native bridge stages only this shell script, not its sibling Java source.
+[ -f "$TS_SRC" ] || TS_SRC="$HOME/web/AgyTruststore.java"
 TS_OUT="$TS_DIR/cacerts.jks"
 
 say()  { printf '%s\n' "$*"; }
@@ -1742,6 +1744,13 @@ op_verify() {
     # the old check only proved a flagged shell could read some store, which is
     # why it stayed green while every real build failed with
     # "the trustAnchors parameter must be non-empty".
+    verify_jdk_java() (
+        # Direct JDK launch bypasses the runtime bridge, but still needs the
+        # native libraries from the Android userspace prefix.
+        export LD_LIBRARY_PATH="$PREFIX/lib"
+        unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS
+        "$@"
+    )
     verify_truststore() {
         local jdk ts spec n d bad=0 seen=0 line=""
         local -a jdks=()
@@ -1759,14 +1768,20 @@ op_verify() {
                 feedfeed) spec="JKS:-:$ts" ;;
                 *)        spec="PKCS12:changeit:$ts" ;;
             esac
-            if ts_compile; then
-                n="$(ts_java check "$spec" 2>/dev/null | sed -n 's/^@@entries \([0-9][0-9]*\)$/\1/p' | head -n1)"
-                d="$(env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS "$jdk/bin/java" -cp "$TS_DIR" AgyTruststore defcheck 2>/dev/null \
-                     | sed -n 's/.*anchors=\([0-9][0-9]*\).*/\1/p' | head -n1)"
-            else
-                n="$(keytool -list -keystore "$ts" -storepass changeit 2>/dev/null | grep -c trustedCertEntry)"
-                d="$n"
+            if ! ts_compile; then
+                echo "$(basename "$jdk"): cannot compile AgyTruststore probe"
+                return 1
             fi
+            if ! n="$(verify_jdk_java "$jdk/bin/java" -cp "$TS_DIR" AgyTruststore check "$spec" 2>&1)"; then
+                echo "$(basename "$jdk"): store probe failed: $(printf '%s\n' "$n" | grep -v '^Picked up ' | head -n1)"
+                bad=$((bad + 1)); continue
+            fi
+            n="$(printf '%s\n' "$n" | sed -n 's/^@@entries \([0-9][0-9]*\)$/\1/p' | head -n1)"
+            if ! d="$(verify_jdk_java "$jdk/bin/java" -cp "$TS_DIR" AgyTruststore defcheck 2>&1)"; then
+                echo "$(basename "$jdk"): flag-free probe failed: $(printf '%s\n' "$d" | head -n1)"
+                bad=$((bad + 1)); continue
+            fi
+            d="$(printf '%s\n' "$d" | sed -n 's/.*anchors=\([0-9][0-9]*\).*/\1/p' | head -n1)"
             if [ "${n:-0}" -lt 20 ] 2>/dev/null || [ "${d:-0}" -lt 20 ] 2>/dev/null; then
                 echo "$(basename "$jdk"): store holds ${n:-0} anchors, a flag-free JVM sees ${d:-0}"
                 bad=$((bad + 1))
@@ -1774,8 +1789,8 @@ op_verify() {
                 line="${line:+$line, }$(basename "$jdk") anchors=$n default=$d"
             fi
         done
+        [ "$bad" -eq 0 ] || return 1
         echo "truststore ok: $line"
-        [ "$bad" -eq 0 ]
     }
     verify_agp() {
         local v
@@ -4572,7 +4587,769 @@ print("@@JOBSTATE " + ("unknown" if unknown else "dead"))
 PYPROBE
 }
 
+op_project() {
+    # Read-only project profile inspector: detects Android/Python/Node.js/etc.,
+    # checks missing tools, and reads .agy-toolchain / gradle-wrapper.properties.
+    # Never modifies project files or switches toolchains.
+    local dir="${ARG:-}"
+    export PATH="$RB:$PREFIX/bin:/system/bin"
+    if [ -z "$dir" ] || [ "$dir" = "discover" ]; then
+        local root d sub
+        for root in "/storage/emulated/0/Leostryx Projects" "/storage/emulated/0/Documents" "$HOME/.gemini/antigravity-app/scratch" "$HOME/home"; do
+            [ -d "$root" ] || continue
+            for d in "$root"/*; do
+                [ -d "$d" ] || continue
+                if [ -f "$d/.agy-toolchain" ] || [ -f "$d/build.gradle" ] || [ -f "$d/build.gradle.kts" ] || \
+                   [ -f "$d/settings.gradle" ] || [ -f "$d/settings.gradle.kts" ] || [ -f "$d/app/AndroidManifest.xml" ] || \
+                   [ -f "$d/AndroidManifest.xml" ] || [ -f "$d/package.json" ] || [ -f "$d/pyproject.toml" ] || \
+                   [ -f "$d/requirements.txt" ] || [ -f "$d/pubspec.yaml" ] || [ -f "$d/Cargo.toml" ] || \
+                   [ -f "$d/go.mod" ] || [ -f "$d/CMakeLists.txt" ]; then
+                    say "@@project-candidate $d"
+                fi
+            done
+        done
+        say "@@done"
+        return 0
+    fi
+
+    [ -d "$dir" ] || fail "project directory not found: $dir"
+    local resolved
+    resolved="$(cd "$dir" 2>/dev/null && pwd)" || resolved="$dir"
+    say "@@project-dir $resolved"
+
+    local types="" is_android=0 is_gradle=0 is_node=0 is_py=0 is_flutter=0 is_rust=0 is_go=0 is_cmake=0
+    if [ -f "$resolved/build.gradle" ] || [ -f "$resolved/build.gradle.kts" ] || \
+       [ -f "$resolved/settings.gradle" ] || [ -f "$resolved/settings.gradle.kts" ] || \
+       [ -f "$resolved/gradle/wrapper/gradle-wrapper.properties" ] || [ -f "$resolved/.agy-toolchain" ]; then
+        is_android=1; is_gradle=1
+    fi
+    if [ -f "$resolved/AndroidManifest.xml" ] || [ -f "$resolved/app/AndroidManifest.xml" ] || \
+       [ -f "$resolved/app/src/main/AndroidManifest.xml" ]; then
+        is_android=1
+    fi
+    if [ -f "$resolved/package.json" ] || [ -f "$resolved/tsconfig.json" ] || [ -f "$resolved/pnpm-lock.yaml" ]; then
+        is_node=1
+    fi
+    if [ -f "$resolved/pyproject.toml" ] || [ -f "$resolved/requirements.txt" ] || \
+       [ -f "$resolved/setup.py" ] || [ -f "$resolved/setup.cfg" ] || [ -f "$resolved/Pipfile" ]; then
+        is_py=1
+    fi
+    [ -f "$resolved/pubspec.yaml" ] && is_flutter=1
+    [ -f "$resolved/Cargo.toml" ] && is_rust=1
+    [ -f "$resolved/go.mod" ] && is_go=1
+    [ -f "$resolved/CMakeLists.txt" ] && is_cmake=1
+
+    [ "$is_android" -eq 1 ] && types="${types:+$types,}android"
+    [ "$is_node" -eq 1 ] && types="${types:+$types,}nodejs"
+    [ "$is_py" -eq 1 ] && types="${types:+$types,}python"
+    [ "$is_flutter" -eq 1 ] && types="${types:+$types,}flutter"
+    [ "$is_rust" -eq 1 ] && types="${types:+$types,}rust"
+    [ "$is_go" -eq 1 ] && types="${types:+$types,}go"
+    [ "$is_cmake" -eq 1 ] && types="${types:+$types,}cmake"
+    say "@@project-type ${types:-unknown}"
+
+    local req_seen=" "
+    req_emit() { # item_id, ok_flag(0=ok,1=missing), label
+        case "$req_seen" in *" $1 "*) return 0 ;; esac
+        req_seen="$req_seen$1 "
+        if [ "$2" -eq 0 ]; then
+            say "@@project-req $1 ok $3"
+        else
+            say "@@project-req $1 missing $3"
+        fi
+    }
+
+    if [ "$is_android" -eq 1 ]; then
+        if [ -x "$PREFIX/lib/jvm/java-17-openjdk/bin/java" ] || [ -x "$PREFIX/lib/jvm/java-21-openjdk/bin/java" ] || command -v java >/dev/null 2>&1; then
+            req_emit openjdk-17 0 "OpenJDK"
+        else
+            req_emit openjdk-17 1 "OpenJDK"
+        fi
+        if [ "$is_gradle" -eq 1 ]; then
+            command -v gradle >/dev/null 2>&1 && req_emit gradle-auto 0 "Gradle" || req_emit gradle-auto 1 "Gradle"
+            if [ -f "$resolved/build.gradle" ] || [ -f "$resolved/build.gradle.kts" ]; then
+                if [ -d "$SDK/platforms" ] && [ -n "$(ls -A "$SDK/platforms" 2>/dev/null)" ]; then
+                    req_emit "platforms;android-35" 0 "Android SDK"
+                else
+                    req_emit "platforms;android-35" 1 "Android SDK"
+                fi
+            fi
+        fi
+        command -v aapt2 >/dev/null 2>&1 && req_emit aapt2 0 "aapt2" || req_emit aapt2 1 "aapt2"
+        command -v zipalign >/dev/null 2>&1 && req_emit aapt 0 "zipalign" || req_emit aapt 1 "zipalign"
+        command -v apksigner >/dev/null 2>&1 && req_emit apksigner 0 "apksigner" || req_emit apksigner 1 "apksigner"
+    fi
+    if [ "$is_node" -eq 1 ]; then
+        command -v node >/dev/null 2>&1 && req_emit nodejs-lts 0 "Node.js" || req_emit nodejs-lts 1 "Node.js"
+        if [ -f "$resolved/pnpm-lock.yaml" ]; then
+            command -v pnpm >/dev/null 2>&1 && req_emit pnpm 0 "pnpm" || req_emit pnpm 1 "pnpm"
+        fi
+        if [ -f "$resolved/tsconfig.json" ]; then
+            command -v tsc >/dev/null 2>&1 && req_emit typescript 0 "TypeScript (tsc)" || req_emit typescript 1 "TypeScript (tsc)"
+        fi
+    fi
+    if [ "$is_py" -eq 1 ]; then
+        if command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1; then
+            req_emit python 0 "Python 3"
+        else
+            req_emit python 1 "Python 3"
+        fi
+    fi
+    if [ "$is_flutter" -eq 1 ]; then
+        [ -x "$HOME/flutter_sdk/bin/flutter" ] && req_emit flutter-sdk 0 "Flutter SDK" || req_emit flutter-sdk 1 "Flutter SDK"
+    fi
+    if [ "$is_rust" -eq 1 ]; then
+        command -v rustc >/dev/null 2>&1 && req_emit rust 0 "Rust (rustc)" || req_emit rust 1 "Rust (rustc)"
+    fi
+    if [ "$is_go" -eq 1 ]; then
+        command -v go >/dev/null 2>&1 && req_emit golang 0 "Go" || req_emit golang 1 "Go"
+    fi
+    if [ "$is_cmake" -eq 1 ]; then
+        command -v cmake >/dev/null 2>&1 && req_emit cmake 0 "CMake" || req_emit cmake 1 "CMake"
+        command -v clang >/dev/null 2>&1 && req_emit clang 0 "Clang / LLVM" || req_emit clang 1 "Clang / LLVM"
+    fi
+
+    # Gradle & AGP pinning (priority: .agy-toolchain -> gradle-wrapper.properties)
+    local req_gradle="" gradle_src="-" active_gradle="" gradle_state="none"
+    if [ -r "$resolved/.agy-toolchain" ]; then
+        req_gradle="$(sed -n 's/^[[:space:]]*gradle[[:space:]]*=[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$resolved/.agy-toolchain" 2>/dev/null | head -n1)"
+        [ -n "$req_gradle" ] && gradle_src="toolchain"
+    fi
+    if [ -z "$req_gradle" ] && [ -r "$resolved/gradle/wrapper/gradle-wrapper.properties" ]; then
+        req_gradle="$(sed -n 's|^distributionUrl=.*gradle-\([0-9][0-9.]*\)-.*zip$|\1|p' "$resolved/gradle/wrapper/gradle-wrapper.properties" 2>/dev/null | head -n1)"
+        [ -n "$req_gradle" ] && gradle_src="wrapper"
+    fi
+    if [ -L "$PREFIX/bin/gradle" ]; then
+        active_gradle="$(readlink "$PREFIX/bin/gradle" 2>/dev/null | sed -n 's|.*/gradle-\([0-9][0-9.]*\)/bin/gradle$|\1|p')"
+    fi
+    if [ -n "$req_gradle" ]; then
+        if [ "$req_gradle" = "$active_gradle" ]; then
+            gradle_state="ok"
+        elif [ -x "$GRDIST/gradle-$req_gradle/bin/gradle" ]; then
+            gradle_state="cached"
+        else
+            gradle_state="missing"
+        fi
+    fi
+    say "@@project-gradle ${req_gradle:--} ${active_gradle:--} $gradle_state $gradle_src"
+
+    local req_agp="" active_agp="" agp_state="none"
+    if [ -r "$resolved/.agy-toolchain" ]; then
+        req_agp="$(sed -n 's/^[[:space:]]*agp[[:space:]]*=[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$resolved/.agy-toolchain" 2>/dev/null | head -n1)"
+    fi
+    if [ -z "$req_agp" ]; then
+        req_agp="$(AGY_PROJECT_DIR="$resolved" agp_pick_auto 2>/dev/null || true)"
+        # Only report AGP if the project actually declares one (not global fallback)
+        if [ ! -r "$resolved/build.gradle" ] && [ ! -r "$resolved/build.gradle.kts" ] && [ ! -r "$resolved/gradle/libs.versions.toml" ]; then
+            req_agp=""
+        fi
+    fi
+    active_agp="$(agp_read_state 2>/dev/null || true)"
+    if [ -n "$req_agp" ]; then
+        if [ "$req_agp" = "$active_agp" ]; then
+            agp_state="ok"
+        elif [ -d "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/gradle/$req_agp" ]; then
+            agp_state="cached"
+        else
+            agp_state="missing"
+        fi
+    fi
+    say "@@project-agp ${req_agp:--} ${active_agp:--} $agp_state"
+
+    case "$resolved" in
+        /storage/emulated/0*|/sdcard*)
+            say "@@project-note noexec" ;;
+    esac
+    say "@@done"
+}
+
+op_fileline() {
+    # Read-only lookup for error-to-editor jump: ARG="<line>|<project_dir>|<raw_path>"
+    local raw="${ARG:-}" line proj path resolved=""
+    line="${raw%%|*}"
+    raw="${raw#*|}"
+    proj="${raw%%|*}"
+    path="${raw#*|}"
+    case "$line" in ''|*[!0-9]*) line=1 ;; esac
+    [ "$line" -ge 1 ] 2>/dev/null || line=1
+    [ -n "$path" ] || fail "missing file path"
+
+    if [ -f "$path" ]; then
+        resolved="$path"
+    else
+        local clean_rel="${path#./}" base root found=""
+        for root in "$proj" "/storage/emulated/0/Leostryx Projects/Leostryx-repo" "/storage/emulated/0/Documents"; do
+            [ -n "$root" ] && [ -d "$root" ] || continue
+            if [ -f "$root/$clean_rel" ]; then
+                resolved="$root/$clean_rel"
+                break
+            fi
+        done
+        if [ -z "$resolved" ]; then
+            base="$(basename "$clean_rel")"
+            for root in "$proj" "/storage/emulated/0/Leostryx Projects/Leostryx-repo"; do
+                [ -n "$root" ] && [ -d "$root" ] || continue
+                found="$(find "$root" -maxdepth 10 \( -name .git -o -name node_modules -o -name build -o -name dist \) -prune -o -type f -name "$base" -print 2>/dev/null | head -n1)"
+                if [ -n "$found" ] && [ -f "$found" ]; then
+                    resolved="$found"
+                    break
+                fi
+            done
+        fi
+    fi
+
+    [ -n "$resolved" ] && [ -f "$resolved" ] || fail "file not found: $path"
+    resolved="$(cd "$(dirname "$resolved")" 2>/dev/null && printf '%s/%s' "$(pwd)" "$(basename "$resolved")")" || :
+    local total start end
+    total="$(wc -l < "$resolved" 2>/dev/null | tr -d ' \n')"
+    [ -n "$total" ] || total=0
+    start=$((line - 12)); [ "$start" -lt 1 ] && start=1
+    end=$((line + 12))
+    say "@@file-resolved $resolved"
+    say "@@file-line $line"
+    say "@@file-total $total"
+    awk -v s="$start" -v e="$end" 'NR>=s && NR<=e { printf "@@file-ctx %d %s\n", NR, $0 }' "$resolved" 2>/dev/null || true
+    say "@@done"
+}
+
+op_bincheck() {
+    # Read-only binary compatibility inspector: reads headers only, NEVER executes target.
+    local path="${ARG:-}"
+    export PATH="$RB:$PREFIX/bin:/system/bin"
+    if [ -z "$path" ] || [ "$path" = "discover" ]; then
+        python3 - <<'PYDISC'
+import os, pathlib
+dl = pathlib.Path("/storage/emulated/0/Download")
+skip_ext = {".mp4",".mkv",".avi",".mov",".mp3",".wav",".flac",".ogg",".png",".jpg",".jpeg",".webp",".gif",".pdf",".txt",".md",".json",".html",".xml",".novabackup",".docx",".xlsx",".pptx"}
+cands = []
+if dl.is_dir():
+    items = []
+    for p in dl.iterdir():
+        if not p.is_file() or p.name.startswith("."):
+            continue
+        if p.suffix.lower() in skip_ext:
+            continue
+        try:
+            items.append((p.stat().st_mtime, str(p)))
+        except OSError:
+            pass
+    items.sort(reverse=True)
+    for _, fp in items[:10]:
+        cands.append(fp)
+for fp in cands:
+    print("@@bin-candidate " + fp)
+print("@@done")
+PYDISC
+        return 0
+    fi
+    [ -f "$path" ] || fail "file not found: $path"
+    python3 - "$path" <<'PYBIN'
+import os, stat, struct, sys
+
+path = sys.argv[1]
+real = os.path.realpath(path)
+st = os.stat(real)
+has_exec = bool(st.st_mode & 0o111)
+
+# Check mountpoint noexec via /proc/mounts (best match by longest mount prefix)
+noexec = real.startswith("/storage/emulated/0") or real.startswith("/sdcard")
+try:
+    best_len = -1
+    with open("/proc/mounts", "r", encoding="utf-8", errors="ignore") as mf:
+        for line in mf:
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            mp, opts = parts[1], parts[3].split(",")
+            if real == mp or real.startswith(mp.rstrip("/") + "/"):
+                if len(mp) > best_len:
+                    best_len = len(mp)
+                    noexec = "noexec" in opts
+except OSError:
+    pass
+
+with open(real, "rb") as f:
+    head = f.read(4096)
+
+kind = "unknown"
+arch = "-"
+loader = "-"
+verdict = "warn"
+reason = "unknown file format"
+
+MACHINES = {
+    3: "x86 (32-bit)",
+    40: "ARM (32-bit)",
+    62: "x86_64",
+    183: "ARM64 (aarch64)",
+    243: "RISC-V",
+}
+
+if head.startswith(b"\x7fELF") and len(head) >= 52:
+    ei_class = head[4]  # 1=32-bit, 2=64-bit
+    ei_data = head[5]   # 1=LE, 2=BE
+    endian = "<" if ei_data == 1 else ">"
+    kind = "ELF 64-bit" if ei_class == 2 else "ELF 32-bit"
+    e_machine = struct.unpack_from(endian + "H", head, 18)[0]
+    arch = MACHINES.get(e_machine, f"ELF machine {e_machine}")
+
+    # Parse program headers to locate PT_INTERP (type == 3)
+    interp = ""
+    try:
+        if ei_class == 2 and len(head) >= 64:
+            e_phoff = struct.unpack_from(endian + "Q", head, 32)[0]
+            e_phentsize = struct.unpack_from(endian + "H", head, 54)[0]
+            e_phnum = struct.unpack_from(endian + "H", head, 56)[0]
+            with open(real, "rb") as f:
+                f.seek(e_phoff)
+                ph_data = f.read(e_phentsize * min(e_phnum, 64))
+                for i in range(min(e_phnum, 64)):
+                    off = i * e_phentsize
+                    if off + 40 > len(ph_data):
+                        break
+                    p_type = struct.unpack_from(endian + "I", ph_data, off)[0]
+                    if p_type == 3:  # PT_INTERP
+                        p_offset = struct.unpack_from(endian + "Q", ph_data, off + 8)[0]
+                        p_filesz = struct.unpack_from(endian + "Q", ph_data, off + 32)[0]
+                        f.seek(p_offset)
+                        interp = f.read(min(p_filesz, 256)).split(b"\x00", 1)[0].decode("utf-8", "replace")
+                        break
+        elif ei_class == 1 and len(head) >= 52:
+            e_phoff = struct.unpack_from(endian + "I", head, 28)[0]
+            e_phentsize = struct.unpack_from(endian + "H", head, 42)[0]
+            e_phnum = struct.unpack_from(endian + "H", head, 44)[0]
+            with open(real, "rb") as f:
+                f.seek(e_phoff)
+                ph_data = f.read(e_phentsize * min(e_phnum, 64))
+                for i in range(min(e_phnum, 64)):
+                    off = i * e_phentsize
+                    if off + 20 > len(ph_data):
+                        break
+                    p_type = struct.unpack_from(endian + "I", ph_data, off)[0]
+                    if p_type == 3:
+                        p_offset = struct.unpack_from(endian + "I", ph_data, off + 4)[0]
+                        p_filesz = struct.unpack_from(endian + "I", ph_data, off + 16)[0]
+                        f.seek(p_offset)
+                        interp = f.read(min(p_filesz, 256)).split(b"\x00", 1)[0].decode("utf-8", "replace")
+                        break
+    except OSError:
+        pass
+
+    if not interp:
+        loader = "static"
+    else:
+        loader = interp
+
+    if e_machine != 183:
+        verdict = "incompatible"
+        reason = f"architecture {arch} does not match ARM64 (aarch64)"
+    elif interp and ("ld-linux" in interp or "glibc" in interp or "ld-musl" in interp):
+        verdict = "incompatible"
+        reason = f"non-Android loader ({interp}); Android requires bionic (/system/bin/linker64) or static"
+    elif interp and not interp.startswith("/system/bin/linker"):
+        verdict = "incompatible"
+        reason = f"unsupported loader ({interp})"
+    elif noexec:
+        verdict = "warn"
+        reason = "ARM64 bionic/static binary, but shared storage is mounted noexec (copy to $HOME or $PREFIX/bin)"
+    elif not has_exec:
+        verdict = "warn"
+        reason = "compatible ARM64 binary, but missing +x permission (chmod +x)"
+    else:
+        verdict = "ok"
+        reason = "compatible ARM64 binary ready to run"
+elif head.startswith(b"#!"):
+    first = head.splitlines()[0][2:].decode("utf-8", "replace").strip()
+    kind = "script"
+    arch = "text/script"
+    loader = first or "-"
+    interp_bin = first.split()[0] if first else ""
+    if interp_bin and not os.path.exists(interp_bin):
+        verdict = "warn"
+        reason = f"shebang interpreter not found ({interp_bin}); run via bash/python or agy-fix-paths"
+    elif noexec:
+        verdict = "warn"
+        reason = "script on noexec storage; invoke explicitly via bash/python"
+    else:
+        verdict = "ok"
+        reason = "script with valid interpreter"
+elif head.startswith(b"MZ"):
+    kind = "Windows PE"
+    arch = "Windows"
+    verdict = "incompatible"
+    reason = "Windows executable cannot run natively on Android"
+elif head.startswith(b"PK\x03\x04"):
+    kind = "ZIP/APK archive"
+    arch = "archive"
+    verdict = "warn"
+    reason = "archive file, not a direct native binary"
+elif head.startswith(b"dex\n"):
+    kind = "Android DEX"
+    arch = "Dalvik/ART"
+    verdict = "warn"
+    reason = "DEX bytecode, not a native executable"
+
+print(f"@@bin-path {real}")
+print(f"@@bin-kind {kind}")
+print(f"@@bin-arch {arch}")
+print(f"@@bin-loader {loader}")
+print(f"@@bin-noexec {'yes' if noexec else 'no'}")
+print(f"@@bin-exec {'yes' if has_exec else 'no'}")
+print(f"@@bin-verdict {verdict} {reason}")
+print("@@done")
+PYBIN
+}
+
+op_fileread() {
+    # Read-only file loader for the built-in quick editor (files <= 256 KiB).
+    local path="${ARG:-}"
+    [ -n "$path" ] || fail "missing file path"
+    [ -f "$path" ] || fail "file not found: $path"
+    export PATH="$RB:$PREFIX/bin:/system/bin"
+    python3 - "$path" <<'PYREAD'
+import base64, os, sys
+p = os.path.realpath(sys.argv[1])
+sz = os.path.getsize(p)
+if sz > 262144:
+    print(f"@@error file too large for quick editor ({sz} bytes, max 256 KiB)")
+    sys.exit(1)
+with open(p, "rb") as f:
+    raw = f.read()
+if b"\x00" in raw[:4096]:
+    print("@@error binary file cannot be opened in text editor")
+    sys.exit(1)
+b64 = base64.b64encode(raw).decode("ascii")
+print(f"@@file-resolved {p}")
+for i in range(0, len(b64), 4000):
+    print("@@file-b64 " + b64[i:i+4000])
+print("@@done")
+PYREAD
+}
+
+op_filesave() {
+    # Atomic save for the built-in quick editor: ARG="<path>|<base64>"
+    local raw="${ARG:-}" path b64
+    path="${raw%%|*}"
+    b64="${raw#*|}"
+    [ -n "$path" ] && [ "$path" != "$raw" ] || fail "invalid save payload"
+    export PATH="$RB:$PREFIX/bin:/system/bin"
+    python3 - "$path" "$b64" <<'PYSAVE'
+import base64, os, sys, tempfile
+p = os.path.realpath(sys.argv[1])
+data = base64.b64decode(sys.argv[2])
+d = os.path.dirname(p)
+fd, tmp = tempfile.mkstemp(prefix=".agy-edit-", dir=d)
+try:
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(tmp, p)
+except Exception:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise
+print(f"@@file-saved {p} {len(data)}")
+print("@@done")
+PYSAVE
+}
+
+op_cleanws() {
+    # Safe workspace cache scanner & cleaner: ARG="scan" (default, read-only) or "run" (clean).
+    # Never touches installed packages ($PREFIX/bin, $PREFIX/lib), SDK/NDK, Gradle/AGP caches,
+    # user projects, or app settings.
+    local mode="${ARG:-scan}"
+    case "$mode" in
+        scan|run) ;;
+        *) mode="scan" ;;
+    esac
+    export PATH="$RB:$PREFIX/bin:/system/bin"
+    python3 - "$mode" "${AGY_CLEANWS_HOME:-$HOME}" "${AGY_CLEANWS_PREFIX:-$PREFIX}" "${JOB_DIR:-}" <<'PYCLEAN'
+import os, shutil, sys, time
+
+mode, home, prefix, cur_job = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+cur_job_real = os.path.realpath(cur_job) if cur_job else ""
+
+def safe_stat_size(path):
+    try:
+        st = os.lstat(path)
+        return st.st_size if not os.path.isdir(path) else 0
+    except OSError:
+        return 0
+
+def dir_stats(path):
+    total = 0
+    count = 0
+    if not os.path.exists(path):
+        return 0, 0
+    if os.path.isfile(path) or os.path.islink(path):
+        return safe_stat_size(path), 1
+    for root, dirs, files in os.walk(path, followlinks=False):
+        for fn in files:
+            fp = os.path.join(root, fn)
+            total += safe_stat_size(fp)
+            count += 1
+    return total, count
+
+def clear_dir_contents(path):
+    if not os.path.isdir(path):
+        return
+    for name in os.listdir(path):
+        fp = os.path.join(path, name)
+        try:
+            if os.path.islink(fp) or os.path.isfile(fp):
+                os.unlink(fp)
+            elif os.path.isdir(fp):
+                shutil.rmtree(fp, ignore_errors=True)
+        except OSError:
+            pass
+
+def list_old_jobs():
+    base = os.path.join(home, "agy-tools")
+    out = []
+    if not os.path.isdir(base):
+        return out
+    now = time.time()
+    for name in os.listdir(base):
+        if not name.startswith("job-"):
+            continue
+        fp = os.path.join(base, name)
+        if not os.path.isdir(fp):
+            continue
+        if cur_job_real and os.path.realpath(fp) == cur_job_real:
+            continue
+        # Skip jobs modified in the last 10 seconds (likely currently running)
+        try:
+            if (now - os.path.getmtime(fp)) < 10:
+                continue
+        except OSError:
+            continue
+        out.append(fp)
+    return out
+
+def list_pkg_archives():
+    out = []
+    for base in (os.path.join(prefix, "var", "cache", "apt", "archives"),
+                 os.path.join(prefix, "var", "cache", "pkg")):
+        if not os.path.isdir(base):
+            continue
+        for name in os.listdir(base):
+            if name.endswith(".deb") or name.endswith(".tmp"):
+                fp = os.path.join(base, name)
+                if os.path.isfile(fp):
+                    out.append(fp)
+    return out
+
+def measure():
+    cats = []
+    # 1. npm cache
+    b, c = 0, 0
+    for p in (os.path.join(home, ".npm", "_cacache"),
+              os.path.join(home, ".npm", "_logs"),
+              os.path.join(home, ".npm", "_npx")):
+        sb, sc = dir_stats(p); b += sb; c += sc
+    cats.append(("npm", b, c))
+
+    # 2. pip & jadx cache
+    b, c = 0, 0
+    for p in (os.path.join(home, ".cache", "pip"),
+              os.path.join(home, ".cache", "jadx")):
+        sb, sc = dir_stats(p); b += sb; c += sc
+    cats.append(("pip", b, c))
+
+    # 3. temp dirs
+    b, c = 0, 0
+    for p in (os.path.join(home, "tmp"),
+              os.path.join(home, "cache"),
+              os.path.join(home, ".gemini", "tmp"),
+              os.path.join(prefix, "tmp")):
+        sb, sc = dir_stats(p); b += sb; c += sc
+    cats.append(("tmp", b, c))
+
+    # 4. old tool job logs
+    b, c = 0, 0
+    jobs = list_old_jobs()
+    for p in jobs:
+        sb, sc = dir_stats(p); b += sb; c += 1
+    cats.append(("jobs", b, c))
+
+    # 5. downloaded .deb archives
+    b, c = 0, 0
+    debs = list_pkg_archives()
+    for p in debs:
+        b += safe_stat_size(p); c += 1
+    cats.append(("pkg", b, c))
+
+    return cats
+
+before = measure()
+before_total = sum(x[1] for x in before)
+
+if mode == "run":
+    for p in (os.path.join(home, ".npm", "_cacache"),
+              os.path.join(home, ".npm", "_logs"),
+              os.path.join(home, ".npm", "_npx"),
+              os.path.join(home, ".cache", "pip"),
+              os.path.join(home, ".cache", "jadx"),
+              os.path.join(home, "tmp"),
+              os.path.join(home, "cache"),
+              os.path.join(home, ".gemini", "tmp"),
+              os.path.join(prefix, "tmp")):
+        clear_dir_contents(p)
+    for p in list_old_jobs():
+        shutil.rmtree(p, ignore_errors=True)
+    for p in list_pkg_archives():
+        try:
+            os.unlink(p)
+        except OSError:
+            pass
+    after = measure()
+    after_total = sum(x[1] for x in after)
+    freed = max(0, before_total - after_total)
+    print(f"@@cleanws-freed {freed}")
+    for cid, b, c in after:
+        print(f"@@cleanws-item {cid} {b} {c}")
+    print(f"@@cleanws-total {after_total}")
+else:
+    for cid, b, c in before:
+        print(f"@@cleanws-item {cid} {b} {c}")
+    print(f"@@cleanws-total {before_total}")
+print("@@done")
+PYCLEAN
+}
+
+op_apkresolve() {
+    # Resolve an APK filename or relative/absolute path to an existing file on disk.
+    # ARG="<project_hint>|<raw_path>"
+    local raw="${ARG:-}" proj target
+    proj="${raw%%|*}"
+    target="${raw#*|}"
+    if [ "$proj" = "$raw" ]; then
+        proj=""
+        target="$raw"
+    fi
+    [ -n "$target" ] || fail "missing apk path"
+    export PATH="$RB:$PREFIX/bin:/system/bin"
+    python3 - "$proj" "$target" <<'PYAPK'
+import os, sys
+
+proj, raw = sys.argv[1].strip(), sys.argv[2].strip()
+raw = raw.replace("file://", "")
+if raw.startswith("/sdcard"):
+    raw = "/storage/emulated/0" + raw[7:]
+
+def hit(p):
+    if p and os.path.isfile(p):
+        rp = os.path.realpath(p)
+        print(f"@@apk-resolved {rp}")
+        print("@@done")
+        sys.exit(0)
+
+hit(raw)
+
+rel = raw.lstrip("./")
+base = os.path.basename(raw)
+roots = []
+if proj and os.path.isdir(proj):
+    roots.append(proj)
+    roots.append(os.path.dirname(proj))
+roots.extend([
+    "/storage/emulated/0/Leostryx Projects",
+    "/storage/emulated/0/Leostryx Projects/Leostryx-repo/dist/signed",
+    "/storage/emulated/0/Leostryx Projects/Leostryx-repo",
+    "/storage/emulated/0/Download",
+    "/storage/emulated/0/Documents",
+    "/storage/emulated/0"
+])
+
+seen = set()
+for r in roots:
+    if not r or r in seen or not os.path.isdir(r):
+        continue
+    seen.add(r)
+    hit(os.path.join(r, rel))
+    hit(os.path.join(r, base))
+    hit(os.path.join(r, "dist", "signed", base))
+
+# Shallow search (max depth 3) inside primary roots by basename
+for r in [p for p in roots[:5] if p and os.path.isdir(p)]:
+    base_depth = r.rstrip("/").count("/")
+    for cur, dirs, files in os.walk(r):
+        if cur.rstrip("/").count("/") - base_depth >= 3:
+            dirs[:] = []
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "build", ".gradle")]
+        if base in files:
+            hit(os.path.join(cur, base))
+
+print(f"@@error APK not found: {raw}")
+sys.exit(1)
+PYAPK
+}
+
+op_filelist() {
+    # List directory entries for the built-in code editor file picker.
+    # ARG="<dir_path>" (optional; defaults to /storage/emulated/0/Leostryx Projects or /storage/emulated/0)
+    local dir="${ARG:-}"
+    export PATH="$RB:$PREFIX/bin:/system/bin"
+    python3 - "$dir" "$HOME" <<'PYFL'
+import os, sys
+
+raw, home = sys.argv[1].strip(), sys.argv[2]
+candidates = [
+    raw,
+    "/storage/emulated/0/Leostryx Projects",
+    "/storage/emulated/0/Documents",
+    "/storage/emulated/0",
+    home
+]
+target = ""
+for c in candidates:
+    if c and os.path.isdir(c):
+        target = os.path.realpath(c)
+        break
+if not target:
+    print("@@error Directory not found")
+    sys.exit(1)
+
+print(f"@@fl-dir {target}")
+parent = os.path.dirname(target)
+if parent and parent != target and (parent.startswith("/storage/emulated/0") or parent.startswith(home)):
+    print(f"@@fl-parent {parent}")
+
+dirs, files = [], []
+try:
+    for name in os.listdir(target):
+        if name in (".git", "node_modules", ".gradle", "__pycache__"):
+            continue
+        fp = os.path.join(target, name)
+        try:
+            if os.path.isdir(fp):
+                dirs.append(name)
+            elif os.path.isfile(fp):
+                files.append((name, os.path.getsize(fp)))
+        except OSError:
+            pass
+except OSError as e:
+    print(f"@@error {e}")
+    sys.exit(1)
+
+for d in sorted(dirs, key=lambda x: x.lower()):
+    print(f"@@fl-entry d 0 {d}")
+for fn, sz in sorted(files, key=lambda x: x[0].lower()):
+    print(f"@@fl-entry f {sz} {fn}")
+print("@@done")
+PYFL
+}
+
 case "$OP" in
+    filelist)       op_filelist ;;
+    apkresolve)     op_apkresolve ;;
+    cleanws)        op_cleanws ;;
+    project)        op_project ;;
+    fileline)       op_fileline ;;
+    fileread)       op_fileread ;;
+    filesave)       op_filesave ;;
+    bincheck)       op_bincheck ;;
     jobprobe)       op_jobprobe ;;
     power)          op_power ;;      # AGY-POWER
     termopen)       op_termopen ;;

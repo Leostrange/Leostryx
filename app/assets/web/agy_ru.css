@@ -212,6 +212,10 @@ html[data-base-ui-scroll-locked] {
   overflow-y: hidden !important;
   overflow-x: hidden !important;
 }
+html[data-base-ui-scroll-locked] body {
+  position: static !important;
+  top: 0 !important;
+}
 
 /* Compact menus & Glass Popovers (Задачи 1 и 2) */
 [data-testid="bottom-sheet"].agy-compact-sheet {
@@ -473,7 +477,7 @@ html[data-base-ui-scroll-locked] {
   #agy-subagents-popover,
   #typeahead-menu,
   #agy-font-dropdown
-) :is(div, ul, section, header, nav, main, footer, span, td):not([role="menu"]):not([role="menuitem"]):not([role="option"]):not([role="menuitemradio"]):not([role="menuitemcheckbox"]):not([data-testid="model-selector-item"]):not([class*="badge"]):not([class*="tag"]):not([data-active="true"]):not(.agy-pv-opt):not(.agy-pv-ddlist):not(.agy-compact-ddlist):not(.agy-themed-menu):not(.agy-t-bar):not([class*="bg-"] > button):not(button):not([style*="background"]):not([style*="background-color"]):not([data-color]):not([data-color-value]):not(.color-swatch):not([class*="swatch"]):not([class*="picker"]) {
+) :is(div, ul, section, header, nav, main, footer, span, td):not([data-testid="in-tab-sidebar-overlay"]):not([role="menu"]):not([role="menuitem"]):not([role="option"]):not([role="menuitemradio"]):not([role="menuitemcheckbox"]):not([data-testid="model-selector-item"]):not([class*="badge"]):not([class*="tag"]):not([data-active="true"]):not(.agy-pv-opt):not(.agy-pv-ddlist):not(.agy-compact-ddlist):not(.agy-themed-menu):not(.agy-t-bar):not([class*="bg-"] > button):not(button):not([style*="background"]):not([style*="background-color"]):not([data-color]):not([data-color-value]):not(.color-swatch):not([class*="swatch"]):not([class*="picker"]) {
   background-color: transparent !important;
   background: transparent !important;
   backdrop-filter: none !important;
@@ -554,7 +558,7 @@ html[data-base-ui-scroll-locked] {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-[data-testid="bottom-sheet"] div:not([data-testid="model-selector-item"]):not([data-testid="model-selector-effort-group"]) {
+[data-testid="bottom-sheet"] div:not([data-testid="in-tab-sidebar-overlay"]):not([data-testid="model-selector-item"]):not([data-testid="model-selector-effort-group"]) {
   background-color: transparent !important;
 }
 
@@ -1185,16 +1189,19 @@ body.light #agy-ctx-popup {
 
 /* Settings › Tools (agy_tools.js) */
 .agy-tools { padding: 12px 16px 24px; color: var(--foreground); font-size: 13px; }
-.agy-tools .agy-t-title { font-size: 18px; font-weight: 600; margin: 4px 0 6px; }
-.agy-tools .agy-t-sub, .agy-tools .agy-t-note { color: var(--muted-foreground, #888); font-size: 12.5px; line-height: 1.4; }
+.agy-tools .agy-t-head { margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border, rgba(127,127,127,.18)); }
+.agy-tools .agy-t-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.agy-tools .agy-t-title { font-size: 18px; font-weight: 600; margin: 0; line-height: 1.25; }
+.agy-tools .agy-t-sub, .agy-tools .agy-t-note { color: var(--muted-foreground, #888); font-size: 12.5px; line-height: 1.45; }
 .agy-tools .agy-t-note { margin: -2px 0 8px; }
-.agy-tools .agy-t-actions { display: flex; gap: 8px; margin: 12px 0 4px; }
+.agy-tools .agy-t-actions { display: flex; gap: 8px; margin: 14px 0 0; }
+.agy-tools .agy-t-actions button { flex: 1 1 0; padding: 9px 10px; line-height: 1.3; }
 .agy-tools button { font: inherit; color: inherit; cursor: pointer; border: 0; border-radius: 8px; padding: 6px 12px;
   background: color-mix(in srgb, var(--foreground, #888) 10%, transparent); }
 .agy-tools button:disabled { opacity: .45; cursor: default; }
 .agy-tools .agy-t-btn { background: var(--primary, #0b84ff); color: var(--primary-foreground, #fff); white-space: nowrap; flex-shrink: 0; }
 .agy-tools .agy-t-btn.sec { background: color-mix(in srgb, var(--foreground, #888) 10%, transparent); color: inherit; }
-.agy-tools .agy-t-sec { margin: 18px 0 8px; font-weight: 600; font-size: 14px; }
+.agy-tools .agy-t-sec { margin: 20px 0 10px; font-weight: 600; font-size: 14px; }
 .agy-tools .agy-t-group, .agy-tools .agy-t-card { border: 1px solid var(--border, rgba(127,127,127,.3)); border-radius: 12px; }
 .agy-tools .agy-t-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; }
 .agy-tools .agy-t-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; }
@@ -2484,3 +2491,89 @@ html.light .agy-providers .agy-pv-row .agy-pv-btn {
 /* Keep deletion confirmations above the sidebar and its floating menus. */
 .agy-delete-layer { z-index: 12000 !important; }
 .agy-delete-layer [role="dialog"] { pointer-events: auto !important; }
+
+/* In-tab sidebar drawer (Artifacts / Review / Terminal / Workspace files):
+   ~10% transparency (90% opaque) and z-index above sticky diff/file headers
+   so background text never renders on top of the sidebar. */
+html body [data-testid="in-tab-sidebar-overlay"],
+[data-testid="bottom-sheet"] [data-testid="in-tab-sidebar-overlay"],
+[role="dialog"] [data-testid="in-tab-sidebar-overlay"] {
+  z-index: 80 !important;
+  background: color-mix(in srgb, var(--agy-glass-surface-opaque, var(--card, #1c1e26)) 92%, transparent) !important;
+  background-color: color-mix(in srgb, var(--agy-glass-surface-opaque, var(--card, #1c1e26)) 92%, transparent) !important;
+  border-left: 1px solid var(--agy-glass-border, var(--border)) !important;
+  box-shadow: -10px 0 32px rgba(0, 0, 0, 0.55) !important;
+  isolation: isolate !important;
+}
+[data-testid="in-tab-sidebar-overlay"] > div,
+[data-testid="in-tab-sidebar-overlay"] .bg-background {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html.light [data-testid="in-tab-sidebar-overlay"],
+body.theme-light [data-testid="in-tab-sidebar-overlay"],
+body.light [data-testid="in-tab-sidebar-overlay"],
+html.light [data-testid="bottom-sheet"] [data-testid="in-tab-sidebar-overlay"] {
+  background: color-mix(in srgb, #ffffff 92%, transparent) !important;
+  background-color: color-mix(in srgb, #ffffff 92%, transparent) !important;
+}
+html.theme-oled [data-testid="in-tab-sidebar-overlay"],
+body.theme-oled [data-testid="in-tab-sidebar-overlay"],
+html.theme-oled [data-testid="bottom-sheet"] [data-testid="in-tab-sidebar-overlay"] {
+  background: color-mix(in srgb, #000000 94%, transparent) !important;
+  background-color: color-mix(in srgb, #000000 94%, transparent) !important;
+}
+
+/* Keep the Artifacts / Files / Terminal drawer rock-steady when idle so tapping
+   top buttons or opening menus never triggers transform jiggle. */
+.aux-drawer-popup:not([data-starting-style]):not([data-ending-style]):not([data-swiping]),
+.aux-drawer-popup:has([data-testid="aux-panel-plus-dropdown-trigger"][data-popup-open]):not([data-starting-style]):not([data-ending-style]) {
+  transform: translateY(0px) !important;
+  transition: none !important;
+}
+
+/* Keep the measured height through the brief plus-menu opening reflow. */
+.aux-drawer-popup.agy-aux-plus-opening:not([data-starting-style]):not([data-ending-style]) {
+  box-sizing: border-box !important;
+  height: var(--agy-aux-plus-height) !important;
+  min-height: var(--agy-aux-plus-height) !important;
+  max-height: var(--agy-aux-plus-height) !important;
+  transform: translateY(0) !important;
+  transition: none !important;
+}
+
+/* Command Palette ("Открыть файл" / "Search files...") must render ABOVE the
+   aux-pane drawer (z-index 6000) instead of behind it in chat. */
+.fixed:has(input[placeholder*="Search"]),
+.fixed:has(input[placeholder*="Поиск"]),
+[class*="z-"]:has(> div input[placeholder*="Search"]),
+[class*="z-"]:has(> div input[placeholder*="Поиск"]),
+[role="dialog"]:has(input[placeholder*="Search"]),
+[role="dialog"]:has(input[placeholder*="Поиск"]),
+[data-radix-dialog-content]:has(input[placeholder*="Search"]),
+[data-radix-dialog-content]:has(input[placeholder*="Поиск"]) {
+  z-index: 6500 !important;
+}
+[data-base-ui-inert]:has(+ [role="dialog"] input[placeholder*="Search"]),
+[data-base-ui-inert]:has(+ [role="dialog"] input[placeholder*="Поиск"]) {
+  z-index: 6499 !important;
+}
+
+
+
+/* Artifacts as a separate full-screen window, without the draggable drawer. */
+.agy-aux-full-window { position: fixed !important; inset: 0 !important; z-index: 5998 !important; width: 100% !important; height: 100% !important; max-height: 100% !important; box-sizing: border-box !important; flex-direction: column; overflow: hidden; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; transform: none !important; }
+.agy-aux-full-header { flex: none; box-sizing: border-box; height: calc(40px + env(safe-area-inset-top)); display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: env(safe-area-inset-top) 16px 0 8px; border-bottom: 1px solid var(--border, #454a60); color: var(--foreground, #e5e7eb); }
+.agy-aux-full-title { font-size: 15px; font-weight: 600; }
+.agy-aux-full-close { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 28px; line-height: 1; cursor: pointer; }
+.agy-aux-full-body { position: relative; display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; overflow: hidden; padding-bottom: env(safe-area-inset-bottom); }
+
+/* Preserve the original drawer's single translucent surface and terminal themes. */
+.agy-aux-full-window div:not([data-testid="in-tab-sidebar-overlay"]):not([data-testid="model-selector-item"]):not([data-testid="model-selector-effort-group"]) { background-color: transparent !important; }
+
+/* Compact artifacts menu, aligned to the right edge of its trigger. */
+.agy-aux-plus-menu { position: relative !important; right: 16px !important; width: max-content !important; min-width: 0 !important; max-width: calc(100vw - 32px) !important; }
+.agy-aux-plus-menu [role="menuitem"] { white-space: nowrap; }
+
+/* The artifacts plus already creates terminals. */
+.agy-aux-full-window [data-testid="terminal-add-button"] { display: none !important; }

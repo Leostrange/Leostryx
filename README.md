@@ -4,7 +4,7 @@
 
 Откройте проект на телефоне и опишите задачу в чате. Leostryx работает на базе Antigravity: агент может изменить код, запустить команду в терминале и собрать приложение прямо на Android. Выберите Gemini или подключите своего ИИ-провайдера.
 
-**Стабильный релиз · 3.2.2 · сборка 96**<br>
+**Стабильный релиз · 3.2.3 · сборка 103**<br>
 Android 8.0 и выше · ARM64
 
 - **[Скачать Standard APK][standard]** — основной вариант для Gemini и пользовательских провайдеров.
@@ -34,14 +34,14 @@ Android 8.0 и выше · ARM64
 
 </details>
 
-## Что нового в 3.2.2
+## Что нового в 3.2.3
 
-- **Пять новых групп в каталоге «Инструменты».** «Реверс-инжиниринг» (radare2, binwalk, capstone, dex2jar), «Терминал и редакторы» (tmux, neovim, micro, fzf, bat, eza), «Данные и форматы» (sqlite, litecli, yq, dasel, duckdb), «Сеть и удалённое управление» (mosh, autossh, rclone, cloudflared) и «Качество кода и git» (shellcheck, shfmt, ruff, gitleaks, lazygit, git-delta).
-- **Пресет «Реверс-инжиниринг».** radare2, binwalk, capstone и dex2jar одной кнопкой.
-- **Пакеты pip.** ropper, ropgadget и pwntools ставятся из PyPI прямо из каталога: статус определяется по `*.dist-info`, без запуска интерпретатора.
-- **Честный verify.** Новые инструменты реально проверяются: shellcheck/shfmt/ruff прогоняют код, sqlite3 выполняет запрос, capstone и rasm2 дизассемблируют инструкцию, binwalk сканирует файл, pip-пакеты импортируются.
+- **Полноэкранный IDE-редактор кода (CodeMirror 6).** Кнопка `</>` в окне Артефактов открывает редактор с вкладками, проводником, поиском/заменой, переходом к строке и подсветкой синтаксиса; клик по `file:line[:col]` и traceback в чате открывает нужную строку.
+- **Полноценное окно «Артефакты» и меню `+`.** Выдвижная шторка заменена отдельным окном с выровненным заголовком, компактным меню `+`, темами терминала и исправленным позиционированием без скачков интерфейса.
+- **Раздельные гифки и звуки успеха и ошибки.** 9 единых гифок 240×150, звук `Excellent`, 4 звука ошибки, выбор своих медиа с устройства и автоматическое срабатывание при ошибках в чате.
+- **Компактная диагностика и утилиты в меню `☰`.** Здоровье окружения, профили проектов, проверка бинарников (`bincheck`) и безопасная очистка кэша рабочей области (`cleanws`).
 
-[Все изменения 3.2.2][release] · [История версий](CHANGELOG.md)
+[Все изменения 3.2.3][release] · [История версий](CHANGELOG.md)
 
 ## Установка и обновление
 
@@ -52,7 +52,7 @@ Android 8.0 и выше · ARM64
 ## Возможности
 
 - **Модели и чат.** Gemini, пользовательские API, вложения, ветвление диалогов и сжатие контекста. Поддержка изображений, аудио, видео и вызова инструментов зависит от модели и провайдера.
-- **Агенты и инструменты.** Субагенты доступны через `@` и меню действий. Возможности агента можно расширять плагинами и MCP-серверами. Для разработки есть терминал, logcat, инструменты Gradle и установка Flutter SDK.
+- **Агенты и инструменты.** Субагенты доступны через `@` и меню действий. Возможности агента можно расширять плагинами и MCP-серверами. Для разработки есть терминал, встроенный редактор кода, logcat, инструменты Gradle и установка Flutter SDK.
 - **Разрешения.** В меню «Щит» задаются профиль безопасности, доступ к файлам и сети, правила запуска терминала и выполнения JavaScript в браузере.
 - **Оформление.** Светлая, тёмная и пользовательские темы, настройка шрифтов и цветов. Для значка приложения доступны волк, медведь, рысь и сова.
 - **Интеграция с Android.** Голосовой ввод с офлайн-распознаванием речи Sherpa-ONNX, уведомления о задачах, открытие файлов проекта в проводнике и просмотр локального видео.
@@ -60,13 +60,13 @@ Android 8.0 и выше · ARM64
 <details>
 <summary><strong>Исходники и сборка</strong></summary>
 
-[Архив исходников релиза][source] — единый zip-архив `Leostryx-repo.zip` со всем деревом проекта (без `.git` и `dist`). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
+[Архив исходников релиза][source] — единый zip-архив `Leostryx-3.2.3-source.zip` со всем деревом проекта (без `.git` и `dist`). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
 
 ```sh
 python3 rebuild.py both
 ```
 
-Для одного варианта передайте `standard` или `bypass`. Сборщик помещает подписанные APK в `dist/signed/` и заново пакует архив исходников `Leostryx-repo.zip`. Логика упаковки и подписи описана в [rebuild.py](rebuild.py).
+Для одного варианта передайте `standard` или `bypass`. Сборщик помещает подписанные APK в `dist/signed/` и пакует архив исходников. Логика упаковки и подписи описана в [rebuild.py](rebuild.py).
 
 </details>
 
@@ -75,7 +75,7 @@ python3 rebuild.py both
 
 Leostryx is an Android build of Antigravity for working with an AI coding agent on your phone. Open a project, choose a provider and use the chat to edit files or run commands.
 
-**Stable release 3.2.2, build 96** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release expands the Tools catalog with five new groups (reverse engineering, terminal and editors, data and formats, network and remote control, code quality and git), adds a one-tap Reverse Engineering preset, PyPI `pip` packages and honest verify checks that actually run every tool. See the [release notes][release] for details.
+**Stable release 3.2.3, build 103** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release adds a full-screen CodeMirror 6 IDE editor, replaces the Artifacts drawer with a full-screen window and compact `+` menu, introduces separate success/error GIFs and sounds with custom media picking, and adds compact diagnostics utilities (Environment health, Project profiles, Binary check, Workspace cleanup) in Tools. See the [release notes][release] for details.
 
 </details>
 
@@ -83,9 +83,9 @@ Leostryx is an Android build of Antigravity for working with an AI coding agent 
 
 Leostryx основан на [Antigravity для Android](https://github.com/werdio325-png/antigravity-android). Сборку поддерживает [Leostrange](https://github.com/Leostrange). Код проекта распространяется по [Apache License 2.0](LICENSE). Для сторонних компонентов действуют лицензии их авторов.
 
-[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.2/Leostryx-3.2.2-standard.apk
-[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.2/Leostryx-3.2.2-bypass.apk
-[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.2
-[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.2/SHA256SUMS-3.2.2.txt
-[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.2
+[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.3/Leostryx-3.2.3-standard.apk
+[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.3/Leostryx-3.2.3-bypass.apk
+[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.3
+[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.3/SHA256SUMS-3.2.3.txt
+[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.3
 [telegram]: https://t.me/+qji9jQ68cWRmZDky
