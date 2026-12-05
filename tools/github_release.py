@@ -54,7 +54,7 @@ def run_curl(args):
 
 def main():
     if len(sys.argv) < 2:
-        version = "3.2.1"
+        version = "3.2.2"
     else:
         version = sys.argv[1].lstrip("v")
 
@@ -68,7 +68,7 @@ def main():
 
     print(f"Preparing GitHub release for {tag} ({repo})...")
     body = extract_changelog(version)
-    title = f"Leostryx {version} — вход в ChatGPT через браузер, OpenAI Responses API, голосовой ввод Sherpa-ONNX, инструменты и стабильность"
+    title = f"Leostryx {version} — каталог «Инструменты», мобильная панель и темы терминала, пакеты pip и честный verify"
 
     # Check if release exists
     check_url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
@@ -110,7 +110,7 @@ def main():
     files_to_upload = [
         DIST_SIGNED / f"Leostryx-{version}-standard.apk",
         DIST_SIGNED / f"Leostryx-{version}-bypass.apk",
-        *sorted(DIST_SIGNED.glob("Leostryx-repo-part*.zip")),
+        DIST_SIGNED / "Leostryx-repo.zip",
         DIST_SIGNED / f"SHA256SUMS-{version}.txt",
     ]
 

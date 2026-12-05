@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.2.1)
-# Changelog — Leostryx (3.2.1)
+# Список изменений — Leostryx (3.2.2)
+# Changelog — Leostryx (3.2.2)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,60 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.2.2 — 2026-12-05 (Stable Release, build 96: каталог «Инструменты», мобильная панель и темы терминала, пакеты pip и честный verify)
+
+<!-- RU -->
+### Добавлено
+**Инструменты**
+- **Пять новых групп в каталоге «Настройки → Инструменты»:** «Реверс-инжиниринг» (radare2, binwalk, capstone, dex2jar), «Терминал и редакторы» (tmux, neovim, micro, fzf, bat, eza), «Данные и форматы» (sqlite, litecli, yq, dasel, duckdb), «Сеть и удалённое управление» (mosh, autossh, rclone, cloudflared), «Качество кода и git» (shellcheck, shfmt, ruff, gitleaks, lazygit, git-delta).
+- **Пресет «Реверс-инжиниринг»:** radare2, binwalk, capstone и dex2jar одной кнопкой.
+- **Новый тип пакетов `pip`** — установка пакетов PyPI прямо из каталога (ropper, ropgadget, pwntools): операции `pip`/`pipremove` в бэкенде, статус `@@pip` определяется по `*.dist-info` без запуска интерпретатора, защитные проверки (нет `python3`, нет `pip`, пустой список пакетов) возвращают понятную ошибку вместо сбоя.
+- **Реальные проверки `verify` для новых инструментов:** shellcheck/shfmt/ruff прогоняют настоящий код, sqlite3 выполняет запрос, capstone и rasm2 дизассемблируют инструкцию, binwalk сканирует файл, dex2jar запускается, pip-пакеты импортируются. `verify all` учитывает инструменты, чьи бинарники называются иначе (`r2`, `nvim`, `sqlite3`, `delta`, `ROPgadget`).
+
+**Встроенный терминал**
+- **Мобильная панель спецклавиш (`agy_term_keys.js`):** `⌨` (вызов/скрытие клавиатуры), `ESC`, `TAB`, липкие `CTRL`/`ALT`, стрелки `↑↓←→` с автоповтором, `^C`/`^D`/`^Z`, `- / ~ | :`, `HOME`/`END`/`PGUP`/`PGDN` — полноценная работа с `nvim`, `micro`, `tmux`, `lazygit`, `fzf` с телефона.
+- **Подменю команд (`⌘`):** 6 категорий (терминал/редакторы, реверс-инжиниринг, данные, git/качество кода, сеть, система) с поиском, копированием и мгновенной вставкой (`↵`) в терминал.
+- **Темы и кастомизация терминала (`🎨`):** Матрица, Янтарный CRT, Киберпанк, Dracula, Nord, Gruvbox, адаптивная Светлая (активна при светлой теме приложения), свои цвета фона/текста, размер шрифта, прозрачность фона (`50%–100%` в один стеклянный слой), свечение, CRT-линии и монохром (без ANSI-цветов).
+
+### Исправлено
+- **Установка и работа `pip`-инструментов (`pwntools`, `ropper`, `ropgadget`) на Android (Python 3.14):** `op_pip` заранее подтягивает нативные зависимости из `pkg` (`python-psutil`, `python-cryptography`, `python-bcrypt`, `python-pynacl`, `capstone`, `unicorn`, `zstd`, `clang`), собирает `capstone`/`unicorn` через `LIBCAPSTONE_PATH`/`LIBUNICORN_PATH` с симлинками `.so` в `site-packages`, линкует `zstandard` против системной `libzstd` (`--system-zstd`), патчит `ast.Str` → `ast.Constant` в `filebytes` (`ropper`) и отключает `multiprocessing` в `ropper/options.py` на Android (обход запрета SELinux на `/dev/shm` `SemLock`).
+- **Запуск `tmux` в не-login оболочках:** после установки ставится лёгкая обёртка `tmux` → `tmux.bin`, задающая `TMUX_TMPDIR="$PREFIX/var/run"` — устранён сбой `no suitable socket path` во встроенном терминале.
+- **Ускорение установки в каталоге «Инструменты»:** множественные `pkg`-пакеты ставятся одним пакетным вызовом вместо N отдельных процессов; `pkg_retry` больше не повторяет детерминированные ошибки сборки `pip` по 3 раза; `refresh_bridges` заменён на один вызов `find` вместо 1200+ вызовов `readlink`, а `agy-fix-paths` в `op_pip` проверяет только свежие скрипты.
+- **Зависимости `litecli`:** после `pkg install litecli` автоматически доустанавливаются его pure-python зависимости (`cli-helpers`, `click`, `configobj`, `prompt-toolkit`, `pygments`, `sqlparse`).
+- **Проверки `verify`:** починен запуск shell-функций (`aidl`, `jvm`, `agp`) без внешней утилиты `timeout`, вызов `pnpm` через бридж, быстрый `ffmpeg` (`-nostdin`), фильтрация `Picked up` у `dex2jar`, запрос `dasel` v3, код возврата 255 у `mosh --version`, а также проверка `pwntools` через `pwnlib.__version__` с `PWNLIB_NOTERM=1`.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.2.2-standard.apk`: `ac5a613ed7a92f8993942f4a7e3241bc6d08e16531e53fdb48440f363dc3bf77`
+- `Leostryx-3.2.2-bypass.apk`: `8aa67f65fa3a10450c52d29a8009f1dee5ffc62b1eb0310e93fa816efcb366be`
+- `Leostryx-repo.zip`: `214373d4851d1a5923c35c8cbe25f6d6da141076a3068931d36a926fef13e011`
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+**Tools**
+- **Five new groups in the "Settings → Tools" catalogue:** "Reverse engineering" (radare2, binwalk, capstone, dex2jar), "Terminal and editors" (tmux, neovim, micro, fzf, bat, eza), "Data and formats" (sqlite, litecli, yq, dasel, duckdb), "Network and remote access" (mosh, autossh, rclone, cloudflared), "Code quality and git" (shellcheck, shfmt, ruff, gitleaks, lazygit, git-delta).
+- **The "Reverse engineering" preset:** radare2, binwalk, capstone and dex2jar in one tap.
+- **A new `pip` package type** — PyPI packages installed straight from the catalogue (ropper, ropgadget, pwntools): `pip`/`pipremove` operations in the backend, the `@@pip` status is detected from `*.dist-info` without starting an interpreter, and guard checks (missing `python3`, missing `pip`, empty package list) return a clear error instead of failing.
+- **Real `verify` checks for the new tools:** shellcheck/shfmt/ruff run actual code, sqlite3 executes a query, capstone and rasm2 disassemble an instruction, binwalk scans a file, dex2jar runs, pip packages are imported. `verify all` accounts for tools whose binaries are named differently (`r2`, `nvim`, `sqlite3`, `delta`, `ROPgadget`).
+
+**Built-in terminal**
+- **Mobile extra-keys bar (`agy_term_keys.js`):** `⌨` (soft keyboard toggle), `ESC`, `TAB`, sticky `CTRL`/`ALT`, arrows `↑↓←→` with auto-repeat, `^C`/`^D`/`^Z`, `- / ~ | :`, `HOME`/`END`/`PGUP`/`PGDN` — full touch control for `nvim`, `micro`, `tmux`, `lazygit`, `fzf`.
+- **Commands submenu (`⌘`):** 6 categories (terminal/editors, reverse engineering, data, git/code quality, network, system) with search, copy, and direct insert (`↵`) into the terminal.
+- **Terminal themes & customization (`🎨`):** Matrix, Amber CRT, Cyberpunk, Dracula, Nord, Gruvbox, adaptive Light (active when the app uses a light theme), custom bg/fg colors, font size, single-layer glass opacity (`50%–100%`), glow, CRT scanlines, and monochrome (strip ANSI colors).
+
+### Fixed
+- **Installing and running `pip` tools (`pwntools`, `ropper`, `ropgadget`) on Android (Python 3.14):** `op_pip` pre-installs native dependencies via `pkg` (`python-psutil`, `python-cryptography`, `python-bcrypt`, `python-pynacl`, `capstone`, `unicorn`, `zstd`, `clang`), builds `capstone`/`unicorn` with `LIBCAPSTONE_PATH`/`LIBUNICORN_PATH` and links the `.so` libraries into `site-packages`, links `zstandard` against system `libzstd` (`--system-zstd`), patches `ast.Str` → `ast.Constant` in `filebytes` (`ropper`), and disables `multiprocessing` in `ropper/options.py` on Android (avoiding SELinux `/dev/shm` `SemLock` `PermissionError`).
+- **`tmux` in non-login shells:** wraps `tmux` → `tmux.bin` on install to default `TMUX_TMPDIR="$PREFIX/var/run"`, fixing `no suitable socket path` in the built-in terminal.
+- **Faster installations in the Tools catalogue:** multiple `pkg` packages are installed in a single batch call instead of N separate processes; `pkg_retry` no longer retries deterministic `pip` build errors 3 times; `refresh_bridges` uses a single `find` call instead of 1200+ `readlink` forks, and `agy-fix-paths` in `op_pip` scans only fresh scripts.
+- **`litecli` dependencies:** after `pkg install litecli`, its pure-python dependencies (`cli-helpers`, `click`, `configobj`, `prompt-toolkit`, `pygments`, `sqlparse`) are installed automatically.
+- **`verify` checks:** fixed running shell functions (`aidl`, `jvm`, `agp`) without external `timeout`, calling `pnpm` via its bridge, fast `ffmpeg` (`-nostdin`), filtering `Picked up` lines in `dex2jar`, `dasel` v3 query check, exit code 255 in `mosh --version`, and `pwntools` verification using `pwnlib.__version__` with `PWNLIB_NOTERM=1`.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.2.2-standard.apk`: `ac5a613ed7a92f8993942f4a7e3241bc6d08e16531e53fdb48440f363dc3bf77`
+- `Leostryx-3.2.2-bypass.apk`: `8aa67f65fa3a10450c52d29a8009f1dee5ffc62b1eb0310e93fa816efcb366be`
+- `Leostryx-repo.zip`: `214373d4851d1a5923c35c8cbe25f6d6da141076a3068931d36a926fef13e011`
+<!-- /EN -->
 
 ## v3.2.1 — 2026-12-02 (Stable Release, build 95: вход в ChatGPT через браузер, Responses API, голосовой ввод Sherpa-ONNX, инструменты и стабильность)
 

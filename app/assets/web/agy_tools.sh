@@ -308,7 +308,7 @@ fetch() {
     # Do not retry a permanent HTTP 404 six times. The caller can refresh
     # repository metadata once and retry the package using the new index.
     http_code=$(curl -# -fL --retry 3 --retry-delay 2 --retry-max-time 120 \
-        --connect-timeout 20 --cacert "$PKG_CERT" -o "$out.part" \
+        --connect-timeout 20 --speed-limit 1024 --speed-time 45 --cacert "$PKG_CERT" -o "$out.part" \
         -w '%{http_code}' "$url") && curl_status=0 || curl_status=$?
     # The index contains a SHA-256, so an identical package can be fetched
     # safely from this listed Termux mirror if the primary returns 404.
@@ -321,7 +321,7 @@ fetch() {
                 printf 'Primary returned 404; trying a listed Termux mirror.\n' >&2
                 rm -f "$out.part"
                 http_code=$(curl -# -fL --retry 2 --retry-delay 2 --retry-max-time 120 \
-                    --connect-timeout 20 --cacert "$PKG_CERT" -o "$out.part" \
+                    --connect-timeout 20 --speed-limit 1024 --speed-time 45 --cacert "$PKG_CERT" -o "$out.part" \
                     -w '%{http_code}' "$mirror_url") && curl_status=0 || curl_status=$?
                 ;;
         esac
@@ -347,8 +347,32 @@ AGY_PKG_FETCH_EOF
     while :; do
         # Bound a stalled install in the native process, not just in the UI.
         # The next queued item starts only after this command has exited.
-        if { [ "${1:-}" = pkg ] && [ "${2:-}" = install ]; } || { [ "${1:-}" = npm ] && [ "${2:-}" = install ]; }; then
-            timeout --signal=TERM --kill-after=15s 900 "$@" && return 0 || rc=$?
+        if [ "${1:-}" = python3 ] && [ "${2:-}" = -m ] && [ "${3:-}" = pip ]; then
+            local pip_log="$PREFIX/tmp/agy-pip-$$-$n.log"
+            mkdir -p "$PREFIX/tmp"
+            set -o pipefail
+            timeout --signal=TERM --kill-after=15s 600 "$@" 2>&1 | tee "$pip_log"
+            rc=$?
+            set +o pipefail
+            if [ "$rc" -eq 0 ]; then
+                rm -f "$pip_log"
+                return 0
+            fi
+            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+                rm -f "$pip_log"
+                step "installation timed out; continuing with the next selected component"
+                return "$rc"
+            fi
+            # Deterministic build/resolution errors never heal on retry; fail fast.
+            if grep -qE 'Failed to build|platform android is not supported|No matching distribution found|ResolutionImpossible|subprocess-exited-with-error' "$pip_log" 2>/dev/null; then
+                rm -f "$pip_log"
+                return "$rc"
+            fi
+            rm -f "$pip_log"
+        elif { [ "${1:-}" = pkg ] && { [ "${2:-}" = install ] || [ "${2:-}" = update ]; }; } || { [ "${1:-}" = npm ] && [ "${2:-}" = install ]; }; then
+            local limit=900
+            [ "${1:-}" = pkg ] && [ "${2:-}" = update ] && limit=300
+            timeout --signal=TERM --kill-after=15s "$limit" "$@" && return 0 || rc=$?
         else
             "$@" && return 0 || rc=$?
         fi
@@ -560,12 +584,11 @@ refresh_bridges() {
     local n
     for n in $BRIDGED; do make_bridge "$n"; done
     # npm globals that are not in the list (new CLIs) get bridges too.
+    # Use a single `find` instead of forking `readlink` across 1000+ binaries.
     if [ -d "$PREFIX/lib/node_modules" ]; then
-        for t in "$PREFIX"/bin/*; do
-            case "$(readlink "$t" 2>/dev/null)" in
-                *node_modules*) make_bridge "$(basename "$t")" ;;
-            esac
-        done
+        while IFS= read -r t; do
+            [ -n "$t" ] && make_bridge "$t"
+        done < <(find "$PREFIX/bin" -maxdepth 1 -type l -lname '*node_modules*' -printf '%f\n' 2>/dev/null)
     fi
 }
 
@@ -710,6 +733,16 @@ op_status() {
     if [ -x "$HOME/flutter_sdk/bin/flutter" ] && [ -x "$HOME/flutter_sdk/bin/cache/dart-sdk/bin/dart" ] && [ -f "$HOME/flutter_sdk/bin/cache/flutter_tools.snapshot" ]; then say "@@special flutter ok"; else say "@@special flutter -"; fi
     command -v pnpm >/dev/null 2>&1 && say "@@npm pnpm ok" || say "@@npm pnpm -"
     command -v tsc  >/dev/null 2>&1 && say "@@npm typescript ok" || say "@@npm typescript -"
+    # PyPI extras (catalog kind: pip). Dist metadata in site-packages is enough
+    # here: status must stay fast and start no interpreters; `verify` runs the
+    # real checks. find -iname — casing of *.dist-info follows the wheel name.
+    local pd pf
+    for pd in ropper ropgadget pwntools; do
+        pf="$(find "$PREFIX"/lib/python3*/site-packages -maxdepth 1 \
+                \( -iname "$pd-*.dist-info" -o -iname "$pd-*.egg-info" \) \
+                -print -quit 2>/dev/null)"
+        [ -n "$pf" ] && say "@@pip $pd ok" || say "@@pip $pd -"
+    done
     say "@@done"
 }
 op_index() { step "pkg update"; pkg_retry pkg update || fail "pkg update"; say "@@done"; }
@@ -744,6 +777,8 @@ op_install() {
     step "pkg install $ARG"
     # shellcheck disable=SC2086
     if ! pkg_retry pkg install $ARG; then
+        # A single package has already exhausted pkg_retry; do not repeat it.
+        case "$ARG" in *" "*) ;; *) fail "pkg install: $ARG" ;; esac
         step "batch install failed; retrying package by package"
         local p ok=1 preferred_node=""
         case " $ARG " in *" nodejs-lts "*) preferred_node=nodejs-lts ;; *" nodejs "*) preferred_node=nodejs ;; esac
@@ -762,6 +797,32 @@ op_install() {
         *" nodejs "*|*" nodejs-lts "*)
             step "pkg install npm"
             pkg_retry pkg install npm || fail "npm installation failed"
+            ;;
+    esac
+    case " $ARG " in
+        *" litecli "*)
+            if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import click, prompt_toolkit, configobj, sqlparse, cli_helpers, pygments' >/dev/null 2>&1; then
+                step "pip install litecli Python dependencies"
+                pkg_retry python3 -m pip install --disable-pip-version-check --timeout 20 --retries 2 \
+                    "cli-helpers[styles]" click configobj prompt-toolkit pygments sqlparse \
+                    || fail "litecli dependencies installation failed"
+            fi
+            ;;
+    esac
+    case " $ARG " in
+        *" tmux "*)
+            if [ -f "$PREFIX/bin/tmux" ] && [ ! -L "$PREFIX/bin/tmux" ] && [ "$(head -c 2 "$PREFIX/bin/tmux" 2>/dev/null)" != "#!" ]; then
+                mv -f "$PREFIX/bin/tmux" "$PREFIX/bin/tmux.bin"
+                cat > "$PREFIX/bin/tmux" <<'TMUXWRAP'
+#!/usr/bin/env sh
+_D="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+export TMUX_TMPDIR="${TMUX_TMPDIR:-${_D%/bin}/var/run}"
+mkdir -p "$TMUX_TMPDIR" 2>/dev/null || true
+exec "$_D/tmux.bin" "$@"
+TMUXWRAP
+                chmod 755 "$PREFIX/bin/tmux"
+                agy-fix-paths "$PREFIX/bin/tmux" >/dev/null 2>&1 || true
+            fi
             ;;
     esac
     # pkg rewrites paths per extracted package. Rescanning the whole prefix here
@@ -848,6 +909,167 @@ op_npm() {
             pnpm) step "Verify pnpm"; "$RB/pnpm" --version || fail "pnpm verification failed" ;;
         esac
     done
+    say "@@done"
+}
+
+# ------------------------------------------------------------ PyPI (kind: pip)
+pip_ensure_pkg_deps() {
+    local missing="" p
+    for p in "$@"; do
+        node_package_installed "$p" || missing="$missing $p"
+    done
+    missing="${missing# }"
+    [ -n "$missing" ] || return 0
+    ensure_index
+    sync_resolver
+    step "pkg install $missing (native dependencies for pip)"
+    # shellcheck disable=SC2086
+    pkg_retry pkg install $missing || fail "pkg install native deps: $missing"
+}
+pip_link_native_lib() {
+    local pkg_name="$1" soname="$2" sp
+    [ -f "$PREFIX/lib/$soname" ] || return 0
+    sp="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))' 2>/dev/null || true)"
+    if [ -n "$sp" ] && [ -d "$sp/$pkg_name" ]; then
+        mkdir -p "$sp/$pkg_name/lib"
+        ln -sf "$PREFIX/lib/$soname" "$sp/$pkg_name/lib/$soname"
+    fi
+}
+pip_ensure_capstone() {
+    pip_ensure_pkg_deps capstone
+    pip_link_native_lib capstone libcapstone.so
+    python3 -c 'import capstone' >/dev/null 2>&1 && return 0
+    local ver="" spec="capstone<6"
+    ver="$(sed -n 's/^version=//p' "$PREFIX/var/lib/pkg/installed/capstone.meta" 2>/dev/null | head -n1 | cut -d- -f1)"
+    [ -n "$ver" ] && spec="capstone==$ver"
+    step "pip install $spec (using system libcapstone.so)"
+    LIBCAPSTONE_PATH="$PREFIX/lib" pkg_retry python3 -m pip install \
+        --disable-pip-version-check --timeout 20 --retries 2 "$spec" \
+        || LIBCAPSTONE_PATH="$PREFIX/lib" pkg_retry python3 -m pip install \
+            --disable-pip-version-check --timeout 20 --retries 2 "capstone<6" \
+        || fail "pip install: capstone"
+    pip_link_native_lib capstone libcapstone.so
+}
+pip_ensure_unicorn() {
+    pip_ensure_pkg_deps unicorn
+    pip_link_native_lib unicorn libunicorn.so
+    python3 -c 'import unicorn' >/dev/null 2>&1 && return 0
+    local ver="" spec="unicorn"
+    ver="$(sed -n 's/^version=//p' "$PREFIX/var/lib/pkg/installed/unicorn.meta" 2>/dev/null | head -n1 | cut -d- -f1)"
+    [ -n "$ver" ] && spec="unicorn==$ver"
+    step "pip install $spec (using system libunicorn.so)"
+    LIBUNICORN_PATH="$PREFIX/lib" pkg_retry python3 -m pip install \
+        --disable-pip-version-check --timeout 20 --retries 2 "$spec" \
+        || fail "pip install: unicorn"
+    pip_link_native_lib unicorn libunicorn.so
+}
+pip_ensure_zstandard() {
+    python3 -c 'import zstandard' >/dev/null 2>&1 && return 0
+    pip_ensure_pkg_deps zstd clang
+    step "pip install zstandard (linking system libzstd)"
+    CFLAGS="-I$PREFIX/include" LDFLAGS="-L$PREFIX/lib" \
+        pkg_retry python3 -m pip install --disable-pip-version-check --timeout 20 --retries 2 \
+        --config-settings="--build-option=--system-zstd" zstandard \
+        || fail "pip install: zstandard"
+}
+pip_ensure_filebytes() {
+    python3 -c 'import filebytes' >/dev/null 2>&1 && return 0
+    # filebytes 0.10.2 setup.py uses ast.Str removed in Python 3.14.
+    # Download the sdist directly and patch setup.py before building.
+    local fb_dir="$PREFIX/tmp/agy-fb-$$" fb_src=""
+    mkdir -p "$fb_dir"
+    step "pip install filebytes (Python 3.14 setup.py compat)"
+    if python3 - "$fb_dir" <<'PYEOF'
+import json, os, sys, tarfile, urllib.request
+d = sys.argv[1]
+meta = json.loads(urllib.request.urlopen("https://pypi.org/pypi/filebytes/json", timeout=20).read())
+url = next(u["url"] for u in meta["urls"] if u["packagetype"] == "sdist")
+tgz = os.path.join(d, os.path.basename(url))
+urllib.request.urlretrieve(url, tgz)
+with tarfile.open(tgz) as tf:
+    tf.extractall(d)
+src = next(os.path.join(d, x) for x in os.listdir(d) if os.path.isdir(os.path.join(d, x)))
+sp = os.path.join(src, "setup.py")
+txt = open(sp, encoding="utf-8").read()
+txt = txt.replace("ast.Str", "ast.Constant").replace(".value.s", ".value.value")
+open(sp, "w", encoding="utf-8").write(txt)
+PYEOF
+    then
+        fb_src="$(find "$fb_dir" -maxdepth 1 -type d -name 'filebytes-*' | head -n1)"
+        if [ -n "$fb_src" ]; then
+            pkg_retry python3 -m pip install --disable-pip-version-check --timeout 20 --retries 2 --no-deps "$fb_src" \
+                || { rm -rf "$fb_dir"; fail "pip install: filebytes"; }
+        fi
+    fi
+    rm -rf "$fb_dir"
+    python3 -c 'import filebytes' >/dev/null 2>&1 || fail "pip install: filebytes"
+}
+op_pip() {
+    # Global PyPI packages, e.g. "ropper ropgadget pwntools". pip installs into
+    # the sandbox prefix; console scripts land in $PREFIX/bin.
+    [ -n "$ARG" ] || fail "nothing to install"
+    if ! command -v python3 >/dev/null 2>&1 || ! python3 -m pip --version >/dev/null 2>&1; then
+        pip_ensure_pkg_deps python python-pip
+    fi
+    command -v python3 >/dev/null 2>&1 || fail "python3 missing: install Python first"
+    python3 -m pip --version >/dev/null 2>&1 || fail "pip missing: install python-pip first"
+    # On Android (sys.platform == "android"), pip rejects manylinux wheels and
+    # falls back to compiling C/Rust extensions from source — psutil fails
+    # outright ("platform android is not supported") and capstone/unicorn/zstd
+    # compile for tens of minutes. Pre-install Termux prebuilt binaries via pkg
+    # and point capstone/unicorn/zstandard at the system shared libraries.
+    local p
+    for p in $ARG; do
+        case "$p" in
+            ropper)
+                pip_ensure_capstone
+                pip_ensure_filebytes
+                ;;
+            ropgadget|ROPgadget)
+                pip_ensure_capstone
+                ;;
+            pwntools)
+                pip_ensure_pkg_deps python-psutil python-cryptography python-bcrypt python-pynacl capstone unicorn zstd clang
+                pip_ensure_capstone
+                pip_ensure_unicorn
+                pip_ensure_zstandard
+                ;;
+        esac
+    done
+    step "pip install $ARG"
+    # shellcheck disable=SC2086
+    LIBCAPSTONE_PATH="$PREFIX/lib" LIBUNICORN_PATH="$PREFIX/lib" \
+        pkg_retry python3 -m pip install --disable-pip-version-check --timeout 20 --retries 2 $ARG || fail "pip install: $ARG"
+    case " $ARG " in
+        *" ropper "*)
+            # Android SELinux forbids /dev/shm SemLock used by multiprocessing.JoinableQueue.
+            python3 - <<'PYROP' || true
+import pathlib, ropper
+p = pathlib.Path(ropper.__file__).parent / "options.py"
+src = p.read_text(encoding="utf-8")
+old = "ropper_options['multiprocessing'] = not self.__args.single"
+new = "ropper_options['multiprocessing'] = False if __import__('sys').platform == 'android' else (not self.__args.single)"
+if old in src:
+    p.write_text(src.replace(old, new, 1), encoding="utf-8")
+PYROP
+            ;;
+    esac
+    step "Fix paths in pip tools"
+    local _fresh=() _f
+    while IFS= read -r _f; do
+        [ -n "$_f" ] && _fresh+=("$_f")
+    done < <(find "$PREFIX/bin" -maxdepth 1 -type f -size -64k -mmin -10 2>/dev/null)
+    if [ "${#_fresh[@]}" -gt 0 ]; then
+        agy-fix-paths "${_fresh[@]}" || true
+    fi
+    refresh_bridges
+    say "@@done"
+}
+op_pipremove() {
+    [ -n "$ARG" ] || fail "nothing to remove"
+    step "pip uninstall $ARG"
+    # shellcheck disable=SC2086
+    python3 -m pip uninstall -y $ARG || fail "pip uninstall: $ARG"
     say "@@done"
 }
 
@@ -1567,7 +1789,11 @@ op_verify() {
         mkdir -p "$PREFIX/tmp"
         # A hanging tool (flutter's first run, a JVM waiting on a lock) used to
         # block the whole queue: the panel stayed on "Checking…" with no way out.
-        if command -v timeout >/dev/null 2>&1; then
+        # External `timeout` cannot exec shell functions (verify_aidl,
+        # verify_truststore, verify_agp) — run functions directly.
+        if [ "$(type -t "$1" 2>/dev/null || true)" = function ]; then
+            "$@" >"$tmp" 2>&1; code=$?
+        elif command -v timeout >/dev/null 2>&1; then
             timeout 120 "$@" >"$tmp" 2>&1; code=$?
         else
             "$@" >"$tmp" 2>&1; code=$?
@@ -1599,9 +1825,20 @@ op_verify() {
             for t in node npm python python3 git curl openssl ffmpeg ffprobe tesseract \
                      magick convert numpy kotlin gradle mvn cmake clang aapt aapt2 aidl \
                      zipalign d8 apksigner apktool jadx smali baksmali potrace \
-                     adb rustc go dart tsc pnpm flutter; do
+                     adb rustc go dart tsc pnpm flutter \
+                     binwalk tmux micro fzf bat eza litecli yq dasel duckdb mosh autossh \
+                     rclone cloudflared shellcheck shfmt ruff gitleaks lazygit ropper; do
                 command -v "$t" >/dev/null 2>&1 && printf '%s\n' "$t"
             done
+            # verify names whose binary is called differently
+            command -v r2          >/dev/null 2>&1 && printf 'radare2\n'
+            command -v nvim        >/dev/null 2>&1 && printf 'neovim\n'
+            command -v cstool      >/dev/null 2>&1 && printf 'capstone\n'
+            command -v d2j-dex2jar >/dev/null 2>&1 && printf 'dex2jar\n'
+            command -v sqlite3     >/dev/null 2>&1 && printf 'sqlite\n'
+            command -v delta       >/dev/null 2>&1 && printf 'git-delta\n'
+            command -v ROPgadget   >/dev/null 2>&1 && printf 'ropgadget\n'
+            command -v pwn         >/dev/null 2>&1 && printf 'pwntools\n'
             for v in 17 21; do
                 [ -x "$PREFIX/lib/jvm/java-$v-openjdk/bin/java" ] && printf 'java%s\n' "$v"
                 [ -x "$PREFIX/lib/jvm/java-$v-openjdk/bin/javac" ] && printf 'javac%s\n' "$v"
@@ -1654,11 +1891,11 @@ op_verify() {
             adb)     chk adb adb version ;;
             sdk)     chk sdk sdkmanager --sdk_root="$SDK" --version ;;
             tsc)     chk tsc tsc -v ;;
-            pnpm)    chk pnpm pnpm -v ;;
+            pnpm)    chk pnpm "$RB/pnpm" -v ;;
             ndk)     chk ndk sh -c 'ls "$ANDROID_NDK_HOME"/source.properties >/dev/null && grep Revision "$ANDROID_NDK_HOME/source.properties"' ;;
             rust)    chk rust rustc --version ;;
             go)      chk go go version ;;
-            ffmpeg)  chk ffmpeg sh -c 'ffmpeg -hide_banner -version 2>&1 | head -n1; o="$PREFIX/tmp/agy-ff-$$.mp4"; ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=32x32:rate=2 -t 1 -y "$o" >/dev/null 2>&1 && [ -s "$o" ] || { rm -f "$o"; echo "encode failed"; exit 1; }; rm -f "$o"; echo "encode ok"' ;;
+            ffmpeg)  chk ffmpeg sh -c 'ffmpeg -nostdin -hide_banner -version 2>&1 | head -n1; o="$PREFIX/tmp/agy-ff-$$.mp4"; ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i color=c=red:s=16x16:d=0.1 -frames:v 1 -y "$o" >/dev/null 2>&1 && [ -s "$o" ] || { rm -f "$o"; echo "encode failed"; exit 1; }; rm -f "$o"; echo "encode ok"' ;;
             ffprobe) chk ffprobe ffprobe -version ;;
             tesseract) chk tesseract sh -c '[ -n "${TESSDATA_PREFIX:-}" ] || [ ! -d "$PREFIX/share/tessdata" ] || export TESSDATA_PREFIX="$PREFIX/share/tessdata"; tesseract --version 2>&1 | head -n1; langs="$(tesseract --list-langs 2>&1 | tail -n +2 | tr "\n" " " | sed "s/ *$//")"; [ -n "$langs" ] || { echo "no language data in ${TESSDATA_PREFIX:-<compiled-in path>}"; exit 1; }; echo "langs: $(echo $langs | cut -c1-80)"' ;;
             magick|imagemagick) chk magick sh -c 'magick -version 2>/dev/null | head -n1 || convert -version | head -n1; o="$PREFIX/tmp/agy-im-$$.png"; magick -size 16x16 xc:red "$o" 2>/dev/null || convert -size 16x16 xc:red "$o"; [ -s "$o" ] && rm -f "$o" && echo "render ok"' ;;
@@ -1668,6 +1905,39 @@ op_verify() {
             numpy)   chk numpy python -c 'import numpy; print("numpy", numpy.__version__)' ;;
             flutter) chk flutter sh -c '[ -x "$HOME/flutter_sdk/bin/flutter" ] && "$HOME/flutter_sdk/bin/flutter" --version 2>&1 | head -n1' ;;
             dart)    chk dart dart --version ;;
+            # --- reverse engineering ---
+            radare2) chk radare2 sh -c 'r2 -v >/dev/null && rasm2 -a x86 -b 32 nop | grep -q 90' ;;
+            binwalk) chk binwalk sh -c 'o="$PREFIX/tmp/agy-bw-$$.bin"; echo test > "$o"; out="$(binwalk "$o")"; rc=$?; rm -f "$o"; [ "$rc" -eq 0 ] || exit 1; echo "$out" | head -n3' ;;
+            capstone) chk capstone cstool x32 90 ;;
+            dex2jar) chk dex2jar sh -c 'd2j-dex2jar 2>&1 | grep -v "^Picked up " | head -n2 | grep -qi dex2jar && echo "d2j-dex2jar ok"' ;;
+            ropper)     chk ropper python -c 'import ropper; print("ropper import ok")' ;;
+            ropgadget)  chk ropgadget python -c 'import ropgadget; print("ROPgadget import ok")' ;;
+            pwntools)   chk pwntools env PWNLIB_NOTERM=1 PWNLIB_SILENT=1 python -c 'import pwn, pwnlib; print("pwntools", pwnlib.__version__)' ;;
+            # --- terminal & editors ---
+            tmux)    chk tmux tmux -V ;;
+            neovim)  chk neovim nvim --version ;;
+            micro)   chk micro micro -version ;;
+            fzf)     chk fzf fzf --version ;;
+            bat)     chk bat bat --version ;;
+            eza)     chk eza eza --version ;;
+            # --- data & formats ---
+            sqlite)  chk sqlite sh -c 'echo "select 1;" | sqlite3 -batch' ;;
+            litecli) chk litecli litecli --version ;;
+            yq)      chk yq sh -c 'o="$PREFIX/tmp/agy-yq-$$.yaml"; echo "a: 1" > "$o"; v="$(yq ".a" "$o")"; rc=$?; rm -f "$o"; [ "$rc" -eq 0 ] && [ "$v" = "1" ]' ;;
+            dasel)   chk dasel sh -c 'v="$(printf "{\"a\":1}\n" | dasel -i json "a")" && [ "$v" = "1" ] && echo "dasel query ok"' ;;
+            duckdb)  chk duckdb sh -c 'out="$(duckdb -c "select 1")" || exit 1; echo "$out" | tail -n2' ;;
+            # --- network & remote access ---
+            mosh)        chk mosh sh -c 'out="$(mosh --version 2>&1)"; echo "$out" | head -n1; echo "$out" | grep -q "^mosh "' ;;
+            autossh)     chk autossh sh -c 'autossh -V 2>&1 | grep -qi autossh' ;;
+            rclone)      chk rclone rclone version ;;
+            cloudflared) chk cloudflared cloudflared --version ;;
+            # --- code quality & git ---
+            shellcheck) chk shellcheck sh -c 'echo "echo ok" | shellcheck -s sh -' ;;
+            shfmt)      chk shfmt sh -c 'echo "echo ok" | shfmt -mn' ;;
+            ruff)       chk ruff sh -c 'printf "x = 1\n" | ruff check --stdin-filename t.py -' ;;
+            gitleaks)   chk gitleaks gitleaks version ;;
+            lazygit)    chk lazygit lazygit --version ;;
+            git-delta)  chk git-delta delta --version ;;
             *)       chk "$t" sh -c "command -v '$t'" ;;
         esac
     done
@@ -4262,7 +4532,48 @@ op_power() {
     say "@@done"
 }
 
+# Read-only recovery probe: only report an interrupted job if no process of the
+# same app UID still carries its exact AGY_JOB_DIR. Never kill a process here.
+op_jobprobe() {
+    AGY_PROBE_ID="$ARG" python3 - <<'PYPROBE'
+import os, re
+job = os.environ.get("AGY_PROBE_ID", "")
+print("@@PROBE_DIR " + os.path.basename(os.environ.get("AGY_JOB_DIR", "").rstrip("/")))
+if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", job):
+    print("@@JOBSTATE unknown"); raise SystemExit
+uid = os.getuid(); unknown = False
+for pid in os.listdir("/proc"):
+    if not pid.isdigit(): continue
+    base = "/proc/" + pid
+    try:
+        if os.stat(base).st_uid != uid: continue
+        with open(base + "/stat", "rb") as f:
+            stat = f.read().rsplit(b") ", 1)[-1]
+        if stat.startswith(b"Z "): continue
+        # The Android UI process can be non-dumpable even for its own UID.
+        # Only shell/interpreter processes can be the bridge job wrapper.
+        with open(base + "/cmdline", "rb") as f:
+            argv0 = f.read().split(b"\0", 1)[0]
+        executable = os.path.basename(os.fsdecode(argv0))
+        if not (executable in ("sh", "bash", "dash", "timeout", "env") or executable.startswith("python")):
+            continue
+        with open(base + "/environ", "rb") as f:
+            env = f.read().split(b"\0")
+        for entry in env:
+            if entry.startswith(b"AGY_JOB_DIR="):
+                name = os.path.basename(os.fsdecode(entry.split(b"=", 1)[1]).rstrip("/"))
+                if name == job or name == "job-" + job:
+                    print("@@JOBSTATE alive"); raise SystemExit
+    except FileNotFoundError:
+        continue
+    except (PermissionError, OSError):
+        if os.path.exists(base): unknown = True
+print("@@JOBSTATE " + ("unknown" if unknown else "dead"))
+PYPROBE
+}
+
 case "$OP" in
+    jobprobe)       op_jobprobe ;;
     power)          op_power ;;      # AGY-POWER
     termopen)       op_termopen ;;
     terminput)      op_terminput ;;
@@ -4289,6 +4600,8 @@ case "$OP" in
     upgrade)        op_upgrade ;;
     pkgstats)       op_pkgstats ;;
     npm)            op_npm ;;
+    pip)            op_pip ;;        # PyPI extras (kind: pip)
+    pipremove)      op_pipremove ;;
     sdk)            op_sdk ;;
     sdkremove)      op_sdkremove ;;
     ndk)            op_ndk ;;

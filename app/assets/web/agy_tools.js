@@ -16,7 +16,8 @@
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} return null; }
 
   /* ------------------------------------------------------------ catalog */
-  // kind: pkg (Termux package via pkg), npm (global npm), sdk (sdkmanager id), ndk (full NDK)
+  // kind: pkg (Termux package via pkg), npm (global npm), pip (PyPI package),
+  // sdk (sdkmanager id), ndk (full NDK), gradle/agp (toolchain versions)
   var GROUPS = [
     { id: "node", ru: "Node.js — плагины и расширения", en: "Node.js — plugins and extensions", items: [
       { id: "nodejs-lts", kind: "pkg", ru: "Node.js LTS + npm", en: "Node.js LTS + npm", dru: "Рекомендуется. Нужен для плагинов, MCP-серверов и расширений.", den: "Recommended. Required by plugins, MCP servers and extensions.", verify: "node-lts,npm" },
@@ -56,6 +57,15 @@
       // this entry can be installed like any other.
       { id: "smali", kind: "pkg", ru: "smali / baksmali", en: "smali / baksmali", dru: "Разбор DEX в smali и обратная сборка. Нужен для правки уже собранных классов (например, LocalAccount или AgyResponses).", den: "Disassemble DEX into smali and assemble it back. Needed to patch classes that exist only inside a built dex, such as LocalAccount or AgyResponses.", verify: "smali,baksmali" }
     ] },
+    { id: "reverse", ru: "Реверс-инжиниринг", en: "Reverse engineering", items: [
+      { id: "radare2", kind: "pkg", ru: "Radare2 (r2, rasm2, rabin2…)", en: "Radare2 (r2, rasm2, rabin2…)", dru: "Фреймворк реверса: дизассемблирование, анализ ELF/DEX, патчинг бинарников.", den: "Reverse-engineering framework: disassembly, ELF/DEX analysis, binary patching.", verify: "radare2" },
+      { id: "binwalk", kind: "pkg", ru: "Binwalk", en: "Binwalk", dru: "Поиск встроенных файлов и сигнатур в прошивках и бинарниках.", den: "Finds embedded files and signatures in firmware and binaries.", verify: "binwalk" },
+      { id: "capstone", kind: "pkg", ru: "Capstone (cstool)", en: "Capstone (cstool)", dru: "Дизассемблер-библиотека и утилита cstool для многих архитектур.", den: "Disassembly library and cstool for many architectures.", verify: "capstone" },
+      { id: "dex2jar", kind: "pkg", ru: "dex2jar", en: "dex2jar", dru: "Конвертация DEX в JAR для анализа Java-кода чужих приложений.", den: "Converts DEX to JAR for analyzing other apps' Java code.", verify: "dex2jar" },
+      { id: "ropper", kind: "pip", ru: "Ropper (ROP-цепочки)", en: "Ropper (ROP chains)", dru: "Поиск ROP/JOP-гаджетов и сборка цепочек. Ставится через PyPI.", den: "Finds ROP/JOP gadgets and builds chains. Installed from PyPI.", verify: "ropper" },
+      { id: "ropgadget", kind: "pip", ru: "ROPgadget", en: "ROPgadget", dru: "Классический поиск ROP-гаджетов. Ставится через PyPI.", den: "Classic ROP gadget search. Installed from PyPI.", verify: "ropgadget" },
+      { id: "pwntools", kind: "pip", ru: "pwntools", en: "pwntools", dru: "Библиотека для разработки эксплойтов (pwnlib). Ставится через PyPI.", den: "Exploit-development library (pwnlib). Installed from PyPI.", verify: "pwntools" }
+    ] },
     { id: "sdk", ru: "Android SDK", en: "Android SDK", note: { ru: "Загружается с dl.google.com через sdkmanager. Нужен OpenJDK — поставится сам. x86-бинарники build-tools заменяются нативными aapt/aapt2/zipalign.", en: "Downloaded from dl.google.com with sdkmanager. Needs OpenJDK (installed automatically). x86 build-tools binaries are replaced with native aapt/aapt2/zipalign." }, items: [
       { id: "platforms;android-37.1", kind: "sdk", ru: "Платформа Android 17 preview (API 37.1)", en: "Android 17 preview platform (API 37.1)", dru: "Canary-версия Android 17. Требуется --channel=3 в sdkmanager.", den: "Android 17 canary preview. Requires --channel=3 in sdkmanager." },
       { id: "platforms;android-37.0", kind: "sdk", ru: "Платформа Android 17 preview (API 37.0)", en: "Android 17 preview platform (API 37.0)", dru: "Ранний preview Android 17. Требуется --channel=3 в sdkmanager.", den: "Early Android 17 preview. Requires --channel=3 in sdkmanager." },
@@ -88,6 +98,35 @@
     { id: "lang", ru: "Другие языки", en: "Other languages", items: [
       { id: "rust", kind: "pkg", ru: "Rust (cargo)", en: "Rust (cargo)", dru: "Компилятор Rust и менеджер пакетов cargo.", den: "Rust compiler and cargo package manager.", verify: "rust" },
       { id: "golang", kind: "pkg", ru: "Go", en: "Go", dru: "Компилятор языка Go.", den: "Go language compiler.", verify: "go" }
+    ] },
+    { id: "term", ru: "Терминал и редакторы", en: "Terminal and editors", items: [
+      { id: "tmux", kind: "pkg", ru: "tmux", en: "tmux", dru: "Мультиплексор терминала: сессии живут после обрыва соединения.", den: "Terminal multiplexer: sessions survive disconnects.", verify: "tmux" },
+      { id: "neovim", kind: "pkg", ru: "Neovim", en: "Neovim", dru: "Мощный консольный редактор с плагинами.", den: "Powerful console editor with plugins.", verify: "neovim" },
+      { id: "micro", kind: "pkg", ru: "micro", en: "micro", dru: "Простой редактор с привычными хоткеями (Ctrl+C/V).", den: "Simple editor with familiar shortcuts (Ctrl+C/V).", verify: "micro" },
+      { id: "fzf", kind: "pkg", ru: "fzf", en: "fzf", dru: "Нечёткий поиск по файлам, истории и чему угодно.", den: "Fuzzy finder for files, history and anything else.", verify: "fzf" },
+      { id: "bat", kind: "pkg", ru: "bat", en: "bat", dru: "cat с подсветкой синтаксиса.", den: "cat with syntax highlighting.", verify: "bat" },
+      { id: "eza", kind: "pkg", ru: "eza", en: "eza", dru: "Современная замена ls с цветами и git-статусом.", den: "Modern ls replacement with colors and git status.", verify: "eza" }
+    ] },
+    { id: "data", ru: "Данные и форматы", en: "Data and formats", items: [
+      { id: "sqlite", kind: "pkg", ru: "SQLite (sqlite3)", en: "SQLite (sqlite3)", dru: "Встраиваемая СУБД и CLI для .db-файлов.", den: "Embedded database and CLI for .db files.", verify: "sqlite" },
+      { id: "litecli", kind: "pkg", ru: "litecli", en: "litecli", dru: "CLI для SQLite с автодополнением и подсветкой.", den: "SQLite CLI with autocompletion and highlighting.", verify: "litecli" },
+      { id: "yq", kind: "pkg", ru: "yq", en: "yq", dru: "Обработка YAML/JSON/XML в конвейерах (как jq).", den: "YAML/JSON/XML processing in pipelines (like jq).", verify: "yq" },
+      { id: "dasel", kind: "pkg", ru: "dasel", en: "dasel", dru: "Поиск и правки в JSON/YAML/TOML/XML одной утилитой.", den: "Query and edit JSON/YAML/TOML/XML with one tool.", verify: "dasel" },
+      { id: "duckdb", kind: "pkg", ru: "DuckDB", en: "DuckDB", dru: "Аналитическая СУБД: запросы к CSV/Parquet/JSON прямо из CLI.", den: "Analytical database: query CSV/Parquet/JSON from the CLI.", verify: "duckdb" }
+    ] },
+    { id: "net", ru: "Сеть и удалённое управление", en: "Networking and remote access", items: [
+      { id: "mosh", kind: "pkg", ru: "mosh", en: "mosh", dru: "Замена SSH, переживающая смену сети и обрывы.", den: "SSH replacement that survives network changes.", verify: "mosh" },
+      { id: "autossh", kind: "pkg", ru: "autossh", en: "autossh", dru: "Автопереподключение SSH-туннелей.", den: "Automatic SSH tunnel reconnection.", verify: "autossh" },
+      { id: "rclone", kind: "pkg", ru: "rclone", en: "rclone", dru: "Синхронизация с облаками и S3-хранилищами.", den: "Sync with cloud storages and S3.", verify: "rclone" },
+      { id: "cloudflared", kind: "pkg", ru: "cloudflared", en: "cloudflared", dru: "Cloudflare Tunnel: доступ к локальным сервисам без открытых портов.", den: "Cloudflare Tunnel: expose local services without open ports.", verify: "cloudflared" }
+    ] },
+    { id: "quality", ru: "Качество кода и git", en: "Code quality and git", items: [
+      { id: "shellcheck", kind: "pkg", ru: "ShellCheck", en: "ShellCheck", dru: "Линтер shell-скриптов.", den: "Shell script linter.", verify: "shellcheck" },
+      { id: "shfmt", kind: "pkg", ru: "shfmt", en: "shfmt", dru: "Форматтер shell-скриптов.", den: "Shell script formatter.", verify: "shfmt" },
+      { id: "ruff", kind: "pkg", ru: "Ruff", en: "Ruff", dru: "Быстрый линтер и форматтер Python.", den: "Fast Python linter and formatter.", verify: "ruff" },
+      { id: "gitleaks", kind: "pkg", ru: "Gitleaks", en: "Gitleaks", dru: "Поиск секретов и токенов в репозиториях.", den: "Finds secrets and tokens in repositories.", verify: "gitleaks" },
+      { id: "lazygit", kind: "pkg", ru: "lazygit", en: "lazygit", dru: "Удобный TUI-клиент для git.", den: "Friendly git TUI.", verify: "lazygit" },
+      { id: "git-delta", kind: "pkg", ru: "git-delta", en: "git-delta", dru: "Красивые цветные git diff/merge-просмотры.", den: "Beautiful colored git diffs and merges.", verify: "git-delta" }
     ] },
     { id: "util", ru: "Git и утилиты", en: "Git and utilities", items: [
       { id: "git", kind: "pkg", ru: "Git", en: "Git", dru: "Система контроля версий.", den: "Version control system.", verify: "git" },
@@ -134,7 +173,10 @@
     { id: "native", ru: "Нативный код (NDK)", en: "Native code (NDK)", dru: "clang, CMake, Ninja, NDK sysroot/multilib", den: "clang, CMake, Ninja, NDK sysroot/multilib",
       items: ["clang", "lld", "cmake", "ninja", "make", "ndk-sysroot", "ndk-multilib"] },
     { id: "media", ru: "Медиа и распознавание", en: "Media and OCR", dru: "FFmpeg, Tesseract, ImageMagick, NumPy", den: "FFmpeg, Tesseract, ImageMagick, NumPy",
-      items: ["ffmpeg", "tesseract", "imagemagick", "python-numpy"] }
+      items: ["ffmpeg", "tesseract", "imagemagick", "python-numpy"] },
+    { id: "reverse", ru: "Реверс-инжиниринг", en: "Reverse engineering",
+      dru: "Radare2, Binwalk, Capstone, dex2jar", den: "Radare2, Binwalk, Capstone, dex2jar",
+      items: ["radare2", "binwalk", "capstone", "dex2jar"] }
   ];
   var ITEMS = {};
   GROUPS.forEach(function (g) { g.items.forEach(function (it) { it.group = g.id; ITEMS[it.id] = it; }); });
@@ -340,6 +382,7 @@
     if (it.kind === "gradle") return it.id === "gradle-auto" ? !!special.gradle :
       special.gradle === it.id.slice(7) || (special.gradlecached || []).indexOf(it.id.slice(7)) >= 0;
     if (it.kind === "agp") return special.agp === it.id.slice(4) || (special.agpcached || []).indexOf(it.id.slice(4)) >= 0;
+    if (it.kind === "pip") { var q = status["pip:" + it.id]; return !!(q && q.inst); }
     return false;
   }
   function availability(it) {
@@ -372,6 +415,46 @@
     }
 
     poll();
+  }
+  // A saved job can outlive its process after reboot. Probe its process before
+  // clearing the saved state; a UI timeout alone cannot stop a real install.
+  function probeRestoredJob(target) {
+    if (!job || job !== target || !/^[A-Za-z0-9_.-]{1,128}$/.test(target.id)) return;
+    var b = bridge(); if (!b) return;
+    var cmd = '"$PREFIX/bin/bash" "$PREFIX/../web/agy_tools.sh" jobprobe ' + target.id;
+    var probeId = b.start("termrun", btoa(cmd));
+    if (!probeId || /^ERR/.test(probeId)) return;
+    var tries = 0;
+    function readProbe() {
+      if (!job || job !== target) return;
+      var response = {};
+      try { response = JSON.parse(b.read(probeId) || "{}"); } catch (_) {}
+      if (response.rc !== undefined && response.rc !== "" && response.rc !== null) {
+        var state = /@@JOBSTATE (alive|dead|unknown)/.exec(response.log || "");
+        var ownDir = /@@PROBE_DIR ([A-Za-z0-9_.-]+)/.exec(response.log || "");
+        var identityConfirmed = ownDir && (ownDir[1] === probeId || ownDir[1] === "job-" + probeId);
+        if (String(response.rc) === "0" && identityConfirmed && state && state[1] === "dead") {
+          // Recheck the target before declaring it interrupted: completion may
+          // have raced with the probe. Do not start another install here.
+          var final = {};
+          try { final = JSON.parse(b.read(target.id) || "{}"); } catch (_) {}
+          if (final.rc !== undefined && final.rc !== "" && final.rc !== null) {
+            target.log = final.log || target.log; target.rc = final.rc;
+          } else {
+            target.rc = "1";
+            target.log += "\n" + T("Установка прервалась: её процесс больше не работает. Проверьте состояние пакетов и повторите установку.", "Installation was interrupted: its process is no longer running. Check package status and retry.");
+            queue = [];
+          }
+          finish();
+          refreshStatus();
+        } else if (identityConfirmed && state && state[1] === "alive") {
+          setTimeout(function () { probeRestoredJob(target); }, 30000);
+        }
+        return;
+      }
+      if (++tries < 80) setTimeout(readProbe, 250);
+    }
+    setTimeout(readProbe, 250);
   }
   var pollTimer = 0;
   var lastLogChange = 0;
@@ -437,21 +520,36 @@
       else if ((m = /^@@agp-cached (\S+)/.exec(line))) { special.agpcached = special.agpcached || []; if (special.agpcached.indexOf(m[1]) < 0) special.agpcached.push(m[1]); }
       else if ((m = /^@@(ok|fail) (\S+) ?(.*)$/.exec(line))) checks[m[2]] = { ok: m[1] === "ok", text: m[3] };
       else if ((m = /^@@npm (\S+) (\S+)/.exec(line))) status["npm:" + m[1]] = { inst: m[2] !== "-" };
+      else if ((m = /^@@pip (\S+) (\S+)/.exec(line))) status["pip:" + m[1]] = { inst: m[2] !== "-" };
       else if ((m = /^@@index (\S+)/.exec(line))) hasIndex = m[1] === "ok";
     });
+    if (j.op === "status") {
+      Object.keys(selected).forEach(function (k) {
+        if (ITEMS[k] && installed(ITEMS[k])) delete selected[k];
+      });
+      Object.keys(ITEMS).forEach(function (k) {
+        var it = ITEMS[k];
+        if (!it || !it.verify || installed(it)) return;
+        it.verify.split(",").forEach(function (v) { delete checks[v]; });
+      });
+    }
     saveCache();
   }
   var hasIndex = true;
+  var CACHE_VER = 2;
   function saveCache() {
-    store("agyToolsCache", JSON.stringify({ t: Date.now(), status: status, special: special, checks: checks, hasIndex: hasIndex }));
+    store("agyToolsCache", JSON.stringify({ v: CACHE_VER, t: Date.now(), status: status, special: special, checks: checks, hasIndex: hasIndex }));
   }
   function loadCache() {
     var c = null;
     try { c = JSON.parse(store("agyToolsCache") || "null"); } catch (e) {}
     if (!c) return false;
-    status = c.status || {}; special = c.special || special; checks = c.checks || {};
+    status = c.status || {}; special = c.special || special;
+    // Drop stale failed verify entries cached by older script versions.
+    checks = (c.v === CACHE_VER && c.checks) ? c.checks : {};
     hasIndex = c.hasIndex !== false;
     loaded = true;
+    if (c.v !== CACHE_VER) saveCache();
     return true;
   }
 
@@ -490,7 +588,7 @@
   function installIds(ids) {
     var conflict = nodeConflict(ids); if (conflict) { alert(conflict); return; }
     batchLog = T("Выбрано компонентов: ", "Selected components: ") + ids.length + "\n"; logOpen = true;
-    var pk = [], sdk = [], npm = [], ndk = false, flutter = false, gradles = [], agps = [];
+    var pk = [], sdk = [], npm = [], pip = [], ndk = false, flutter = false, gradles = [], agps = [];
     var failures = [];
     function recordFailure(j) {
       if (!j) return;
@@ -507,15 +605,25 @@
       }
       else if (it.kind === "sdk") sdk.push(id);
       else if (it.kind === "npm") npm.push(id);
+      else if (it.kind === "pip") pip.push(id);
       else if (it.kind === "ndk") ndk = true;
       else if (it.kind === "flutter") flutter = true;
       else if (it.kind === "gradle") gradles.push(it.id.slice(7));
       else if (it.kind === "agp") agps.push(it.id.slice(4));
     });
-    // Install Node.js before npm tools, then process each package independently.
-    pk.sort(function (a, b) { return (/^nodejs/.test(b) ? 1 : 0) - (/^nodejs/.test(a) ? 1 : 0); });
-    pk.forEach(function (id) { run("install", id, T("Установка: ", "Install: ") + id, recordFailure, true); });
+    // Install Node.js first (if selected), then batch the remaining pkg packages
+    // in a single `pkg install` invocation (avoids re-parsing the index and
+    // rebuilding bridges N times; op_install falls back to per-package on error).
+    var pkNode = [], pkRest = [];
+    pk.forEach(function (id) { (/^nodejs/.test(id) ? pkNode : pkRest).push(id); });
+    pkNode.forEach(function (id) { run("install", id, T("Установка: ", "Install: ") + id, recordFailure, true); });
+    if (pkRest.length === 1) {
+      run("install", pkRest[0], T("Установка: ", "Install: ") + pkRest[0], recordFailure, true);
+    } else if (pkRest.length > 1) {
+      run("install", pkRest.join(" "), T("Установка пакетов (", "Install packages (") + pkRest.length + ")", recordFailure, true);
+    }
     npm.forEach(function (id) { run("npm", id, "npm -g " + id, recordFailure, true); });
+    pip.forEach(function (id) { run("pip", id, "pip " + id, recordFailure, true); });
     sdk.forEach(function (id) { run("sdk", id, "sdkmanager " + id, recordFailure, true); });
     if (ndk) run("ndk", "", T("Полный NDK", "Full NDK"), recordFailure, true);
     if (flutter) run("flutter", "", T("Flutter SDK", "Flutter SDK"), recordFailure, true);
@@ -550,6 +658,7 @@
     else if (it.kind === "ndk") run("ndkremove", "", T("Удаление NDK", "Remove NDK"));
     else if (it.kind === "flutter") run("flutterremove", "", T("Удаление Flutter SDK", "Remove Flutter SDK"));
     else if (it.kind === "gradle") run("gradleremove", "", T("Возврат пакетного Gradle", "Restore packaged Gradle"));
+    else if (it.kind === "pip") run("pipremove", id, T("Удаление: ", "Remove: ") + id);
     else return;
     refreshStatus();
   }
@@ -567,7 +676,7 @@
     return !!(it.verify && it.verify.split(",").some(function (v) { return checks[v] && !checks[v].ok; }));
   }
   function badge(it) {
-    if (job && job.arg && (" " + job.arg.replace(/,/g, " ") + " ").indexOf(" " + it.id + " ") >= 0 && /install|sdk|npm/.test(job.op))
+    if (job && job.arg && (" " + job.arg.replace(/,/g, " ") + " ").indexOf(" " + it.id + " ") >= 0 && /install|sdk|npm|pip/.test(job.op))
       return '<span class="agy-t-badge run">' + esc(T("Устанавливается…", "Installing…")) + "</span>";
     if (it.kind === "pkg") {
       var s = status[it.id];
@@ -592,6 +701,8 @@
       return '<span class="agy-t-badge">' + esc(T("Не выбрано", "Not selected")) + '</span>';
     }
     if (it.kind === "sdk") { var p = it.id.split(";"); if ((p[0] === "platforms" ? special.platforms[p[1]] : special.buildtools[p[1]]) === "incomplete") return '<span class="agy-t-badge off">' + esc(T("Не хватает файлов", "Missing files")) + '</span>'; }
+    if (installed(it) && it.verify && it.verify.split(",").some(function (v) { return checks[v] && !checks[v].ok; }))
+      return '<span class="agy-t-badge off">' + esc(T("Ошибка проверки", "Check failed")) + "</span>";
     return installed(it) ? '<span class="agy-t-badge ok">' + esc(T("Установлено", "Installed")) + "</span>"
                          : '<span class="agy-t-badge">' + esc(T("Не установлено", "Not installed")) + "</span>";
   }
@@ -612,6 +723,7 @@
   function render() {
     if (!root || !root.isConnected) return;
     var busy = !!job || queue.length > 0;
+    Object.keys(selected).forEach(function (k) { if (ITEMS[k] && installed(ITEMS[k])) delete selected[k]; });
     var nsel = Object.keys(selected).filter(function (k) { return selected[k]; }).length;
     var h = '<div class="agy-t-head"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div class="agy-t-title">' + esc(T("Инструменты", "Tools")) + '</div><button type="button" class="agy-t-btn sec" data-act="tools-menu" aria-label="' + esc(T("Меню инструментов", "Tools menu")) + '">☰</button></div>' +
       '<div class="agy-t-sub">' + esc(T("Компоненты для разработки прямо в приложении: Node.js для плагинов, Java, Android SDK/NDK, компиляторы. Устанавливаются в окружение агента и сразу доступны ему.", "Development components inside the app: Node.js for plugins, Java, Android SDK/NDK, compilers. Installed into the agent environment and available to it right away.")) + "</div>" +
@@ -828,9 +940,15 @@
     var act = b.getAttribute("data-act");
     if (act === "tools-menu") openToolsMenu();
     else if (act === "selftest-save") { try { selftestSave15(); } catch (e15) { alert("selftest error: " + e15); } } /* AGY-P1-5-SELFTEST */
-    else if (act === "refresh") refreshStatus();
+    else if (act === "refresh") refreshStatus(function (res) {
+      if (String(res.rc) === "0") {
+        checks = {};
+        saveCache();
+        run("verify", "all", T("Проверка инструментов", "Verifying tools"));
+      }
+    });
     else if (act === "repairbt") { run("repairbt", "", T("Починка build-tools", "Repairing build-tools")); refreshStatus(); }
-    else if (act === "selfheal") { run("selfheal", "", T("Починка окружения", "Repairing environment")); refreshStatus(); }
+    else if (act === "selfheal") { run("selfheal", "", T("Починка окружения", "Repairing environment")); refreshStatus(function (res) { if (String(res.rc) === "0") { checks = {}; saveCache(); run("verify", "all", T("Проверка инструментов", "Verifying tools")); } }); }
     /* AGY-P2-11: предпоказ объёма и подтверждение перед pkg upgrade */
     else if (act === "upgrade") {
       var b11 = bridge();
@@ -2231,11 +2349,16 @@
         lastLogChange = Date.now();
         logOpen = true;
         poll();
+        if (job) probeRestoredJob(job);
       }
     }
     // Opening the catalog uses the saved snapshot; checks are user initiated.
     if (!loaded) loadCache();
     render();
+    if (!job && !queue.length && bridge()) {
+      var failed = Object.keys(checks).filter(function (v) { return checks[v] && !checks[v].ok; });
+      if (failed.length) run("verify", failed.join(","), T("Перепроверка инструментов", "Re-verifying tools"));
+    }
   };
   var openToolsHost = document.querySelector(".agy-tools-host");
   if (openToolsHost) window.__agyToolsMount(openToolsHost);

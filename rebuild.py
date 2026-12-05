@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Сборка Leostryx 3.2.1 (standard / bypass) из полного дерева.
+"""Сборка Leostryx 3.2.2 (standard / bypass) из полного дерева.
 
 Источники:
   app/                      — распакованное дерево standard-APK (без META-INF)
@@ -12,10 +12,7 @@
   python3 rebuild.py            # оба APK
   python3 rebuild.py standard
   python3 rebuild.py bypass
-Результат: dist/signed/<name>.apk и архив исходников, нарезанный томами
-Leostryx-repo-partN.zip примерно равного сжатого веса. Один том ~200 МБ не
-помещается в контекст агента, поэтому архив собирается частями; каждая часть —
-самостоятельный zip, а не сегмент многотомного (spanning) архива.
+Результат: dist/signed/<name>.apk и единый архив исходников Leostryx-repo.zip.
 
 Финализация (переименование в Leostryx-<version>-<name>.apk, mtime, SHA256SUMS,
 копирование в каталог проекта) применяется ТОЛЬКО к вариантам, собранным в этом
@@ -278,7 +275,7 @@ def write_volume(path, rels, number, total):
     остальных частей, поэтому получателю не нужен внешний манифест.
     """
     note = (
-        "Leostryx — исходники релиза 3.2.1, том %d из %d.\n"
+        "Leostryx — исходники релиза 3.2.2, том %d из %d.\n"
         "\n"
         "Это обычный zip: распакуйте все тома в один каталог, чтобы получить\n"
         "полное дерево проекта. Тома не пересекаются по файлам, перезапись\n"
@@ -345,8 +342,8 @@ def main():
         zipalign4(unsigned)
         sign(unsigned)
 
-    # Finalize release 3.2.1 artifacts
-    version = "3.2.1"
+    # Finalize release 3.2.2 artifacts
+    version = "3.2.2"
     signed_dir = ROOT / "dist/signed"
     parent_dir = ROOT.parent
     built = [name for name, _ in jobs]
@@ -370,24 +367,22 @@ def main():
             shutil.copy2(src_idsig, target_idsig)
             os.utime(target_idsig, None)
 
-    # 2. Re-pack source code zip (fast, exclude .git and dist to avoid hangs)
-    #    Split into volumes: one 200 MB archive does not fit into an agent's
-    #    context window. Every volume is a standalone zip (no `-s` spanning),
-    #    so a damaged volume never takes the others down with it.
+    # 2. Re-pack source code as a single zip (exclude .git and dist)
     for old in sorted(signed_dir.glob(SOURCE_STEM + "-part*.zip")) + [signed_dir / (SOURCE_STEM + ".zip")]:
         if old.exists():
             old.unlink()
-    print("packing source archive", SOURCE_STEM + "-partN.zip ...")
+    archive = signed_dir / f"{SOURCE_STEM}.zip"
+    print("packing source archive", archive.name, "...")
     sys.stdout.flush()
     sources = collect_sources()
-    volumes = split_volumes(sources, SOURCE_BUDGET, exact_sizes(sources))
-    for number, files in enumerate(volumes, start=1):
-        archive = signed_dir / f"{SOURCE_STEM}-part{number}.zip"
-        write_volume(archive, files, number, len(volumes))
-        os.utime(archive, None)
-        print("source archive created: %s (%.1f MB, %d files)"
-              % (archive.name, archive.stat().st_size / 1048576, len(files)))
-        sys.stdout.flush()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED,
+                         compresslevel=1) as zf:
+        for rel in sources:
+            zf.write(ROOT / rel, rel)
+    os.utime(archive, None)
+    print("source archive created: %s (%.1f MB, %d files)"
+          % (archive.name, archive.stat().st_size / 1048576, len(sources)))
+    sys.stdout.flush()
 
     # Checksums cover every variant that is present, so building one variant
     # never drops the other one from the published list.
@@ -395,7 +390,7 @@ def main():
     sums_plain = signed_dir / "SHA256SUMS.txt"
     present = [f"Leostryx-{version}-{k}.apk" for k in ("standard", "bypass")
                if (signed_dir / f"Leostryx-{version}-{k}.apk").exists()]
-    archives = [p.name for p in sorted(signed_dir.glob(SOURCE_STEM + "-part*.zip"))]
+    archives = [archive.name]
     with open(sums_path, "w", encoding="utf-8") as sf:
         subprocess.check_call(
             ["sha256sum"] + present + archives,
@@ -426,9 +421,8 @@ def main():
             shutil.copy2(src, dest)
             os.utime(dest, None)
 
-    # The single source archive is retired: leaving it behind would offer a
-    # 200 MB download next to the split volumes it no longer matches.
-    for stale in (parent_dir / (SOURCE_STEM + ".zip"),):
+    # Clean up retired split volumes from the parent directory.
+    for stale in sorted(parent_dir.glob(SOURCE_STEM + "-part*.zip")):
         if stale.exists():
             stale.unlink()
 

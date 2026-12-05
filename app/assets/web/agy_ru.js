@@ -2214,4 +2214,10 @@
       }
     }, 500);
   })();
+  // Ensure mobile extra-keys bar loads even if WebView served a cached index.html.
+  if (!window.__agyTermKeysReady && !document.querySelector('script[src*="agy_term_keys.js"]')) {
+    var tk = document.createElement("script");
+    tk.src = "./agy_term_keys.js?v=leostryx-3.2.2n";
+    (document.head || document.documentElement).appendChild(tk);
+  }
 })();
