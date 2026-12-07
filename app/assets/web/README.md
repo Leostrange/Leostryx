@@ -252,6 +252,8 @@ web/
 
   Гифка переживает перерисовки React: узел переставляется интервалом `_agyKeep` (до 10 раз за 35 с), а при смене каскада узел снимается, чтобы не «прилипнуть» к чужому ходу.
 
+  Ошибки (`isErr`): при сбое показываются своя гифка и свой звук, выбранные в «Оформлении» (`agy.funErrPreset` / `agy.funErrGif` / `agy.funErrSound`, IndexedDB `err_gif` / `err_sound`). Ошибка распознаётся двумя независимыми путями: fetch-перехват ставит `arm.failed` при HTTP ≥ 400 на `SendUserCascadeMessage` / `StreamAgentStateUpdates`, а `detectTurnError()` ищет баннер в DOM (`[role="alert"]`, `[class*="error-banner"]`, `[data-testid*="error"]`) или текст (`Request failed`, `Loop detected`, `Rate limit`, `HTTP 4xx/5xx`, русские подписи). `detectTurnError()` вызывается на **каждом** тике `armTick`, в том числе до того, как агент успел «поработать»: ошибка 400 рисуется мгновенно и раньше отклика RPC (или RPC идёт через WebSocket, который fetch не видит), иначе триггер никогда не взводился. Для ошибок интервал ожидания сокращён до 1.2 с (вместо `SETTLE_MS`), а если баннер уже виден, но индикатор занятости не гаснет дольше 30 с — гифка показывается принудительно (`err-override-busy`).
+
   Диагностика из консоли WebView: `__agyFunDiag()` (enabled/inChat/audioUnlocked/soundQueued/visible/armed/seenBusy/pending/log) и `__agyFunFire()`. Оффлайн-стенд с фейковым DOM и виртуальными таймерами — `brain/<id>/scratch/fun_notify_test.js` (19 проверок: передний план, перерисовка, фон, возврат без увиденной занятости, другой чат, блокировка autoplay, диагностика).
 
 ---

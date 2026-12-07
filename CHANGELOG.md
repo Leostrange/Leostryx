@@ -49,11 +49,12 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Проверка `verify jvm`**: нативная копия `agy-tools.sh` находит `AgyTruststore.java` в `$HOME/web`, запускает каждую JDK с `LD_LIBRARY_PATH="$PREFIX/lib"` без `JAVA_TOOL_OPTIONS`/`JDK_JAVA_OPTIONS`/`_JAVA_OPTIONS` и выводит реальную причину сбоя вместо нулей `0 anchors`.
 - **Копирование отчёта «Здоровье окружения»**: добавлено подтверждение копирования и резервное выделяемое поле при отказе буфера обмена WebView.
 - **Упаковка и сборка APK**: финальная версия релиза берётся из `app/AndroidManifest.xml`; исправлено выравнивание несжатых `.so`-файлов (включая `assets`), проверены целостность ZIP и подписи v2/v3.
+- **При ошибке агента играли гифка и звук успеха** (`agy_fun_notify.js`): ошибка распознаётся независимо от того, успел ли агент «поработать» — баннер ищется в DOM на каждом тике, включая мгновенные `HTTP 400` и сбои, приходящие не через `fetch`; в шаблоны добавлены `Loop detected` / `loop_detected` (ответ вида `loop detected: request looped back from upstream`); для ошибки не ждётся полной тишины (`SETTLE_MS`) — срабатывание через 1.2 с, а если индикатор занятости не гаснет дольше 30 с, гифка показывается принудительно.
 
 ### Контрольные суммы сборки (SHA-256)
-- `Leostryx-3.2.3-standard.apk`: `48167e4637a4c312ae424105f896ced475a7e95221df8d2bc76ec836f6e662d6`
-- `Leostryx-3.2.3-bypass.apk`: `6ac2d8c9c12cc52eed6a0982deda5249e94c2893a51274999463210de277352b`
-- `Leostryx-3.2.3-source.zip`: `6ab032477fba4165d88ef4fab52f75cbd202b9381e097fa10d5eb36d9145835b`
+- `Leostryx-3.2.3-standard.apk`: `f0d2c6140781c5014d7ebe1a80c2df288c28c0ac0be9380d0987dbeac6f91bcd`
+- `Leostryx-3.2.3-bypass.apk`: `edabb125df4b19e7caa4e5d92e77859470b4f0f4b981223ee179af05165aa999`
+- `Leostryx-repo.zip`: `7084e1158a92d48090f911031bca246b4c51d82b38121f643bdfa21674d83484`
 <!-- /RU -->
 
 <!-- EN -->
@@ -95,11 +96,12 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **`verify jvm`**: native `agy-tools.sh` locates `AgyTruststore.java` in `$HOME/web`, runs each JDK with `LD_LIBRARY_PATH="$PREFIX/lib"` without `JAVA_TOOL_OPTIONS`/`JDK_JAVA_OPTIONS`/`_JAVA_OPTIONS`, and reports the real failure reason instead of `0 anchors`.
 - **Environment health report copy**: confirms successful copies and reveals a selectable field when Android WebView rejects clipboard writes.
 - **APK packaging & build**: derives the release version from `app/AndroidManifest.xml`; fixed alignment of uncompressed `.so` files (including `assets`) and verified ZIP integrity and v2/v3 signatures.
+- **Agent errors played the success GIF and sound** (`agy_fun_notify.js`): errors are now detected regardless of whether the agent ever showed as busy — the banner is polled in the DOM on every tick, covering instant `HTTP 400` responses and failures delivered outside `fetch`; `Loop detected` / `loop_detected` were added to the patterns (`loop detected: request looped back from upstream`); error turns no longer wait for full silence (`SETTLE_MS`) and fire after 1.2 s, and if the busy indicator stays up longer than 30 s the GIF is forced.
 
 ### Build checksums (SHA-256)
-- `Leostryx-3.2.3-standard.apk`: `48167e4637a4c312ae424105f896ced475a7e95221df8d2bc76ec836f6e662d6`
-- `Leostryx-3.2.3-bypass.apk`: `6ac2d8c9c12cc52eed6a0982deda5249e94c2893a51274999463210de277352b`
-- `Leostryx-3.2.3-source.zip`: `6ab032477fba4165d88ef4fab52f75cbd202b9381e097fa10d5eb36d9145835b`
+- `Leostryx-3.2.3-standard.apk`: `f0d2c6140781c5014d7ebe1a80c2df288c28c0ac0be9380d0987dbeac6f91bcd`
+- `Leostryx-3.2.3-bypass.apk`: `edabb125df4b19e7caa4e5d92e77859470b4f0f4b981223ee179af05165aa999`
+- `Leostryx-repo.zip`: `7084e1158a92d48090f911031bca246b4c51d82b38121f643bdfa21674d83484`
 <!-- /EN -->
 
 ## v3.2.2 — 2026-12-05 (Stable Release, build 96: каталог «Инструменты», мобильная панель и темы терминала, пакеты pip и честный verify)

@@ -659,7 +659,7 @@
       var latest = roots[0] || roots[1] || roots[2];
       if (!latest) return false;
       var txt = (latest.textContent || "").slice(-1500);
-      if (/(?:Agent terminated due to error|Request failed|Rate limit|Quota exceeded|Resource exhausted|Failed to fetch|NetworkError|Network error|Connection (?:lost|failed|refused|reset)|Service unavailable|Timed out|Internal server error|HTTP\s*(?:400|401|403|404|408|429|500|502|503|504)|Превышен лимит|Исчерпан лимит|Ошибка запроса|Ошибка сети|Нет соединения|Потеряно соединение|Сервер недоступен|Агент остановлен из-за ошибки)/i.test(txt)) {
+      if (/(?:Agent terminated due to error|Request failed|Rate limit|Quota exceeded|Resource exhausted|Failed to fetch|NetworkError|Network error|Connection (?:lost|failed|refused|reset)|Service unavailable|Timed out|Internal server error|HTTP\s*(?:400|401|403|404|408|429|500|502|503|504)|[Ll]oop detected|loop_detected|Превышен лимит|Исчерпан лимит|Ошибка запроса|Ошибка сети|Нет соединения|Потеряно соединение|Сервер недоступен|Агент остановлен из-за ошибки)/i.test(txt)) {
         return true;
       }
     } catch (_) {}
@@ -713,18 +713,33 @@
       var id = convoId();
       if (id && id !== "conversation") arm.cascadeId = id;
     }
-    if (isAgentBusy()) {
-      arm.seenBusy = true;
-      arm.lastActivity = now;
-      return;
-    }
-    if (!arm.seenBusy && (arm.failed || detectTurnError())) {
-      arm.seenBusy = true;
+    /* Ошибка могла появиться в DOM раньше отклика RPC (или RPC вообще
+       шёл не через fetch — WebSocket). Поэтому ошибку ищем всегда, а не
+       только после того, как агент «поработал». */
+    if (!arm.failed && detectTurnError()) {
       arm.failed = true;
       arm.lastActivity = now;
+      dbg("tick:error-detected");
+    }
+    if (isAgentBusy()) {
+      arm.seenBusy = true;
+      if (!arm.failed) arm.lastActivity = now;
+      if (arm.failed && now - arm.at > 30000) {
+        /* Ошибка уже видна, но индикатор занятости не гаснет: показываем
+           гифку, не дожидаясь, пока он исчезнет сам. */
+        dbg("trigger:err-override-busy");
+        var doneE = arm;
+        disarm("completed");
+        announce(doneE.cascadeId, { isErr: true });
+        return;
+      }
+      return;
     }
     if (!arm.seenBusy) return;
-    if (now - arm.lastActivity < SETTLE_MS) return;
+    if (!arm.failed && now - arm.lastActivity < SETTLE_MS) return;
+    /* При ошибке не ждём полной тишины SETTLE_MS: баннер мог появиться
+       мгновенно (400), а индикатор занятости — не погаснуть. */
+    if (arm.failed && now - arm.lastActivity < 1200) return;
 
     var done = arm;
     disarm("completed");
