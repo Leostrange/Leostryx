@@ -927,7 +927,11 @@
       mountWorkspaceEditorButton();
     });
   }
-  new MutationObserver(scheduleWorkspaceButton).observe(document.documentElement, {childList:true, subtree:true});
+  if (window.__agyDomBus) {
+    window.__agyDomBus.onChildFrame(mountWorkspaceEditorButton);
+  } else {
+    new MutationObserver(scheduleWorkspaceButton).observe(document.documentElement, {childList:true, subtree:true});
+  }
   scheduleWorkspaceButton();
   setInterval(autoCloseApkTabs, 2500);
 

@@ -205,9 +205,13 @@
     if (window.requestAnimationFrame) requestAnimationFrame(run); else setTimeout(run, 16);
   }
 
-  try {
-    new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
-  } catch (e) {}
+  if (window.__agyDomBus) {
+    window.__agyDomBus.onChildFrame(scan);
+  } else {
+    try {
+      new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+  }
   document.addEventListener("DOMContentLoaded", schedule, { once: true });
   schedule();
 

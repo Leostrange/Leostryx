@@ -931,7 +931,9 @@
     }
   }
   function start() {
-    if (typeof MutationObserver !== "undefined" && document && document.body) {
+    if (window.__agyDomBus) {
+      window.__agyDomBus.onChildFrame(schedule);
+    } else if (typeof MutationObserver !== "undefined" && document && document.body) {
       new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
     }
     schedule();

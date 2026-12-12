@@ -293,36 +293,36 @@ def write_volume(path, rels, number, total):
 
 
 def refresh_index_cache_bust():
-    """Обновляет ?v=<sha8> на локальных ./script.js и ./style.css в index.html,
-    чтобы WebView не отдавал устаревшие файлы из HTTP-кэша после обновления APK."""
+    """Обновляет ?v=<sha8> на локальных ./script.js и ./style.css в agy_lazy.js
+    и index.html, чтобы WebView не отдавал устаревшие файлы из HTTP-кэша."""
     import hashlib
     import re
     web_dir = APP / "assets" / "web"
-    idx = web_dir / "index.html"
-    if not idx.exists():
-        return
-    text = idx.read_text(encoding="utf-8")
-    changed = 0
-
-    def repl(m):
-        nonlocal changed
-        attr, rel, old_v, quote = m.group(1), m.group(2), m.group(3), m.group(4)
-        target = web_dir / rel
-        if not target.is_file():
-            return m.group(0)
-        h = hashlib.sha256(target.read_bytes()).hexdigest()[:8]
-        if h != old_v:
-            changed += 1
-        return f"{attr}./{rel}?v={h}{quote}"
-
-    new_text = re.sub(
-        r'((?:src|href)=["\'])\./([^"\'?]+\.(?:js|css))\?v=([^"\']+)(["\'])',
-        repl,
-        text,
+    pattern = re.compile(
+        r'((?:src|href)=["\']|["\'])\./([^"\'?]+\.(?:js|css))\?v=([^"\']+)(["\'])'
     )
-    if changed and new_text != text:
-        idx.write_text(new_text, encoding="utf-8")
-        print(f"index.html: refreshed cache-bust hashes for {changed} asset(s)")
+    for fname in ("agy_lazy.js", "index.html"):
+        target_doc = web_dir / fname
+        if not target_doc.exists():
+            continue
+        text = target_doc.read_text(encoding="utf-8")
+        changed = 0
+
+        def repl(m):
+            nonlocal changed
+            prefix, rel, old_v, quote = m.group(1), m.group(2), m.group(3), m.group(4)
+            target = web_dir / rel
+            if not target.is_file():
+                return m.group(0)
+            h = hashlib.sha256(target.read_bytes()).hexdigest()[:8]
+            if h != old_v:
+                changed += 1
+            return f"{prefix}./{rel}?v={h}{quote}"
+
+        new_text = pattern.sub(repl, text)
+        if changed and new_text != text:
+            target_doc.write_text(new_text, encoding="utf-8")
+            print(f"{fname}: refreshed cache-bust hashes for {changed} asset(s)")
 
 
 def main():

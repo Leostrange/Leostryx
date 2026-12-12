@@ -50,19 +50,20 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Копирование отчёта «Здоровье окружения»**: добавлено подтверждение копирования и резервное выделяемое поле при отказе буфера обмена WebView.
 - **Упаковка и сборка APK**: финальная версия релиза берётся из `app/AndroidManifest.xml`; исправлено выравнивание несжатых `.so`-файлов (включая `assets`), проверены целостность ZIP и подписи v2/v3.
 - **При ошибке агента играли гифка и звук успеха** (`agy_fun_notify.js`): ошибка распознаётся независимо от того, успел ли агент «поработать» — баннер ищется в DOM на каждом тике, включая мгновенные `HTTP 400` и сбои, приходящие не через `fetch`; в шаблоны добавлены `Loop detected` / `loop_detected` (ответ вида `loop detected: request looped back from upstream`); для ошибки не ждётся полной тишины (`SETTLE_MS`) — срабатывание через 1.2 с, а если индикатор занятости не гаснет дольше 30 с, гифка показывается принудительно.
-- **Оптимизация фоновой нагрузки WebView, старта, кэша и правил (`agy_loading.js`, `agy_ru.js`, `agy_media.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
+- **Оптимизация фоновой нагрузки WebView, старта, кэша и правил (`agy_loading.js`, `agy_lazy.js`, `agy_ru.js`, `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js`, `agy_fun_notify.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
   - из синхронного `<head>`-скрипта `agy_loading.js` вынесены 308 КБ SVG-контуров в отдельные файлы `brand/loading_<pack>.json` (размер скрипта снижен с 342 КБ до 42 КБ); активный пак кэшируется в `localStorage` (`agyBrandSvgCache`) для мгновенной отрисовки в первом кадре без мигания;
-  - 12 отдельных `subtree`-наблюдателей `MutationObserver` в `agy_ru.js` объединены в единый rAF-диспетчер `window.__agyDomBus` с отсечением пересчётов на `characterData` при стриминге и паузой при `document.hidden`;
+  - добавлен лёгкий ленивый загрузчик `agy_lazy.js` (~3 КБ): тяжёлые экраны настроек и экспорта (`agy_tools.js` 208 КБ, `agy_customizations.js` 92 КБ, `agy_mcp.js` 54 КБ, `agy_export_session.js` 45 КБ — суммарно ~400 КБ) больше не парсятся при старте и подгружаются только при первом открытии;
+  - 12 отдельных `subtree`-наблюдателей `MutationObserver` в `agy_ru.js`, а также наблюдатели из `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js` и `agy_fun_notify.js` объединены в единый rAF-диспетчер `window.__agyDomBus` с отсечением пересчётов на `characterData` при стриминге и паузой при `document.hidden`;
   - убраны дублирующие вечные `setInterval` (`400 мс` для кнопки субагентов, `800 мс` в `agy_media.js`, `1000 мс` в `agy_term_keys.js` — оставлены `MutationObserver` + `visibilitychange` и fallback только при ошибке наблюдателя);
   - `translateAnnouncements` в `agy_ru.js` переведён с синхронного `TreeWalker` на каждом `characterData` на батчинг через `requestAnimationFrame`;
   - добавлен YAML frontmatter `trigger: always_on` в генерацию `~/.gemini/config/rules/custom_subagents.md` (устраняет ошибки `CORTEX_MEMORY_TRIGGER_UNSPECIFIED` в `core.log`);
   - в `cleanws` добавлена очистка `brain/tempmediaStorage`, а в `agy_tools.sh` — автоподчистка старых журналов `agy-tools/job-*` старше 1 часа при накоплении более 40 каталогов (сохраняются 20 последних);
-  - `rebuild.py` автоматически обновляет `?v=<sha8>` в `index.html` для всех локальных JS/CSS, чтобы WebView не отдавал устаревшие скрипты из кэша после обновления APK.
+  - `rebuild.py` автоматически обновляет `?v=<sha8>` в `agy_lazy.js` и `index.html` для всех локальных JS/CSS, чтобы WebView не отдавал устаревшие скрипты из кэша после обновления APK.
 
 ### Контрольные суммы сборки (SHA-256)
-- `Leostryx-3.2.3-standard.apk`: `4059f04864fd2c2807f140b24293a2ce305a3ef760fd44b30ad612f535a15788`
-- `Leostryx-3.2.3-bypass.apk`: `2b3f6e06ba9fa08ab7910aa5b87111b8e3de14aa8d37e38aec3093c4dbe2bd32`
-- `Leostryx-repo.zip`: `a2e9d5358170295d6cb1eb5cbfd59690e17be2512cd076699a16ba1c82ee1201`
+- `Leostryx-3.2.3-standard.apk`: `9d39ae1308eabf614bd0db25b803c5ba3465ebcb5f1bd5f2e50c139fd2cf96b5`
+- `Leostryx-3.2.3-bypass.apk`: `ae3da8645e98b08557b4fa17c35c6d7c110c45a709146974e6b55339925a5659`
+- `Leostryx-repo.zip`: `2b87985fc12102149ba9027f4bfd6e08d19930be54252fc628279e0ecf4e6699`
 <!-- /RU -->
 
 <!-- EN -->
@@ -105,19 +106,20 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Environment health report copy**: confirms successful copies and reveals a selectable field when Android WebView rejects clipboard writes.
 - **APK packaging & build**: derives the release version from `app/AndroidManifest.xml`; fixed alignment of uncompressed `.so` files (including `assets`) and verified ZIP integrity and v2/v3 signatures.
 - **Agent errors played the success GIF and sound** (`agy_fun_notify.js`): errors are now detected regardless of whether the agent ever showed as busy — the banner is polled in the DOM on every tick, covering instant `HTTP 400` responses and failures delivered outside `fetch`; `Loop detected` / `loop_detected` were added to the patterns (`loop detected: request looped back from upstream`); error turns no longer wait for full silence (`SETTLE_MS`) and fire after 1.2 s, and if the busy indicator stays up longer than 30 s the GIF is forced.
-- **WebView startup, background load, cache, and rule optimizations (`agy_loading.js`, `agy_ru.js`, `agy_media.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
+- **WebView startup, background load, cache, and rule optimizations (`agy_loading.js`, `agy_lazy.js`, `agy_ru.js`, `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js`, `agy_fun_notify.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
   - extracted 308 KB of inline SVG paths from the synchronous `<head>` script `agy_loading.js` into per-pack `brand/loading_<pack>.json` files (shrinking `agy_loading.js` from 342 KB to 42 KB); the active pack is cached in `localStorage` (`agyBrandSvgCache`) for instant first-frame rendering without flicker;
-  - consolidated 12 separate subtree `MutationObserver` instances in `agy_ru.js` into a single rAF-batched `window.__agyDomBus` dispatcher that skips layout callbacks on `characterData` text streaming and pauses while `document.hidden`;
+  - added a lightweight lazy loader `agy_lazy.js` (~3 KB): heavy settings and export modules (`agy_tools.js` 208 KB, `agy_customizations.js` 92 KB, `agy_mcp.js` 54 KB, `agy_export_session.js` 45 KB — ~400 KB total) are no longer parsed at startup and load on first access;
+  - consolidated 12 separate subtree `MutationObserver` instances in `agy_ru.js` plus observers from `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js`, and `agy_fun_notify.js` into a single rAF-batched `window.__agyDomBus` dispatcher that skips layout callbacks on `characterData` text streaming and pauses while `document.hidden`;
   - removed redundant permanent `setInterval` pollers (`400 ms` for the subagents button, `800 ms` in `agy_media.js`, `1000 ms` in `agy_term_keys.js` — relying on `MutationObserver` + `visibilitychange` with a timer fallback only if observer creation fails);
   - switched `translateAnnouncements` in `agy_ru.js` from synchronous `TreeWalker` scans on every `characterData` mutation to `requestAnimationFrame` batching;
   - added `trigger: always_on` YAML frontmatter when generating `~/.gemini/config/rules/custom_subagents.md` (eliminates `CORTEX_MEMORY_TRIGGER_UNSPECIFIED` errors in `core.log`);
   - added `brain/tempmediaStorage` to `cleanws` and automatic pruning in `agy_tools.sh` for finished `agy-tools/job-*` directories older than 1 hour once more than 40 accumulate (keeping the 20 newest);
-  - `rebuild.py` now automatically refreshes `?v=<sha8>` hashes in `index.html` for all local JS/CSS assets so WebView never serves stale cached scripts after an APK update.
+  - `rebuild.py` now automatically refreshes `?v=<sha8>` hashes in `agy_lazy.js` and `index.html` for all local JS/CSS assets so WebView never serves stale cached scripts after an APK update.
 
 ### Build checksums (SHA-256)
-- `Leostryx-3.2.3-standard.apk`: `4059f04864fd2c2807f140b24293a2ce305a3ef760fd44b30ad612f535a15788`
-- `Leostryx-3.2.3-bypass.apk`: `2b3f6e06ba9fa08ab7910aa5b87111b8e3de14aa8d37e38aec3093c4dbe2bd32`
-- `Leostryx-repo.zip`: `a2e9d5358170295d6cb1eb5cbfd59690e17be2512cd076699a16ba1c82ee1201`
+- `Leostryx-3.2.3-standard.apk`: `9d39ae1308eabf614bd0db25b803c5ba3465ebcb5f1bd5f2e50c139fd2cf96b5`
+- `Leostryx-3.2.3-bypass.apk`: `ae3da8645e98b08557b4fa17c35c6d7c110c45a709146974e6b55339925a5659`
+- `Leostryx-repo.zip`: `2b87985fc12102149ba9027f4bfd6e08d19930be54252fc628279e0ecf4e6699`
 <!-- /EN -->
 
 ## v3.2.2 — 2026-12-05 (Stable Release, build 96: каталог «Инструменты», мобильная панель и темы терминала, пакеты pip и честный verify)

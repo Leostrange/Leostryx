@@ -1160,7 +1160,11 @@
   }
 
   mountAppearanceSettings();
-  new MutationObserver(mountAppearanceSettings).observe(document.documentElement, {
-    childList: true, subtree: true
-  });
+  if (window.__agyDomBus) {
+    window.__agyDomBus.onChildFrame(mountAppearanceSettings);
+  } else {
+    new MutationObserver(mountAppearanceSettings).observe(document.documentElement, {
+      childList: true, subtree: true
+    });
+  }
 })();
