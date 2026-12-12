@@ -49,10 +49,11 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Проверка `verify jvm`**: нативная копия `agy-tools.sh` находит `AgyTruststore.java` в `$HOME/web`, запускает каждую JDK с `LD_LIBRARY_PATH="$PREFIX/lib"` без `JAVA_TOOL_OPTIONS`/`JDK_JAVA_OPTIONS`/`_JAVA_OPTIONS` и выводит реальную причину сбоя вместо нулей `0 anchors`.
 - **Копирование отчёта «Здоровье окружения»**: добавлено подтверждение копирования и резервное выделяемое поле при отказе буфера обмена WebView.
 - **Упаковка и сборка APK**: финальная версия релиза берётся из `app/AndroidManifest.xml`; исправлено выравнивание несжатых `.so`-файлов (включая `assets`), проверены целостность ZIP и подписи v2/v3.
-- **При ошибке агента играли гифка и звук успеха** (`agy_fun_notify.js`): ошибка распознаётся независимо от того, успел ли агент «поработать» — баннер ищется в DOM на каждом тике, включая мгновенные `HTTP 400` и сбои, приходящие не через `fetch`; в шаблоны добавлены `Loop detected` / `loop_detected` (ответ вида `loop detected: request looped back from upstream`); для ошибки не ждётся полной тишины (`SETTLE_MS`) — срабатывание через 1.2 с, а если индикатор занятости не гаснет дольше 30 с, гифка показывается принудительно.
-- **Оптимизация фоновой нагрузки WebView, старта, кэша и правил (`agy_loading.js`, `agy_lazy.js`, `agy_ru.js`, `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js`, `agy_fun_notify.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
+- **При ошибке агента играли гифка и звук успеха / ложные срабатывания ошибки** (`agy_fun_notify.js`): ошибка распознаётся независимо от того, успел ли агент «поработать» — баннер ищется в DOM на каждом тике, включая мгновенные `HTTP 400` и сбои, приходящие не через `fetch`; в шаблоны добавлены `Loop detected` / `request_loop_detected`; детектор смотрит **только последний ход** и игнорирует текст и код самого ответа агента (`[data-markdown-root]`, `.prose`, `pre`, `code`), чтобы упоминания кодов ошибок в обычном ответе не вызывали гифку ошибки; при вставке в чат под гифкой ошибки теперь выводится подпись «Ошибка выполнения ❌» вместо «Задача выполнена 🎉».
+- **Оптимизация фоновой нагрузки WebView, старта, скролла, кэша и правил (`agy_loading.js`, `agy_lazy.js`, `agy_scale.js`, `web_optimizations.js`, `agy_ru.js`, `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js`, `agy_fun_notify.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
   - из синхронного `<head>`-скрипта `agy_loading.js` вынесены 308 КБ SVG-контуров в отдельные файлы `brand/loading_<pack>.json` (размер скрипта снижен с 342 КБ до 42 КБ); активный пак кэшируется в `localStorage` (`agyBrandSvgCache`) для мгновенной отрисовки в первом кадре без мигания;
   - добавлен лёгкий ленивый загрузчик `agy_lazy.js` (~3 КБ): тяжёлые экраны настроек и экспорта (`agy_tools.js` 208 КБ, `agy_customizations.js` 92 КБ, `agy_mcp.js` 54 КБ, `agy_export_session.js` 45 КБ — суммарно ~400 КБ) больше не парсятся при старте и подгружаются только при первом открытии;
+  - добавлен ползунок **«Масштаб интерфейса»** (`75%–130%` + пресеты) в «Настройки → Оформление» (`agy_scale.js`) и мобильные GPU/скролл-оптимизации в `web_optimizations.js` (`contain: layout style` на ходах, отключение `mask-image` на `autoscroll-viewport` и мобильного `backdrop-filter` на `.home-greeting-frosted`);
   - 12 отдельных `subtree`-наблюдателей `MutationObserver` в `agy_ru.js`, а также наблюдатели из `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js` и `agy_fun_notify.js` объединены в единый rAF-диспетчер `window.__agyDomBus` с отсечением пересчётов на `characterData` при стриминге и паузой при `document.hidden`;
   - убраны дублирующие вечные `setInterval` (`400 мс` для кнопки субагентов, `800 мс` в `agy_media.js`, `1000 мс` в `agy_term_keys.js` — оставлены `MutationObserver` + `visibilitychange` и fallback только при ошибке наблюдателя);
   - `translateAnnouncements` в `agy_ru.js` переведён с синхронного `TreeWalker` на каждом `characterData` на батчинг через `requestAnimationFrame`;
@@ -61,9 +62,9 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
   - `rebuild.py` автоматически обновляет `?v=<sha8>` в `agy_lazy.js` и `index.html` для всех локальных JS/CSS, чтобы WebView не отдавал устаревшие скрипты из кэша после обновления APK.
 
 ### Контрольные суммы сборки (SHA-256)
-- `Leostryx-3.2.3-standard.apk`: `9d39ae1308eabf614bd0db25b803c5ba3465ebcb5f1bd5f2e50c139fd2cf96b5`
-- `Leostryx-3.2.3-bypass.apk`: `ae3da8645e98b08557b4fa17c35c6d7c110c45a709146974e6b55339925a5659`
-- `Leostryx-repo.zip`: `2b87985fc12102149ba9027f4bfd6e08d19930be54252fc628279e0ecf4e6699`
+- `Leostryx-3.2.3-standard.apk`: `8d8bc7f6140d8ae9ba2a8dd93801d9c0b96fedc4b30c4cf57da2ed1a70ea93c6`
+- `Leostryx-3.2.3-bypass.apk`: `600508105cd2fbca48b3173c130b5307571adb29d47fde118af6dbb94922a9dd`
+- `Leostryx-repo.zip`: `a2a0cb91c87135080d5be8a24709c106c27fd224e08a450e319399ef6da9e7f7`
 <!-- /RU -->
 
 <!-- EN -->
@@ -105,10 +106,11 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **`verify jvm`**: native `agy-tools.sh` locates `AgyTruststore.java` in `$HOME/web`, runs each JDK with `LD_LIBRARY_PATH="$PREFIX/lib"` without `JAVA_TOOL_OPTIONS`/`JDK_JAVA_OPTIONS`/`_JAVA_OPTIONS`, and reports the real failure reason instead of `0 anchors`.
 - **Environment health report copy**: confirms successful copies and reveals a selectable field when Android WebView rejects clipboard writes.
 - **APK packaging & build**: derives the release version from `app/AndroidManifest.xml`; fixed alignment of uncompressed `.so` files (including `assets`) and verified ZIP integrity and v2/v3 signatures.
-- **Agent errors played the success GIF and sound** (`agy_fun_notify.js`): errors are now detected regardless of whether the agent ever showed as busy — the banner is polled in the DOM on every tick, covering instant `HTTP 400` responses and failures delivered outside `fetch`; `Loop detected` / `loop_detected` were added to the patterns (`loop detected: request looped back from upstream`); error turns no longer wait for full silence (`SETTLE_MS`) and fire after 1.2 s, and if the busy indicator stays up longer than 30 s the GIF is forced.
-- **WebView startup, background load, cache, and rule optimizations (`agy_loading.js`, `agy_lazy.js`, `agy_ru.js`, `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js`, `agy_fun_notify.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
+- **Agent errors played the success GIF and sound / false-positive error detection** (`agy_fun_notify.js`): errors are detected regardless of whether the agent ever showed as busy — the banner is polled in the DOM on every tick, covering instant `HTTP 400` responses and failures delivered outside `fetch`; `Loop detected` / `request_loop_detected` were added to the patterns; the detector now inspects **only the latest turn** and ignores agent markdown prose and code blocks (`[data-markdown-root]`, `.prose`, `pre`, `code`) so mentioning error codes in normal replies never triggers the error GIF; inline error cards in chat now display `Task failed ❌` instead of `Task done 🎉`.
+- **WebView startup, scroll, background load, cache, and rule optimizations (`agy_loading.js`, `agy_lazy.js`, `agy_scale.js`, `web_optimizations.js`, `agy_ru.js`, `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js`, `agy_fun_notify.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
   - extracted 308 KB of inline SVG paths from the synchronous `<head>` script `agy_loading.js` into per-pack `brand/loading_<pack>.json` files (shrinking `agy_loading.js` from 342 KB to 42 KB); the active pack is cached in `localStorage` (`agyBrandSvgCache`) for instant first-frame rendering without flicker;
   - added a lightweight lazy loader `agy_lazy.js` (~3 KB): heavy settings and export modules (`agy_tools.js` 208 KB, `agy_customizations.js` 92 KB, `agy_mcp.js` 54 KB, `agy_export_session.js` 45 KB — ~400 KB total) are no longer parsed at startup and load on first access;
+  - added an **Interface scale** slider (`75%–130%` + presets) in Settings → Appearance (`agy_scale.js`) and mobile GPU/scroll optimizations in `web_optimizations.js` (`contain: layout style` on turns, disabling `mask-image` on `autoscroll-viewport` and mobile `backdrop-filter` on `.home-greeting-frosted`);
   - consolidated 12 separate subtree `MutationObserver` instances in `agy_ru.js` plus observers from `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js`, and `agy_fun_notify.js` into a single rAF-batched `window.__agyDomBus` dispatcher that skips layout callbacks on `characterData` text streaming and pauses while `document.hidden`;
   - removed redundant permanent `setInterval` pollers (`400 ms` for the subagents button, `800 ms` in `agy_media.js`, `1000 ms` in `agy_term_keys.js` — relying on `MutationObserver` + `visibilitychange` with a timer fallback only if observer creation fails);
   - switched `translateAnnouncements` in `agy_ru.js` from synchronous `TreeWalker` scans on every `characterData` mutation to `requestAnimationFrame` batching;
@@ -117,9 +119,9 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
   - `rebuild.py` now automatically refreshes `?v=<sha8>` hashes in `agy_lazy.js` and `index.html` for all local JS/CSS assets so WebView never serves stale cached scripts after an APK update.
 
 ### Build checksums (SHA-256)
-- `Leostryx-3.2.3-standard.apk`: `9d39ae1308eabf614bd0db25b803c5ba3465ebcb5f1bd5f2e50c139fd2cf96b5`
-- `Leostryx-3.2.3-bypass.apk`: `ae3da8645e98b08557b4fa17c35c6d7c110c45a709146974e6b55339925a5659`
-- `Leostryx-repo.zip`: `2b87985fc12102149ba9027f4bfd6e08d19930be54252fc628279e0ecf4e6699`
+- `Leostryx-3.2.3-standard.apk`: `8d8bc7f6140d8ae9ba2a8dd93801d9c0b96fedc4b30c4cf57da2ed1a70ea93c6`
+- `Leostryx-3.2.3-bypass.apk`: `600508105cd2fbca48b3173c130b5307571adb29d47fde118af6dbb94922a9dd`
+- `Leostryx-repo.zip`: `a2a0cb91c87135080d5be8a24709c106c27fd224e08a450e319399ef6da9e7f7`
 <!-- /EN -->
 
 ## v3.2.2 — 2026-12-05 (Stable Release, build 96: каталог «Инструменты», мобильная панель и темы терминала, пакеты pip и честный verify)
