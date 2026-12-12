@@ -4,7 +4,7 @@
 
 Откройте проект на телефоне и опишите задачу в чате. Leostryx работает на базе Antigravity: агент может изменить код, запустить команду в терминале и собрать приложение прямо на Android. Выберите Gemini или подключите своего ИИ-провайдера.
 
-**Стабильный релиз · 3.2.3 · сборка 103**<br>
+**Стабильный релиз · 3.2.4 · сборка 104**<br>
 Android 8.0 и выше · ARM64
 
 - **[Скачать Standard APK][standard]** — основной вариант для Gemini и пользовательских провайдеров.
@@ -34,14 +34,14 @@ Android 8.0 и выше · ARM64
 
 </details>
 
-## Что нового в 3.2.3
+## Что нового в 3.2.4
 
-- **Полноэкранный IDE-редактор кода (CodeMirror 6).** Кнопка `</>` в окне Артефактов открывает редактор с вкладками, проводником, поиском/заменой, переходом к строке и подсветкой синтаксиса; клик по `file:line[:col]` и traceback в чате открывает нужную строку.
-- **Полноценное окно «Артефакты» и меню `+`.** Выдвижная шторка заменена отдельным окном с выровненным заголовком, компактным меню `+`, темами терминала и исправленным позиционированием без скачков интерфейса.
-- **Раздельные гифки и звуки успеха и ошибки.** 9 единых гифок 240×150, звук `Excellent`, 4 звука ошибки, выбор своих медиа с устройства и автоматическое срабатывание при ошибках в чате.
-- **Компактная диагностика и утилиты в меню `☰`.** Здоровье окружения, профили проектов, проверка бинарников (`bincheck`) и безопасная очистка кэша рабочей области (`cleanws`).
+- **Ускорение старта на ~700 КБ JS.** Синхронный `agy_loading.js` уменьшен с 342 КБ до 42 КБ (SVG-контуры вынесены в `brand/loading_<pack>.json` с кэшем в `localStorage`), а тяжёлые экраны настроек и экспорта (~400 КБ) переведены на ленивую загрузку через `agy_lazy.js`.
+- **Плавный скролл и меньше нагрузки в фоне.** 17 отдельных `MutationObserver` сведены в единый rAF-диспетчер `window.__agyDomBus`, убраны дублирующие вечные `setInterval`-поллеры, добавлены `contain: layout style` на ходах диалога и отключение тяжёлых мобильных blur/mask-проходов.
+- **Масштаб интерфейса (75%–130%).** Новый ползунок с быстрыми пресетами в «Настройки → Оформление» применяется сразу без перезапуска.
+- **Точное распознавание ошибок агента.** Гифка и звук ошибки срабатывают на мгновенных `HTTP 400` и `loop detected`, игнорируют текст/код обычного ответа агента и выводят в чате подпись «Ошибка выполнения ❌».
 
-[Все изменения 3.2.3][release] · [История версий](CHANGELOG.md)
+[Все изменения 3.2.4][release] · [История версий](CHANGELOG.md)
 
 ## Установка и обновление
 
@@ -54,13 +54,13 @@ Android 8.0 и выше · ARM64
 - **Модели и чат.** Gemini, пользовательские API, вложения, ветвление диалогов и сжатие контекста. Поддержка изображений, аудио, видео и вызова инструментов зависит от модели и провайдера.
 - **Агенты и инструменты.** Субагенты доступны через `@` и меню действий. Возможности агента можно расширять плагинами и MCP-серверами. Для разработки есть терминал, встроенный редактор кода, logcat, инструменты Gradle и установка Flutter SDK.
 - **Разрешения.** В меню «Щит» задаются профиль безопасности, доступ к файлам и сети, правила запуска терминала и выполнения JavaScript в браузере.
-- **Оформление.** Светлая, тёмная и пользовательские темы, настройка шрифтов и цветов. Для значка приложения доступны волк, медведь, рысь и сова.
+- **Оформление.** Светлая, тёмная и пользовательские темы, масштаб интерфейса, настройка шрифтов и цветов. Для значка приложения доступны волк, медведь, рысь и сова.
 - **Интеграция с Android.** Голосовой ввод с офлайн-распознаванием речи Sherpa-ONNX, уведомления о задачах, открытие файлов проекта в проводнике и просмотр локального видео.
 
 <details>
 <summary><strong>Исходники и сборка</strong></summary>
 
-[Архив исходников релиза][source] — единый zip-архив `Leostryx-3.2.3-source.zip` со всем деревом проекта (без `.git` и `dist`). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
+[Архив исходников релиза][source] — единый zip-архив `Leostryx-repo.zip` со всем деревом проекта (без `.git` и `dist`). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
 
 ```sh
 python3 rebuild.py both
@@ -75,7 +75,7 @@ python3 rebuild.py both
 
 Leostryx is an Android build of Antigravity for working with an AI coding agent on your phone. Open a project, choose a provider and use the chat to edit files or run commands.
 
-**Stable release 3.2.3, build 103** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release adds a full-screen CodeMirror 6 IDE editor, replaces the Artifacts drawer with a full-screen window and compact `+` menu, introduces separate success/error GIFs and sounds with custom media picking, and adds compact diagnostics utilities (Environment health, Project profiles, Binary check, Workspace cleanup) in Tools. See the [release notes][release] for details.
+**Stable release 3.2.4, build 104** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release trims ~700 KB of startup JS (`agy_loading.js` 342 KB → 42 KB + `agy_lazy.js` on-demand loading for Tools, Customizations, MCP, and Export), consolidates 17 `MutationObserver` instances into a unified `window.__agyDomBus` rAF dispatcher, removes redundant `setInterval` pollers, adds mobile scroll/GPU optimizations and an Interface Scale slider (`75%–130%`) in Appearance, and fixes agent error notification detection and captions. See the [release notes][release] for details.
 
 </details>
 
@@ -83,9 +83,9 @@ Leostryx is an Android build of Antigravity for working with an AI coding agent 
 
 Leostryx основан на [Antigravity для Android](https://github.com/werdio325-png/antigravity-android). Сборку поддерживает [Leostrange](https://github.com/Leostrange). Код проекта распространяется по [Apache License 2.0](LICENSE). Для сторонних компонентов действуют лицензии их авторов.
 
-[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.3/Leostryx-3.2.3-standard.apk
-[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.3/Leostryx-3.2.3-bypass.apk
-[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.3
-[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.3/SHA256SUMS-3.2.3.txt
-[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.3
+[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.4/Leostryx-3.2.4-standard.apk
+[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.4/Leostryx-3.2.4-bypass.apk
+[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.4
+[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.4/SHA256SUMS-3.2.4.txt
+[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.4
 [telegram]: https://t.me/+qji9jQ68cWRmZDky

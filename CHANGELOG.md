@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.2.3)
-# Changelog — Leostryx (3.2.3)
+# Список изменений — Leostryx (3.2.4)
+# Changelog — Leostryx (3.2.4)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,60 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.2.4 — 2026-12-12 (build 104: ускорение старта на ~700 КБ, единый DOM-диспетчер, масштаб интерфейса, скролл/GPU и фикс уведомлений об ошибках)
+
+<!-- RU -->
+### Добавлено
+- **Ползунок «Масштаб интерфейса» (`75%–130%`) в «Настройки → Оформление»** (`agy_scale.js`): быстрые пресеты `85 / 95 / 100 / 110 / 120%`, сохранение в `localStorage` (`agyInterfaceScale`), мгновенное применение без перезапуска.
+- **Лёгкий ленивый загрузчик тяжёлых экранов (`agy_lazy.js`, ~3 КБ)**: `agy_tools.js` (208 КБ), `agy_customizations.js` (92 КБ), `agy_mcp.js` (54 КБ) и `agy_export_session.js` (45 КБ) больше не парсятся при старте и подгружаются только при первом открытии соответствующей вкладки или экспорта сессии.
+- **Автоматический кэш-бастинг WebView в `rebuild.py`**: перед упаковкой автоматически обновляются `?v=<sha8>` в `index.html` и `agy_lazy.js` для всех локальных JS/CSS, чтобы WebView не отдавал устаревшие скрипты из кэша после обновления APK.
+- **Автоподчистка журналов `agy-tools/job-*` и `brain/tempmediaStorage`**: в `cleanws` добавлена очистка `brain/tempmediaStorage`, а `agy_tools.sh` автоматически удаляет завершённые `job-*` старше 1 часа при накоплении более 40 каталогов (сохраняются 20 последних).
+
+### Изменено
+- **Ускорение холодного старта (`agy_loading.js`: 342 КБ → 42 КБ, -88%)**: 308 КБ SVG-контуров паков вынесены из синхронного `<head>`-скрипта в отдельные `brand/loading_<pack>.json`; активный пак кэшируется в `localStorage` (`agyBrandSvgCache`) для мгновенной отрисовки в первом кадре без мигания.
+- **Единый rAF-диспетчер DOM-мутаций (`window.__agyDomBus`)**: 12 отдельных `subtree`-наблюдателей `MutationObserver` в `agy_ru.js`, а также наблюдатели из `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js` и `agy_fun_notify.js` объединены в один общий наблюдатель с отсечением пересчётов на `characterData` при стриминге и паузой при `document.hidden`.
+- **Мобильные GPU- и скролл-оптимизации (`web_optimizations.js`)**: добавлены `contain: layout style` на ходах диалога, `overscroll-behavior-y: contain` и `touch-action: pan-y pinch-zoom` на контейнерах чата, отключены полноэкранные `mask-image` на `autoscroll-viewport` и тяжёлый мобильный `backdrop-filter` на `.home-greeting-frosted`.
+- **Убраны дублирующие вечные `setInterval`-поллеры**: удалены `400 мс` для кнопки субагентов, `800 мс` в `agy_media.js` и `1000 мс` в `agy_term_keys.js`; `translateAnnouncements` в `agy_ru.js` переведён с синхронного `TreeWalker` на батчинг через `requestAnimationFrame`.
+
+### Исправлено
+- **Уведомления об ошибках агента (`agy_fun_notify.js`)**:
+  - при мгновенных `HTTP 400`, `loop detected` / `request_loop_detected` и сбоях вне `fetch` срабатывают гифка и звук ошибки, выбранные в «Оформлении», а не успеха;
+  - детектор ошибок теперь проверяет **только последний ход** и игнорирует текст и код внутри обычного ответа агента (`[data-markdown-root]`, `.prose`, `pre`, `code`), исключая ложные срабатывания;
+  - под гифкой ошибки в чате теперь отображается подпись «Ошибка выполнения ❌» вместо «Задача выполнена 🎉».
+- **Ошибки правил в `core.log`**: при генерации `~/.gemini/config/rules/custom_subagents.md` добавлен YAML frontmatter `trigger: always_on`, устраняющий повторяющиеся ошибки `CORTEX_MEMORY_TRIGGER_UNSPECIFIED`.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.2.4-standard.apk`: `dac397964da83e675fe3398ebf0e54d78f6b96db155a7a20bd816b8f72d2a723`
+- `Leostryx-3.2.4-bypass.apk`: `37faeaec4bd5a76d07211c32e83fe819cceace76a1e13b21e6c2e7d511bd2af7`
+- `Leostryx-repo.zip`: `f4e017ead32322d18c15b48e7ac849cc09bffce5ea739522903d481e3ae9f42d`
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+- **Interface scale slider (`75%–130%`) in Settings → Appearance** (`agy_scale.js`): quick presets `85 / 95 / 100 / 110 / 120%`, persisted in `localStorage` (`agyInterfaceScale`), applies immediately without restarting.
+- **Lightweight lazy loader for heavy screens (`agy_lazy.js`, ~3 KB)**: `agy_tools.js` (208 KB), `agy_customizations.js` (92 KB), `agy_mcp.js` (54 KB), and `agy_export_session.js` (45 KB) are no longer parsed at startup and load on first access.
+- **Automatic WebView cache-busting in `rebuild.py`**: refreshes `?v=<sha8>` hashes in `index.html` and `agy_lazy.js` for all local JS/CSS assets before packing so WebView never serves stale cached scripts after an APK update.
+- **Automatic pruning of `agy-tools/job-*` logs & `brain/tempmediaStorage`**: `cleanws` now cleans `brain/tempmediaStorage`, and `agy_tools.sh` automatically removes finished `job-*` directories older than 1 hour once more than 40 accumulate (keeping the 20 newest).
+
+### Changed
+- **Faster cold start (`agy_loading.js`: 342 KB → 42 KB, -88%)**: extracted 308 KB of inline brand SVG paths from the synchronous `<head>` script into per-pack `brand/loading_<pack>.json` files; the active pack is cached in `localStorage` (`agyBrandSvgCache`) for instant first-frame rendering without flicker.
+- **Unified rAF DOM dispatcher (`window.__agyDomBus`)**: consolidated 12 separate subtree `MutationObserver` instances in `agy_ru.js` plus observers from `agy_media.js`, `agy_paths.js`, `agy_player.js`, `agy_shield.js`, and `agy_fun_notify.js` into a single observer that skips layout callbacks on `characterData` text streaming and pauses while `document.hidden`.
+- **Mobile GPU & scroll optimizations (`web_optimizations.js`)**: added `contain: layout style` on conversation turns, `overscroll-behavior-y: contain` and `touch-action: pan-y pinch-zoom` on chat scroll containers, and disabled full-viewport `mask-image` on `autoscroll-viewport` plus mobile `backdrop-filter` on `.home-greeting-frosted`.
+- **Removed redundant permanent `setInterval` pollers**: removed `400 ms` subagents polling, `800 ms` in `agy_media.js`, and `1000 ms` in `agy_term_keys.js`; switched `translateAnnouncements` in `agy_ru.js` from synchronous `TreeWalker` scans to `requestAnimationFrame` batching.
+
+### Fixed
+- **Agent error notifications (`agy_fun_notify.js`)**:
+  - instant `HTTP 400`, `loop detected` / `request_loop_detected`, and non-`fetch` failures now play the configured error GIF and sound instead of success;
+  - error detection now inspects **only the latest turn** and ignores agent markdown prose and code blocks (`[data-markdown-root]`, `.prose`, `pre`, `code`), eliminating false positives;
+  - inline error cards in chat now display `Task failed ❌` instead of `Task done 🎉`.
+- **Rule trigger errors in `core.log`**: added `trigger: always_on` YAML frontmatter when generating `~/.gemini/config/rules/custom_subagents.md`, eliminating repeated `CORTEX_MEMORY_TRIGGER_UNSPECIFIED` errors.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.2.4-standard.apk`: `dac397964da83e675fe3398ebf0e54d78f6b96db155a7a20bd816b8f72d2a723`
+- `Leostryx-3.2.4-bypass.apk`: `37faeaec4bd5a76d07211c32e83fe819cceace76a1e13b21e6c2e7d511bd2af7`
+- `Leostryx-repo.zip`: `f4e017ead32322d18c15b48e7ac849cc09bffce5ea739522903d481e3ae9f42d`
+<!-- /EN -->
 
 ## v3.2.3 — 2026-12-05 (build 103)
 

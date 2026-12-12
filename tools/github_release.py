@@ -68,7 +68,8 @@ def main():
 
     print(f"Preparing GitHub release for {tag} ({repo})...")
     body = extract_changelog(version)
-    title = f"Leostryx {version} — каталог «Инструменты», мобильная панель и темы терминала, пакеты pip и честный verify"
+    first_line = body.splitlines()[0].lstrip("#").strip() if body else f"Leostryx {version}"
+    title = f"Leostryx {first_line}" if not first_line.lower().startswith("leostryx") else first_line
 
     # Check if release exists
     check_url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
