@@ -364,7 +364,7 @@
     return list[list.length - 1];
   }
 
-  function insertGifToElement(chat, dataUrl) {
+  function insertGifToElement(chat, dataUrl, isErr) {
     if (!chat || !chat.host) return false;
     var host = chat.host, scroller = chat.scroller || host;
     // Убираем предыдущую гифку (где бы она ни лежала)
@@ -384,12 +384,12 @@
 
     var img = document.createElement("img");
     img.src = dataUrl;
-    img.alt = T("Задача выполнена!", "Task done!");
+    img.alt = isErr ? T("Ошибка выполнения!", "Task failed!") : T("Задача выполнена!", "Task done!");
     img.setAttribute("style",
       "max-width:260px;max-height:190px;border-radius:12px;object-fit:cover;display:block;background:#18181b;");
 
     var caption = document.createElement("div");
-    caption.textContent = T("Задача выполнена 🎉", "Task done 🎉");
+    caption.textContent = isErr ? T("Ошибка выполнения ❌", "Task failed ❌") : T("Задача выполнена 🎉", "Task done 🎉");
     caption.setAttribute("style",
       "margin-top:6px;font:500 12px/1.3 system-ui,sans-serif;color:var(--text-secondary,#94a3b8);text-align:center;");
 
@@ -474,7 +474,7 @@
       return;
     }
     loadGifDataUrl(gifSrc(isErr), function (dataUrl) {
-      done(!!insertGifToElement(chat, dataUrl));
+      done(!!insertGifToElement(chat, dataUrl, isErr));
     });
   }
 
@@ -643,23 +643,45 @@
     refreshAllStatus();
   }
 
+  var PROSE_OR_CODE = '[data-markdown-root], .prose, pre, code, [data-testid="user-message"], .agy-fun-chat, textarea, input';
+  var ERR_NODE_SEL = '[data-testid*="error" i], [role="alert"], [class*="error-banner" i], [class*="ErrorBanner"]';
+  var ERR_TEXT_RE = /(?:Agent terminated due to error|Error:\s*request failed|Request failed\s*\(code|Rate limit|Quota exceeded|Resource exhausted|Failed to fetch|NetworkError|Network error|Connection (?:lost|failed|refused|reset)|Service unavailable|Timed out|Internal server error|HTTP\s*(?:400|401|403|404|408|429|500|502|503|504)|loop detected|request_loop_detected|Превышен лимит|Исчерпан лимит|Ошибка запроса|Ошибка сети|Нет соединения|Потеряно соединение|Сервер недоступен|Агент остановлен из-за ошибки)/i;
+
+  function nonProseText(root) {
+    if (!root) return "";
+    var out = "";
+    try {
+      var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      var n;
+      while ((n = w.nextNode())) {
+        var el = n.parentElement;
+        if (!el || (el.closest && el.closest(PROSE_OR_CODE))) continue;
+        var s = (n.nodeValue || "").trim();
+        if (s) out += " " + s;
+      }
+    } catch (_) {}
+    return out.slice(-1500);
+  }
+
   function detectTurnError() {
     try {
-      var roots = [
-        document.querySelector('[data-turn-content="latest"]'),
-        convoEl(),
-        document.querySelector('[data-testid="conversation-view"]')
-      ];
-      for (var i = 0; i < roots.length; i++) {
-        var root = roots[i];
-        if (!root) continue;
-        var errNode = root.querySelector('[data-testid*="error" i], [role="alert"], [class*="error-banner" i], [class*="ErrorBanner"]');
-        if (errNode && (errNode.textContent || "").trim()) return true;
-      }
-      var latest = roots[0] || roots[1] || roots[2];
+      // Смотрим ТОЛЬКО последний ход (иначе старый баннер в истории чата
+      // будет срабатывать на каждом последующем успешном ответе).
+      var latest = document.querySelector('[data-turn-content="latest"]') || lastTurnContent();
       if (!latest) return false;
-      var txt = (latest.textContent || "").slice(-1500);
-      if (/(?:Agent terminated due to error|Request failed|Rate limit|Quota exceeded|Resource exhausted|Failed to fetch|NetworkError|Network error|Connection (?:lost|failed|refused|reset)|Service unavailable|Timed out|Internal server error|HTTP\s*(?:400|401|403|404|408|429|500|502|503|504)|[Ll]oop detected|loop_detected|Превышен лимит|Исчерпан лимит|Ошибка запроса|Ошибка сети|Нет соединения|Потеряно соединение|Сервер недоступен|Агент остановлен из-за ошибки)/i.test(txt)) {
+
+      var errNodes = latest.querySelectorAll(ERR_NODE_SEL);
+      for (var i = 0; i < errNodes.length; i++) {
+        var en = errNodes[i];
+        if (en.closest && en.closest(PROSE_OR_CODE)) continue;
+        if ((en.textContent || "").trim()) return true;
+      }
+
+      // Проверяем текст только в UI-обвязке хода (вне markdown-ответа и кода),
+      // чтобы упоминания "HTTP 400" или "loop_detected" в обычном ответе агента
+      // не вызывали гифку ошибки.
+      var uiTxt = nonProseText(latest);
+      if (uiTxt && ERR_TEXT_RE.test(uiTxt)) {
         return true;
       }
     } catch (_) {}
