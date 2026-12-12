@@ -73,14 +73,26 @@ function installGpu(doc) {
     if (!doc.querySelector('style[data-agy="gpu-acceleration"]')) {
       var gpu = doc.createElement('style');
       gpu.setAttribute('data-agy', 'gpu-acceleration');
-      // Promote ONLY the real scroll containers. Never inline <code>/<pre>:
-      // per-element layers explode on Mali and saturate RenderThread.
+      // Scope touch/overscroll rules to real chat scroll containers, isolate turn layout,
+      // and disable full-viewport mask-image & frosted greeting blur passes on mobile GPUs.
       gpu.textContent =
-        '[data-testid="chat-container"], .scrollable {' +
-        ' -webkit-overflow-scrolling: touch; }' +
-        '.artifact-viewer {' +
+        '[data-testid="autoscroll-viewport"], [data-testid="conversation-view"], [data-step-list],' +
+        ' [data-testid="chat-container"], .scrollable {' +
+        ' -webkit-overflow-scrolling: touch;' +
+        ' overscroll-behavior-y: contain;' +
+        ' touch-action: pan-y pinch-zoom; }' +
+        '[data-testid="autoscroll-viewport"] {' +
+        ' -webkit-mask-image: none !important;' +
+        ' mask-image: none !important; }' +
+        '[data-turn-content], [data-testid="agent-response"], [data-testid="user-message"], .artifact-viewer {' +
         ' contain: layout style; }' +
-        '*{ -webkit-tap-highlight-color: transparent; }';
+        '*{ -webkit-tap-highlight-color: transparent; }' +
+        '@media (max-width: 768px), (pointer: coarse) {' +
+        ' .home-greeting-title.home-greeting-frosted,' +
+        ' .dark .home-greeting-title.home-greeting-frosted {' +
+        '   -webkit-backdrop-filter: none !important;' +
+        '   backdrop-filter: none !important; }' +
+        '}';
       (doc.head || doc.documentElement).appendChild(gpu);
     }
   } catch (e) {}

@@ -75,7 +75,7 @@ PKG_FIELD_BYTES = 256
 # classes.dex — в static_values констант.
 PORT_SITES = {
     "classes.dex": {190932: 48155, 239554: 48155, 192328: 48158, 196242: 48158},
-    "classes2.dex": {159800: 48155, 149538: 48156},
+    "classes2.dex": {160960: 48155, 150414: 48156},
 }
 
 # Порт, вшитый в строку-URL (длина строки обязана сохраниться).
@@ -216,7 +216,7 @@ def patch_arsc(src: Path, dst: Path) -> int:
     return found
 
 
-def patched_bytes(rel: str, cache: dict) -> bytes:
+def patched_bytes(rel: str, cache: dict, use_bypass: bool = True) -> bytes:
     """Содержимое файла, как оно попадёт в beta-APK (с учётом bypass-наложения)."""
     if rel in cache:
         return cache[rel]
@@ -225,11 +225,12 @@ def patched_bytes(rel: str, cache: dict) -> bytes:
         data = beta_path.read_bytes()
         cache[rel] = data
         return data
-    bypass_path = BYPASS / rel
-    if bypass_path.exists():
-        data = bypass_path.read_bytes()
-        cache[rel] = data
-        return data
+    if use_bypass:
+        bypass_path = BYPASS / rel
+        if bypass_path.exists():
+            data = bypass_path.read_bytes()
+            cache[rel] = data
+            return data
     data = (APP / rel).read_bytes()
     cache[rel] = data
     return data
@@ -237,7 +238,7 @@ def patched_bytes(rel: str, cache: dict) -> bytes:
 
 # --------------------------------------------------------- manifests ------
 
-def refresh_runtime_manifest(overrides: dict, cache: dict) -> bytes:
+def refresh_runtime_manifest(overrides: dict, cache: dict, use_bypass: bool = True) -> bytes:
     base = APP / "assets/runtime"
     files = []
     for p in base.rglob("*"):
@@ -246,17 +247,20 @@ def refresh_runtime_manifest(overrides: dict, cache: dict) -> bytes:
             if rel.endswith("/manifest.json"):
                 continue
             files.append(rel)
-    for p in (BYPASS / "assets/runtime").rglob("*"):
-        if p.is_file():
-            rel = "assets/runtime/" + p.relative_to(BYPASS / "assets/runtime").as_posix()
-            if rel.endswith("/manifest.json"):
-                continue
-            if rel not in files:
-                files.append(rel)
+    if use_bypass:
+        for p in (BYPASS / "assets/runtime").rglob("*"):
+            if p.is_file():
+                rel = "assets/runtime/" + p.relative_to(BYPASS / "assets/runtime").as_posix()
+                if rel.endswith("/manifest.json"):
+                    continue
+                if rel not in files:
+                    files.append(rel)
 
     table = {}
     for rel in sorted(files):
-        table[rel[len("assets/runtime/"):]] = hashlib.sha256(patched_bytes(rel, cache)).hexdigest()
+        table[rel[len("assets/runtime/"):]] = hashlib.sha256(
+            patched_bytes(rel, cache, use_bypass=use_bypass)
+        ).hexdigest()
 
     doc = {
         "files": dict(sorted(table.items())),
@@ -272,7 +276,7 @@ def refresh_env_manifest(overrides: dict, cache: dict) -> bytes:
     for p in overlay.rglob("*"):
         if p.is_file():
             rel = "assets/env/overlay/" + p.relative_to(overlay).as_posix()
-            digest = hashlib.sha256(patched_bytes(rel, cache)).hexdigest()
+            digest = hashlib.sha256(patched_bytes(rel, cache, use_bypass=False)).hexdigest()
             entries.append((p.relative_to(overlay).as_posix(), digest))
     entries.sort()
     h = hashlib.sha256()
@@ -285,7 +289,49 @@ def refresh_env_manifest(overrides: dict, cache: dict) -> bytes:
 
 # ------------------------------------------------------------- build ------
 
-def prepare() -> dict:
+def ensure_beta_keystore(ks_path: Path) -> Path:
+    """Создаёт отдельный PKCS12-ключ для side-by-side beta-сборок (другой сертификат)."""
+    import subprocess
+    if ks_path.exists():
+        return ks_path
+    ks_path.parent.mkdir(parents=True, exist_ok=True)
+    keytool = shutil.which("keytool") or "/data/user/0/com.agyru.t2/files/runtime/bin/keytool"
+    subprocess.check_call([
+        keytool, "-genkeypair", "-v",
+        "-keystore", str(ks_path),
+        "-storetype", "PKCS12",
+        "-storepass", "leostryxbeta",
+        "-keypass", "leostryxbeta",
+        "-alias", "leostryx-beta",
+        "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+        "-dname", "CN=Leostryx Beta SideBySide, OU=Beta, O=Leostryx, L=Local, C=RU",
+    ])
+    print("создан отдельный beta-ключ:", ks_path)
+    return ks_path
+
+
+def sign_with_key(unsigned: Path, out_apk: Path, ks_path: Path, ks_pass: str, ks_alias: str):
+    import subprocess
+    import rebuild
+    out_apk.parent.mkdir(parents=True, exist_ok=True)
+    if out_apk.exists():
+        out_apk.unlink()
+    apksigner = rebuild.which_exe("apksigner")
+    subprocess.check_call([
+        apksigner, "sign",
+        "--ks", str(ks_path),
+        "--ks-type", "PKCS12",
+        "--ks-pass", f"pass:{ks_pass}",
+        "--ks-key-alias", ks_alias,
+        "--key-pass", f"pass:{ks_pass}",
+        "--out", str(out_apk),
+        str(unsigned),
+    ])
+    subprocess.check_call([apksigner, "verify", str(out_apk)])
+    print("signed (beta key):", out_apk)
+
+
+def prepare(use_bypass: bool = True, version: str = None, code: int = None, label: str = LABEL) -> dict:
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
@@ -293,8 +339,11 @@ def prepare() -> dict:
 
     axml_variant.patch_manifest(
         APP / "AndroidManifest.xml", OUT / "AndroidManifest.xml",
-        OLD_PKG, NEW_PKG, LABEL, LABEL_RES,
+        OLD_PKG, NEW_PKG, label, LABEL_RES,
     )
+    if version or code:
+        import axml_version
+        axml_version.patch(str(OUT / "AndroidManifest.xml"), name=version, code=code, write=True)
     overlay["AndroidManifest.xml"] = OUT / "AndroidManifest.xml"
 
     patch_arsc(APP / "resources.arsc", OUT / "resources.arsc")
@@ -322,21 +371,19 @@ def prepare() -> dict:
             changed += 1
     print("  ассетов с подменой: %d" % changed)
 
-    # bypass-вариант: ядро и его таблица целостности лежат в variants/bypass.
-    # Таблицу пересоберём ниже по фактическому дереву, поэтому сам файл
-    # manifest.json берём из app, а не из variants.
-    for p in (BYPASS / "assets").rglob("*"):
-        if not p.is_file():
-            continue
-        rel = "assets/" + p.relative_to(BYPASS / "assets").as_posix()
-        if rel == "assets/runtime/manifest.json":
-            continue
-        overlay[rel] = p
-    print("  файлов bypass-ядра: %d" % sum(
-        1 for p in (BYPASS / "assets").rglob("*") if p.is_file()))
+    if use_bypass:
+        for p in (BYPASS / "assets").rglob("*"):
+            if not p.is_file():
+                continue
+            rel = "assets/" + p.relative_to(BYPASS / "assets").as_posix()
+            if rel == "assets/runtime/manifest.json":
+                continue
+            overlay[rel] = p
+        print("  файлов bypass-ядра: %d" % sum(
+            1 for p in (BYPASS / "assets").rglob("*") if p.is_file()))
 
     cache = {}
-    runtime = refresh_runtime_manifest(overlay, cache)
+    runtime = refresh_runtime_manifest(overlay, cache, use_bypass=use_bypass)
     env = refresh_env_manifest(overlay, cache)
     for rel, payload in (("assets/runtime/manifest.json", runtime),
                          ("assets/env/manifest.json", env)):
@@ -349,39 +396,75 @@ def prepare() -> dict:
     return overlay
 
 
-def build(overlay: dict) -> Path:
+def build(overlay: dict, variant: str = "bypass", version: str = None, beta_key: bool = False) -> Path:
     import rebuild  # noqa: E402  (использует compress-map, zipalign, подпись)
 
-    unsigned = ROOT / "dist/beta-unsigned.apk"
+    unsigned = ROOT / f"dist/beta-{variant}-unsigned.apk"
     rebuild.pack(unsigned, overlay)
     rebuild.zipalign4(unsigned)
-    rebuild.sign(unsigned)
-    unsigned.unlink(missing_ok=True)
 
-    signed = ROOT / "dist/signed/beta.apk"
-    target = ROOT / "dist/signed/Leostryx-beta-b2.apk"
-    if target.exists():
-        target.unlink()
-    shutil.move(str(signed), str(target))
-    idsig = ROOT / "dist/signed/beta.apk.idsig"
-    if idsig.exists():
-        idsig.unlink()
+    signed_dir = ROOT / "dist/signed"
+    if version:
+        target = signed_dir / f"Leostryx-{version}-beta-{variant}.apk"
+    else:
+        target = signed_dir / "Leostryx-beta-b2.apk"
+
+    if beta_key:
+        ks = ensure_beta_keystore(ROOT / "dist/leostryx-beta-signing.p12")
+        sign_with_key(unsigned, target, ks, "leostryxbeta", "leostryx-beta")
+    else:
+        rebuild.sign(unsigned)
+        signed = signed_dir / f"beta-{variant}.apk"
+        if target.exists():
+            target.unlink()
+        shutil.move(str(signed), str(target))
+        idsig = signed_dir / f"beta-{variant}.apk.idsig"
+        if idsig.exists():
+            idsig.unlink()
+    unsigned.unlink(missing_ok=True)
     print("готово:", target, target.stat().st_size)
     return target
 
 
 def main() -> int:
+    import subprocess
+    import rebuild
     ap = argparse.ArgumentParser()
     ap.add_argument("--prepare", action="store_true", help="только собрать дерево beta")
+    ap.add_argument("--variant", choices=("bypass", "standard", "both"), default="bypass")
+    ap.add_argument("--version", default=None, help="versionName для beta (напр. 3.2.4)")
+    ap.add_argument("--code", type=int, default=None, help="versionCode для beta (напр. 104)")
+    ap.add_argument("--label", default=LABEL, help="имя приложения в лончере")
+    ap.add_argument("--beta-key", action="store_true", help="подписать отдельным beta-ключом")
+    ap.add_argument("--sync", action="store_true", help="скопировать APK и SHA256SUMS в родительский каталог")
     a = ap.parse_args()
 
-    print("beta-вариант: %s -> %s, метка %r, порты %s"
-          % (OLD_PKG, NEW_PKG, LABEL, PORT_MAP))
-    overlay = prepare()
-    if a.prepare:
-        print("дерево подготовлено:", OUT)
-        return 0
-    build(overlay)
+    rebuild.refresh_index_cache_bust()
+    variants = ["standard", "bypass"] if a.variant == "both" else [a.variant]
+    built_paths = []
+    for var in variants:
+        print("beta-вариант (%s): %s -> %s, метка %r, порты %s, ver=%s/%s"
+              % (var, OLD_PKG, NEW_PKG, a.label, PORT_MAP, a.version or "inherit", a.code or "inherit"))
+        overlay = prepare(use_bypass=(var == "bypass"), version=a.version, code=a.code, label=a.label)
+        if a.prepare:
+            print("дерево подготовлено:", OUT)
+            continue
+        built_paths.append(build(overlay, variant=var, version=a.version, beta_key=a.beta_key))
+
+    if built_paths and a.sync:
+        signed_dir = ROOT / "dist/signed"
+        parent_dir = ROOT.parent
+        tag = f"{a.version}-beta" if a.version else "beta"
+        sums_path = signed_dir / f"SHA256SUMS-{tag}.txt"
+        names = [p.name for p in built_paths]
+        with open(sums_path, "w", encoding="utf-8") as sf:
+            subprocess.check_call(["sha256sum"] + names, cwd=str(signed_dir), stdout=sf)
+        for p in built_paths + [sums_path]:
+            shutil.copy2(p, parent_dir / p.name)
+            idsig = p.with_name(p.name + ".idsig")
+            if idsig.exists():
+                shutil.copy2(idsig, parent_dir / idsig.name)
+        print("синхронизировано в", parent_dir)
     return 0
 
 
