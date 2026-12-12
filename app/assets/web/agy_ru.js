@@ -5,6 +5,83 @@
   if (window.__agyRuFixes) return;
   window.__agyRuFixes = true;
 
+  /* ---- Единый диспетчер DOM-мутаций (заменяет 12 subtree-MutationObserver) --- */
+  var domBus = window.__agyDomBus || (function () {
+    var childFrameCbs = [];
+    var childMutCbs = [];
+    var anyMutCbs = [];
+    var frameScheduled = false;
+    var dirtyWhileHidden = false;
+    var started = false;
+
+    function runChildFrames() {
+      frameScheduled = false;
+      if (document.hidden) { dirtyWhileHidden = true; return; }
+      for (var i = 0; i < childFrameCbs.length; i++) {
+        try { childFrameCbs[i](); } catch (_) {}
+      }
+    }
+    function scheduleChildFrame() {
+      if (frameScheduled) return;
+      if (document.hidden) { dirtyWhileHidden = true; return; }
+      frameScheduled = true;
+      requestAnimationFrame(runChildFrames);
+    }
+    function ensureStarted() {
+      if (started || typeof MutationObserver === "undefined") return;
+      var target = document.documentElement;
+      if (!target) return;
+      started = true;
+      try {
+        new MutationObserver(function (records) {
+          var childRecs = null;
+          for (var i = 0; i < records.length; i++) {
+            if (records[i].type === "childList") {
+              if (!childRecs) childRecs = [];
+              childRecs.push(records[i]);
+            }
+          }
+          if (anyMutCbs.length) {
+            for (var a = 0; a < anyMutCbs.length; a++) {
+              try { anyMutCbs[a](records); } catch (_) {}
+            }
+          }
+          if (childRecs) {
+            for (var c = 0; c < childMutCbs.length; c++) {
+              try { childMutCbs[c](childRecs); } catch (_) {}
+            }
+            if (childFrameCbs.length) scheduleChildFrame();
+          }
+        }).observe(target, { childList: true, characterData: true, subtree: true });
+      } catch (_) {}
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden && dirtyWhileHidden) {
+          dirtyWhileHidden = false;
+          scheduleChildFrame();
+        }
+      });
+    }
+    return {
+      onChildFrame: function (fn) {
+        if (typeof fn !== "function") return;
+        childFrameCbs.push(fn);
+        ensureStarted();
+      },
+      onChildMutations: function (fn) {
+        if (typeof fn !== "function") return;
+        childMutCbs.push(fn);
+        ensureStarted();
+      },
+      onAnyMutations: function (fn) {
+        if (typeof fn !== "function") return;
+        anyMutCbs.push(fn);
+        ensureStarted();
+      },
+      scheduleChildFrame: scheduleChildFrame
+    };
+  })();
+  window.__agyDomBus = domBus;
+
   /* ---- Баг 1: Восстановление маршрута после перезапуска ядра ---------------
    * restartCore() делает полный reload WebView → React монтируется на «/» (проекты).
    * Сохранённый href читаем ДО монтирования React (defer-скрипты выполняются
@@ -113,7 +190,7 @@
     annPending.add(node);
     if (!annRaf) annRaf = requestAnimationFrame(flushAnnouncements);
   }
-  new MutationObserver(function (changes) {
+  domBus.onAnyMutations(function (changes) {
     if (!ruLang()) return;
     for (var i = 0; i < changes.length; i++) {
       var change = changes[i];
@@ -128,7 +205,7 @@
         }
       }
     }
-  }).observe(document.documentElement, {childList: true, characterData: true, subtree: true});
+  });
   translateAnnouncements(document.documentElement);
 
   // Apply the form surface directly to the card so sheet styles cannot override it.
@@ -444,7 +521,7 @@
   function schedule() { if (!raf) raf = requestAnimationFrame(place); }
 
   function start() {
-    new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+    domBus.onChildFrame(place);
     window.addEventListener("resize", schedule, { passive: true });
     document.addEventListener("scroll", schedule, { passive: true, capture: true });
   }
@@ -531,7 +608,7 @@
   }, true);
 
   /* ---- Focus allowed again once an attachment is really added --- */
-  new MutationObserver(function (list) {
+  domBus.onChildMutations(function (list) {
     for (var i = 0; i < list.length; i++) {
       var added = list[i].addedNodes;
       for (var j = 0; j < added.length; j++) {
@@ -542,7 +619,7 @@
         }
       }
     }
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  });
 
   /* ---- Focus the chat input (after an action / after an attachment) ------ */
   function focusEditor() {
@@ -962,10 +1039,7 @@
     }
   }
 
-  var popRaf = 0;
-  new MutationObserver(function () {
-    if (!popRaf) popRaf = requestAnimationFrame(function () { popRaf = 0; fitPopups(); compactPoppers(); if (!selLoop) selTick(); });
-  }).observe(document.body, { childList: true, subtree: true });
+  domBus.onChildFrame(function () { fitPopups(); compactPoppers(); if (!selLoop) selTick(); });
   window.addEventListener("scroll", function () { if (!selLoop && document.querySelector("[data-select-popup]")) selTick(); }, true);
   window.addEventListener("resize", function () { if (!selLoop && document.querySelector("[data-select-popup]")) selTick(); }, true);
 
@@ -978,7 +1052,7 @@
       fitTypeahead();
     });
   }
-  new MutationObserver(queueComposerLayout).observe(document.body, { childList: true, subtree: true });
+  domBus.onChildFrame(function () { fitComposerViewport(); fitTypeahead(); });
   window.addEventListener("resize", queueComposerLayout, {passive: true});
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", queueComposerLayout, {passive: true});
@@ -990,7 +1064,7 @@
   document.addEventListener("load", function (e) {
     if (e.target && e.target.tagName === "IMG" && e.target.closest && e.target.closest("[data-testid='input-attachment']")) nudgePageSeries();
   }, true);
-  new MutationObserver(function (list) {
+  domBus.onChildMutations(function (list) {
     for (var i = 0; i < list.length; i++) {
       var rm = list[i].removedNodes, ad = list[i].addedNodes, all = [];
       for (var a = 0; a < ad.length; a++) all.push(ad[a]);
@@ -1000,7 +1074,7 @@
         if (n.nodeType === 1 && (n.matches("[data-testid='input-attachment']") || n.querySelector("[data-testid='input-attachment']"))) { nudgePageSeries(); return; }
       }
     }
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  });
 
   /* A context menu / select popover / bottom sheet opens on its own compositing
    * layer; on this WebView that layer can appear fully black. Repaint it the
@@ -1010,7 +1084,7 @@
     ovTimers.forEach(clearTimeout);
     ovTimers = [0, 60, 180, 360].map(function (ms) { return setTimeout(repaintOverlays, ms); });
   }
-  new MutationObserver(function (list) {
+  domBus.onChildMutations(function (list) {
     for (var i = 0; i < list.length; i++) {
       var ad = list[i].addedNodes;
       for (var j = 0; j < ad.length; j++) {
@@ -1021,7 +1095,7 @@
         } catch (e) {}
       }
     }
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  });
 
   /* The reasoning ("Размышление"/Thinking) block is a maxHeight collapsible with
    * its own scroll/transform panel; on this WebView that panel renders fully
@@ -1048,14 +1122,14 @@
     if (thTimer) return;                         // throttle to ~8/sec while streaming
     thTimer = setTimeout(function () { thTimer = 0; repaintThinking(); }, 120);
   }
-  new MutationObserver(function (changes) {
+  domBus.onAnyMutations(function () {
     // About/changelog updates are unrelated to the background chat. Scanning
     // and forcing layout on its thinking blocks can disturb the transparent UI.
     try {
       if (document.querySelector('.agy-about-host [data-about-section], [data-changelog-modal]')) return;
       if (document.querySelector(THINK)) repaintThinkingSoon();
     } catch (e) {}
-  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  });
   // Expand / collapse: repaint through the animation.
   document.addEventListener("click", function (e) {
     var t = e.target;
@@ -1223,7 +1297,7 @@
   }
   var compactRaf = 0;
   function scheduleCompact() { if (!compactRaf) compactRaf = requestAnimationFrame(function () { compactRaf = 0; layoutCompact(); }); }
-  new MutationObserver(scheduleCompact).observe(document.documentElement, { childList: true, subtree: true });
+  domBus.onChildFrame(layoutCompact);
   window.addEventListener("resize", scheduleCompact, { passive: true });
   window.addEventListener("scroll", scheduleCompact, { passive: true });
   document.addEventListener("scroll", scheduleCompact, { passive: true, capture: true });
@@ -1237,7 +1311,7 @@
       var box = document.querySelector(BOX);
       if (box && !box.__agyCompactObserved) { box.__agyCompactObserved = true; composerObserver.observe(box); }
     }
-    new MutationObserver(watchComposer).observe(document.documentElement, { childList: true, subtree: true });
+    domBus.onChildFrame(watchComposer);
     watchComposer();
   }
 
@@ -1305,10 +1379,14 @@
   }
 
   function start() {
-    new MutationObserver(function () { schedule(); }).observe(
-      document.body,
-      { childList: true, subtree: true }
-    );
+    if (window.__agyDomBus) {
+      window.__agyDomBus.onChildFrame(dismissNotice);
+    } else {
+      new MutationObserver(function () { schedule(); }).observe(
+        document.body,
+        { childList: true, subtree: true }
+      );
+    }
     schedule();
     // Re-check a few times after initial login
     setTimeout(schedule, 500);
@@ -1825,25 +1903,14 @@
     }
   }
 
-  // Attach via rAF-throttled MutationObserver (fallback timer only if MO unavailable)
+  // Attach via unified rAF-throttled DOM bus (fallback timer only if unavailable)
   try {
-    var subagentRaf = 0;
-    var subagentObs = new MutationObserver(function () {
-      if (!subagentRaf) {
-        subagentRaf = requestAnimationFrame(function () {
-          subagentRaf = 0;
-          attachSubagentButton();
-        });
-      }
-    });
-    if (document.body) {
-      subagentObs.observe(document.body, { childList: true, subtree: true });
-      attachSubagentButton();
+    if (window.__agyDomBus) {
+      window.__agyDomBus.onChildFrame(attachSubagentButton);
+      if (document.body) attachSubagentButton();
+      else document.addEventListener("DOMContentLoaded", attachSubagentButton, { once: true });
     } else {
-      document.addEventListener("DOMContentLoaded", function () {
-        subagentObs.observe(document.body, { childList: true, subtree: true });
-        attachSubagentButton();
-      }, { once: true });
+      setInterval(attachSubagentButton, 1500);
     }
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden) attachSubagentButton();
