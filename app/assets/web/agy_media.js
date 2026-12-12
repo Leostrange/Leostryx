@@ -230,15 +230,16 @@
   }
 
   var mo = null;
+  var timer = null;
   try {
     mo = new MutationObserver(schedule);
     mo.observe(document.documentElement, { childList: true, subtree: true });
-  } catch (e) {}
+  } catch (e) {
+    try { timer = setInterval(schedule, 1500); } catch (_) {}
+  }
   document.addEventListener("DOMContentLoaded", schedule, { once: true });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) schedule(); });
   schedule();
-
-  var timer = null;
-  try { timer = setInterval(schedule, 800); } catch (e) {}
 
   window.__agyMedia = {
     __installed: true,

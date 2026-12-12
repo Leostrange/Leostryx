@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <!-- Экран перезапуска ядра: грузим первым и показываем немедленно,
          не дожидаясь DOMContentLoaded (его откладывает defer-бандл). -->
-    <script src="./generated/boot/theme-bootstrap.js?v=ink47e"></script>
-    <script src="./agy_loading.js?v=theme-sync47c"></script>
+    <script src="./generated/boot/theme-bootstrap.js?v=650b327a"></script>
+    <script src="./agy_loading.js?v=9d7d3173"></script>
     <title>Jetski Web</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, interactive-widget=resizes-content" />
     <!-- Preconnect secondary CDNs for dynamic UI icons (Drive, Docs, Colab) -->
@@ -16,9 +16,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 
     <link rel="icon" type="image/png" href="./antigravity-icon.png" />
-    <link rel="stylesheet" href="./jetbox.css?v=3.1.0" />
-    <link rel="stylesheet" href="./compiled_tailwind.css?v=3.1.0" />
-    <link rel="stylesheet" href="./agy_ru.css?v=leostryx-performance-103" />
+    <link rel="stylesheet" href="./jetbox.css?v=761a46eb" />
+    <link rel="stylesheet" href="./compiled_tailwind.css?v=0c3f7919" />
+    <link rel="stylesheet" href="./agy_ru.css?v=e6e174f3" />
 
     <!-- Возврат в текущий чат после перезапуска ядра.
          Переключение ядра останавливает core, а UI грузится с него же — WebView
@@ -61,7 +61,7 @@
 
     <!-- Boot fragments (generated from web/src/boot/**). -->
     <!-- Workaround for custom elements in overlay bundle -->
-    <script src="./generated/boot/custom-elements-guard.js?v=3.1.0"></script>
+    <script src="./generated/boot/custom-elements-guard.js?v=2e4bcacc"></script>
     <!-- Fast theme bootstrap: honors light/dark from ?hostTheme / __AG_HOST_THEME__. -->
 
 
@@ -117,14 +117,14 @@
       startup_ready.js is injected natively by the Java agent; it is served from
       ./generated/patches/startup_ready.js and intentionally absent here.
     -->
-    <script src="./generated/patches/web_optimizations.js?v=3.1.6"></script>
-    <script src="./generated/patches/touch_model_menu.js?v=3.1.0"></script>
-    <script src="./generated/patches/theme_sync.js?v=palette47d"></script>
-    <script src="./generated/patches/provider_model_groups.js?v=3.1.0"></script>
-    <script src="./generated/patches/brand_logo.js?v=3.1.0"></script>
-    <script src="./generated/bridge.core.js?v=3.1.0"></script>
-    <script defer src="./prism_bundle.js?v=3.1.0"></script>
-    <script src="./agy_export_session.js?v=3.2.0"></script>
+    <script src="./generated/patches/web_optimizations.js?v=1da7277c"></script>
+    <script src="./generated/patches/touch_model_menu.js?v=ea2943ea"></script>
+    <script src="./generated/patches/theme_sync.js?v=b7a6f2aa"></script>
+    <script src="./generated/patches/provider_model_groups.js?v=f1482d42"></script>
+    <script src="./generated/patches/brand_logo.js?v=77b4dc3b"></script>
+    <script src="./generated/bridge.core.js?v=8307fa9e"></script>
+    <script defer src="./prism_bundle.js?v=94c46cdf"></script>
+    <script src="./agy_export_session.js?v=1d0506bd"></script>
     <script>
 (function () {
   "use strict";
@@ -200,13 +200,13 @@
   }, { capture:true, passive:false });
 })();
     </script>
-    <script defer src="./agy_providers.js?v=leostryx-3.2.1"></script>
-    <link rel="stylesheet" href="./agy_remote_control.css?v=leostryx-r82-api-dropdown">
-    <script defer src="./agy_remote_session.js?v=remote-chat-47-r31"></script>
-    <script defer src="./agy_select.js?v=leostryx-r73"></script>
-    <script defer src="./agy_remote_control.js?v=leostryx-r74"></script>
-    <script defer src="./agy_ssh.js?v=leostryx-r89-models-refresh"></script>
-    <script defer src="./generated/main.js?v=leostryx-performance-103"></script>
+    <script defer src="./agy_providers.js?v=1bd27eff"></script>
+    <link rel="stylesheet" href="./agy_remote_control.css?v=0f3b7a7b">
+    <script defer src="./agy_remote_session.js?v=b5b390f0"></script>
+    <script defer src="./agy_select.js?v=f03a0c3f"></script>
+    <script defer src="./agy_remote_control.js?v=a05ba015"></script>
+    <script defer src="./agy_ssh.js?v=25807286"></script>
+    <script defer src="./generated/main.js?v=7136596c"></script>
     <script>
 (function () {
   "use strict";
@@ -348,21 +348,21 @@
   window.__agyComposerPopovers = { request,place,watch,cancel };
 })();
     </script>
-    <script defer src="./agy_ru.js?v=leostryx-3.2.1"></script>
-    <script defer src="./agy_i18n.js?v=3.2.47-mcp"></script>
-    <script defer src="./agy_compactor.js?v=3.2.0"></script>
-    <script defer src="./agy_shield.js?v=leostryx-r85"></script>
-    <script defer src="./agy_tools.js?v=leostryx-3.2.3"></script>
-    <script defer src="./agy_term_keys.js?v=leostryx-terminal-menu-103"></script>
-    <script defer src="./agy_code_editor.js?v=leostryx-3.2.3"></script>
-    <script defer src="./agy_paths.js?v=leostryx-performance-103"></script>
-    <script defer src="./agy_media.js?v=3.2.0"></script>
-    <script defer src="./agy_player.js?v=3.2.0"></script>
-    <script defer src="./agy_mcp.js?v=settings-dialogs-47-r6"></script>
-    <script defer src="./agy_customizations.js?v=r87-subagent-models"></script>
-    <script defer src="./agy_dictation.js?v=dictation-47-r23"></script>
-    <script defer src="./agy_fun_notify.js?v=fun-migration-47-r5"></script>
-    <script defer src="./agy_brand.js?v=text47d"></script>
-    <script defer src="./agy_resilient.js?v=leostryx-r89-net-banner2"></script>
+    <script defer src="./agy_ru.js?v=89a39907"></script>
+    <script defer src="./agy_i18n.js?v=ebf9861b"></script>
+    <script defer src="./agy_compactor.js?v=633e8cd4"></script>
+    <script defer src="./agy_shield.js?v=b3d27b44"></script>
+    <script defer src="./agy_tools.js?v=ce9b4390"></script>
+    <script defer src="./agy_term_keys.js?v=837b5ca0"></script>
+    <script defer src="./agy_code_editor.js?v=9fbe613d"></script>
+    <script defer src="./agy_paths.js?v=0dde8d10"></script>
+    <script defer src="./agy_media.js?v=4b434eeb"></script>
+    <script defer src="./agy_player.js?v=af603fe1"></script>
+    <script defer src="./agy_mcp.js?v=baa9515a"></script>
+    <script defer src="./agy_customizations.js?v=2f31e6e1"></script>
+    <script defer src="./agy_dictation.js?v=756d73e5"></script>
+    <script defer src="./agy_fun_notify.js?v=46dcfd30"></script>
+    <script defer src="./agy_brand.js?v=682e28b1"></script>
+    <script defer src="./agy_resilient.js?v=68031fe7"></script>
   </body>
 </html>

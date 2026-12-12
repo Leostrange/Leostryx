@@ -292,6 +292,39 @@ def write_volume(path, rels, number, total):
             zf.write(ROOT / rel, rel)
 
 
+def refresh_index_cache_bust():
+    """Обновляет ?v=<sha8> на локальных ./script.js и ./style.css в index.html,
+    чтобы WebView не отдавал устаревшие файлы из HTTP-кэша после обновления APK."""
+    import hashlib
+    import re
+    web_dir = APP / "assets" / "web"
+    idx = web_dir / "index.html"
+    if not idx.exists():
+        return
+    text = idx.read_text(encoding="utf-8")
+    changed = 0
+
+    def repl(m):
+        nonlocal changed
+        attr, rel, old_v, quote = m.group(1), m.group(2), m.group(3), m.group(4)
+        target = web_dir / rel
+        if not target.is_file():
+            return m.group(0)
+        h = hashlib.sha256(target.read_bytes()).hexdigest()[:8]
+        if h != old_v:
+            changed += 1
+        return f"{attr}./{rel}?v={h}{quote}"
+
+    new_text = re.sub(
+        r'((?:src|href)=["\'])\./([^"\'?]+\.(?:js|css))\?v=([^"\']+)(["\'])',
+        repl,
+        text,
+    )
+    if changed and new_text != text:
+        idx.write_text(new_text, encoding="utf-8")
+        print(f"index.html: refreshed cache-bust hashes for {changed} asset(s)")
+
+
 def main():
     which = sys.argv[1] if len(sys.argv) > 1 else "both"
     jobs = []
@@ -302,6 +335,7 @@ def main():
     if not jobs:
         print("usage: python3 rebuild.py [standard|bypass|both]")
         return 2
+    refresh_index_cache_bust()
     # Leostryx branding: icon pack + display name, driven by
     # app/assets/web/brand/config.json. Skip legacy -v4 overlay when app/res/
     # already ships the pre-branded drawable-nodpi tree (r87+).

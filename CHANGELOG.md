@@ -50,11 +50,17 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Копирование отчёта «Здоровье окружения»**: добавлено подтверждение копирования и резервное выделяемое поле при отказе буфера обмена WebView.
 - **Упаковка и сборка APK**: финальная версия релиза берётся из `app/AndroidManifest.xml`; исправлено выравнивание несжатых `.so`-файлов (включая `assets`), проверены целостность ZIP и подписи v2/v3.
 - **При ошибке агента играли гифка и звук успеха** (`agy_fun_notify.js`): ошибка распознаётся независимо от того, успел ли агент «поработать» — баннер ищется в DOM на каждом тике, включая мгновенные `HTTP 400` и сбои, приходящие не через `fetch`; в шаблоны добавлены `Loop detected` / `loop_detected` (ответ вида `loop detected: request looped back from upstream`); для ошибки не ждётся полной тишины (`SETTLE_MS`) — срабатывание через 1.2 с, а если индикатор занятости не гаснет дольше 30 с, гифка показывается принудительно.
+- **Оптимизация фоновой нагрузки WebView, кэша и правил (`agy_ru.js`, `agy_media.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
+  - убраны дублирующие вечные `setInterval` (`400 мс` для кнопки субагентов, `800 мс` в `agy_media.js`, `1000 мс` в `agy_term_keys.js` — оставлены `MutationObserver` + `visibilitychange` и fallback только при ошибке наблюдателя);
+  - `translateAnnouncements` в `agy_ru.js` переведён с синхронного `TreeWalker` на каждом `characterData` на батчинг через `requestAnimationFrame`;
+  - добавлен YAML frontmatter `trigger: always_on` в генерацию `~/.gemini/config/rules/custom_subagents.md` (устраняет ошибки `CORTEX_MEMORY_TRIGGER_UNSPECIFIED` в `core.log`);
+  - в `cleanws` добавлена очистка `brain/tempmediaStorage`, а в `agy_tools.sh` — автоподчистка старых журналов `agy-tools/job-*` старше 1 часа при накоплении более 40 каталогов (сохраняются 20 последних);
+  - `rebuild.py` автоматически обновляет `?v=<sha8>` в `index.html` для всех локальных JS/CSS, чтобы WebView не отдавал устаревшие скрипты из кэша после обновления APK.
 
 ### Контрольные суммы сборки (SHA-256)
-- `Leostryx-3.2.3-standard.apk`: `f0d2c6140781c5014d7ebe1a80c2df288c28c0ac0be9380d0987dbeac6f91bcd`
-- `Leostryx-3.2.3-bypass.apk`: `edabb125df4b19e7caa4e5d92e77859470b4f0f4b981223ee179af05165aa999`
-- `Leostryx-repo.zip`: `7084e1158a92d48090f911031bca246b4c51d82b38121f643bdfa21674d83484`
+- `Leostryx-3.2.3-standard.apk`: `fc259faeca6036f6441c20a12b23bba1f00f912b3b2030a80098b632d4e32d3f`
+- `Leostryx-3.2.3-bypass.apk`: `8d0f1e7e4f949feb3dcf095972e61128909e1b0c2f0d78a5e13d287164e5cb92`
+- `Leostryx-repo.zip`: `05ec0ba8c3f61b8ff237c087e6482b48977d4b44f090a519462bc4a7697f94d6`
 <!-- /RU -->
 
 <!-- EN -->
@@ -97,11 +103,17 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Environment health report copy**: confirms successful copies and reveals a selectable field when Android WebView rejects clipboard writes.
 - **APK packaging & build**: derives the release version from `app/AndroidManifest.xml`; fixed alignment of uncompressed `.so` files (including `assets`) and verified ZIP integrity and v2/v3 signatures.
 - **Agent errors played the success GIF and sound** (`agy_fun_notify.js`): errors are now detected regardless of whether the agent ever showed as busy — the banner is polled in the DOM on every tick, covering instant `HTTP 400` responses and failures delivered outside `fetch`; `Loop detected` / `loop_detected` were added to the patterns (`loop detected: request looped back from upstream`); error turns no longer wait for full silence (`SETTLE_MS`) and fire after 1.2 s, and if the busy indicator stays up longer than 30 s the GIF is forced.
+- **WebView background load, cache, and rule optimizations (`agy_ru.js`, `agy_media.js`, `agy_term_keys.js`, `agy_tools.sh`, `rebuild.py`)**:
+  - removed redundant permanent `setInterval` pollers (`400 ms` for the subagents button, `800 ms` in `agy_media.js`, `1000 ms` in `agy_term_keys.js` — relying on `MutationObserver` + `visibilitychange` with a timer fallback only if observer creation fails);
+  - switched `translateAnnouncements` in `agy_ru.js` from synchronous `TreeWalker` scans on every `characterData` mutation to `requestAnimationFrame` batching;
+  - added `trigger: always_on` YAML frontmatter when generating `~/.gemini/config/rules/custom_subagents.md` (eliminates `CORTEX_MEMORY_TRIGGER_UNSPECIFIED` errors in `core.log`);
+  - added `brain/tempmediaStorage` to `cleanws` and automatic pruning in `agy_tools.sh` for finished `agy-tools/job-*` directories older than 1 hour once more than 40 accumulate (keeping the 20 newest);
+  - `rebuild.py` now automatically refreshes `?v=<sha8>` hashes in `index.html` for all local JS/CSS assets so WebView never serves stale cached scripts after an APK update.
 
 ### Build checksums (SHA-256)
-- `Leostryx-3.2.3-standard.apk`: `f0d2c6140781c5014d7ebe1a80c2df288c28c0ac0be9380d0987dbeac6f91bcd`
-- `Leostryx-3.2.3-bypass.apk`: `edabb125df4b19e7caa4e5d92e77859470b4f0f4b981223ee179af05165aa999`
-- `Leostryx-repo.zip`: `7084e1158a92d48090f911031bca246b4c51d82b38121f643bdfa21674d83484`
+- `Leostryx-3.2.3-standard.apk`: `fc259faeca6036f6441c20a12b23bba1f00f912b3b2030a80098b632d4e32d3f`
+- `Leostryx-3.2.3-bypass.apk`: `8d0f1e7e4f949feb3dcf095972e61128909e1b0c2f0d78a5e13d287164e5cb92`
+- `Leostryx-repo.zip`: `05ec0ba8c3f61b8ff237c087e6482b48977d4b44f090a519462bc4a7697f94d6`
 <!-- /EN -->
 
 ## v3.2.2 — 2026-12-05 (Stable Release, build 96: каталог «Инструменты», мобильная панель и темы терминала, пакеты pip и честный verify)

@@ -1202,6 +1202,5 @@
     window.visualViewport.addEventListener("scroll", updatePosition);
   }
   document.addEventListener("focusin", schedule, true);
-  // DOM/focus changes already schedule an immediate sync; retain a slow fallback.
-  setInterval(sync, 1000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) schedule(); });
 })();

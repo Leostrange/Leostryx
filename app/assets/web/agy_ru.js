@@ -98,13 +98,36 @@
       if (translated) node.nodeValue = translated;
     }
   }
-  new MutationObserver(function (changes) {
-    changes.forEach(function (change) {
-      if (change.type === "characterData") translateAnnouncements(change.target);
-      change.addedNodes.forEach(function (node) {
-        if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE) translateAnnouncements(node);
-      });
+  var annPending = new Set();
+  var annRaf = 0;
+  function flushAnnouncements() {
+    annRaf = 0;
+    if (!ruLang()) { annPending.clear(); return; }
+    annPending.forEach(function (node) {
+      if (node && node.isConnected) translateAnnouncements(node);
     });
+    annPending.clear();
+  }
+  function queueAnnouncement(node) {
+    if (!ruLang() || !node) return;
+    annPending.add(node);
+    if (!annRaf) annRaf = requestAnimationFrame(flushAnnouncements);
+  }
+  new MutationObserver(function (changes) {
+    if (!ruLang()) return;
+    for (var i = 0; i < changes.length; i++) {
+      var change = changes[i];
+      if (change.type === "characterData") {
+        queueAnnouncement(change.target);
+      } else if (change.addedNodes && change.addedNodes.length) {
+        for (var j = 0; j < change.addedNodes.length; j++) {
+          var node = change.addedNodes[j];
+          if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE) {
+            queueAnnouncement(node);
+          }
+        }
+      }
+    }
   }).observe(document.documentElement, {childList: true, characterData: true, subtree: true});
   translateAnnouncements(document.documentElement);
 
@@ -1802,8 +1825,7 @@
     }
   }
 
-  // Double trigger: interval + fast animation frame on DOM changes
-  setInterval(attachSubagentButton, 400);
+  // Attach via rAF-throttled MutationObserver (fallback timer only if MO unavailable)
   try {
     var subagentRaf = 0;
     var subagentObs = new MutationObserver(function () {
@@ -1814,9 +1836,21 @@
         });
       }
     });
-    if (document.body) subagentObs.observe(document.body, { childList: true, subtree: true });
-    else document.addEventListener("DOMContentLoaded", function () { subagentObs.observe(document.body, { childList: true, subtree: true }); });
-  } catch (_) {}
+    if (document.body) {
+      subagentObs.observe(document.body, { childList: true, subtree: true });
+      attachSubagentButton();
+    } else {
+      document.addEventListener("DOMContentLoaded", function () {
+        subagentObs.observe(document.body, { childList: true, subtree: true });
+        attachSubagentButton();
+      }, { once: true });
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) attachSubagentButton();
+    });
+  } catch (_) {
+    setInterval(attachSubagentButton, 1500);
+  }
 
   // Пока редактор в фокусе мы молчим — вернуть кнопку сразу после blur.
   document.addEventListener("focusout", function (e) {

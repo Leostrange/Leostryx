@@ -2879,6 +2879,10 @@ os.makedirs(rules_dir, exist_ok=True)
 rule_file = os.path.join(rules_dir, "custom_subagents.md")
 if enabled_custom_agents:
     lines = [
+        "---",
+        "trigger: always_on",
+        "---",
+        "",
         "# Custom User Subagents Registry",
         "",
         "The user has configured the following custom subagents in `~/.gemini/config/agents/`.",
@@ -5162,6 +5166,7 @@ def measure():
     for p in (os.path.join(home, "tmp"),
               os.path.join(home, "cache"),
               os.path.join(home, ".gemini", "tmp"),
+              os.path.join(home, ".gemini", "antigravity-app", "brain", "tempmediaStorage"),
               os.path.join(prefix, "tmp")):
         sb, sc = dir_stats(p); b += sb; c += sc
     cats.append(("tmp", b, c))
@@ -5194,6 +5199,7 @@ if mode == "run":
               os.path.join(home, "tmp"),
               os.path.join(home, "cache"),
               os.path.join(home, ".gemini", "tmp"),
+              os.path.join(home, ".gemini", "antigravity-app", "brain", "tempmediaStorage"),
               os.path.join(prefix, "tmp")):
         clear_dir_contents(p)
     for p in list_old_jobs():
@@ -5396,4 +5402,39 @@ case "$OP" in
     customizations) op_customizations ;;
     *)              fail "unknown op: $OP" ;;
 esac
+
+# Автоподчистка старых журналов заданий (job-*), если накопилось > 40 каталогов:
+# оставляем 20 самых свежих и все изменённые за последний час, текущий AGY_JOB_DIR не трогаем.
+if [ "$OP" != "cleanws" ] && [ "$OP" != "jobcheck" ] && [ -d "$HOME/agy-tools" ]; then
+    (
+        set -- "$HOME/agy-tools"/job-*
+        [ $# -gt 40 ] || exit 0
+        cur="${AGY_JOB_DIR:-}"
+        export PATH="$RB:$PREFIX/bin:/system/bin"
+        python3 - "$HOME/agy-tools" "$cur" <<'PYPRUNE' 2>/dev/null || true
+import os, shutil, sys, time
+base, cur = sys.argv[1], sys.argv[2]
+cur_real = os.path.realpath(cur) if cur else ""
+now = time.time()
+jobs = []
+for name in os.listdir(base):
+    if not name.startswith("job-"):
+        continue
+    fp = os.path.join(base, name)
+    if not os.path.isdir(fp):
+        continue
+    if cur_real and os.path.realpath(fp) == cur_real:
+        continue
+    try:
+        mt = os.path.getmtime(fp)
+    except OSError:
+        continue
+    jobs.append((mt, fp))
+jobs.sort(key=lambda x: x[0], reverse=True)
+for mt, fp in jobs[20:]:
+    if (now - mt) >= 3600:
+        shutil.rmtree(fp, ignore_errors=True)
+PYPRUNE
+    ) >/dev/null 2>&1 || true
+fi
 
