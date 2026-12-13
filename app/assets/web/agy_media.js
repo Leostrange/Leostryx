@@ -297,29 +297,69 @@
     img.draggable = false;
     img.style.cssText =
       "max-width:96vw;max-height:88vh;object-fit:contain;transform-origin:center center;" +
-      "will-change:transform;transition:transform 0.08s ease-out;border-radius:6px;";
+      "transition:none;border-radius:6px;";
 
-    var rafPending = false;
+    var baseW = 0, baseH = 0, settledScale = 1, rafPending = false;
+    function measureBase() {
+      if (baseW && baseH) return;
+      var nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
+      var vw = window.innerWidth * 0.96, vh = window.innerHeight * 0.88;
+      if (nw > 0 && nh > 0) {
+        var r = Math.min(vw / nw, vh / nh, 1);
+        baseW = Math.max(64, Math.round(nw * r));
+        baseH = Math.max(64, Math.round(nh * r));
+      } else {
+        var rc = img.getBoundingClientRect();
+        if (rc.width > 10 && rc.height > 10) { baseW = rc.width; baseH = rc.height; }
+      }
+    }
+    img.addEventListener("load", measureBase, { once: true });
+
     function clampPan() {
       if (scale <= 1.01) { scale = 1; tx = 0; ty = 0; return; }
-      var maxX = Math.max(window.innerWidth * 0.5, (window.innerWidth * (scale - 1)) * 0.65);
-      var maxY = Math.max(window.innerHeight * 0.5, (window.innerHeight * (scale - 1)) * 0.65);
+      var maxX = Math.max(window.innerWidth * 0.5, (window.innerWidth * (scale - 1)) * 0.7);
+      var maxY = Math.max(window.innerHeight * 0.5, (window.innerHeight * (scale - 1)) * 0.7);
       tx = Math.max(-maxX, Math.min(maxX, tx));
       ty = Math.max(-maxY, Math.min(maxY, ty));
     }
+
+    function commitCrisp() {
+      measureBase();
+      if (!baseW || !baseH) return;
+      settledScale = scale;
+      if (scale <= 1.01) {
+        img.style.width = "";
+        img.style.height = "";
+        img.style.maxWidth = "96vw";
+        img.style.maxHeight = "88vh";
+        img.style.transform = "translate3d(0,0,0)";
+      } else {
+        img.style.maxWidth = "none";
+        img.style.maxHeight = "none";
+        img.style.width = Math.round(baseW * scale) + "px";
+        img.style.height = Math.round(baseH * scale) + "px";
+        img.style.transform = "translate3d(" + tx.toFixed(1) + "px," + ty.toFixed(1) + "px,0)";
+      }
+      zoomBadge.textContent = Math.round(scale * 100) + "%";
+    }
+
     function applyTransform(instant) {
       scale = Math.max(1, Math.min(5, scale));
       clampPan();
-      var doDraw = function () {
-        rafPending = false;
-        img.style.transition = instant ? "none" : "transform 0.14s ease-out";
-        img.style.transform = "translate3d(" + tx.toFixed(1) + "px," + ty.toFixed(1) + "px,0) scale(" + scale.toFixed(3) + ")";
-        zoomBadge.textContent = Math.round(scale * 100) + "%";
-      };
-      if (instant) {
-        if (!rafPending) { rafPending = true; requestAnimationFrame(doDraw); }
-      } else {
-        doDraw();
+      if (!instant) {
+        img.style.transition = "none";
+        commitCrisp();
+        return;
+      }
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(function () {
+          rafPending = false;
+          var rel = settledScale > 0 ? (scale / settledScale) : scale;
+          img.style.transition = "none";
+          img.style.transform = "translate3d(" + tx.toFixed(1) + "px," + ty.toFixed(1) + "px,0) scale(" + rel.toFixed(3) + ")";
+          zoomBadge.textContent = Math.round(scale * 100) + "%";
+        });
       }
     }
 
@@ -344,6 +384,7 @@
     overlay.addEventListener("touchstart", function (ev) {
       if (ev.target && ev.target.closest && ev.target.closest("button")) return;
       ev.preventDefault();
+      measureBase();
       if (ev.touches.length >= 2) {
         pinchDist0 = dist(ev.touches[0], ev.touches[1]);
         pinchScale0 = scale;
@@ -395,9 +436,9 @@
 
     overlay.addEventListener("touchend", function (ev) {
       if (ev.touches.length === 1 && pinchDist0 > 0) {
-        // Плавный переход с 2 пальцев на 1 без рывка
         pinchDist0 = 0;
         pinchMid0 = null;
+        commitCrisp();
         dragStart = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, tx: tx, ty: ty };
         return;
       }
@@ -410,6 +451,8 @@
           applyTransform(false);
         }
         dragStart = null;
+      } else if (ev.touches.length === 0) {
+        applyTransform(false);
       }
     }, { passive: true });
 
@@ -433,18 +476,30 @@
     if (lbEl) return;
     var t = ev.target;
     if (!t || !t.closest) return;
-    if (t.closest(".agy-fun-chat") || t.closest("#agy-img-lightbox") || t.closest("[data-testid='agent-input-box']")) return;
-    var imgEl = (t.tagName === "IMG") ? t : null;
-    if (!imgEl) {
-      var btn = t.closest("button");
-      if (btn) imgEl = btn.querySelector("img");
+    if (t.closest(".agy-fun-chat") || t.closest("#agy-img-lightbox")) return;
+    // В поле ввода разрешаем превью прикреплённой картинки ([data-testid="input-attachment-open"]),
+    // но не трогаем кнопку удаления (×) и остальные кнопки композера.
+    var inComposer = t.closest("[data-testid='agent-input-box']");
+    var imgEl = null;
+    if (inComposer) {
+      var attOpen = t.closest("[data-testid='input-attachment-open']");
+      if (!attOpen) return;
+      imgEl = attOpen.querySelector("img");
+    } else {
+      imgEl = (t.tagName === "IMG") ? t : null;
+      if (!imgEl) {
+        var btn = t.closest("button");
+        if (btn) imgEl = btn.querySelector("img");
+      }
     }
     if (!imgEl) return;
     if (isVideoElement(imgEl) || (imgEl.parentElement && isVideoElement(imgEl.parentElement))) return;
-    var inChat = imgEl.closest('[data-testid="conversation-view"], [data-markdown-root], .prose, [data-testid="aux-full-window"]');
-    if (!inChat) return;
-    var rect = imgEl.getBoundingClientRect ? imgEl.getBoundingClientRect() : null;
-    if (rect && rect.width < 44 && rect.height < 44) return;
+    if (!inComposer) {
+      var inChat = imgEl.closest('[data-testid="conversation-view"], [data-markdown-root], .prose, [data-testid="aux-full-window"]');
+      if (!inChat) return;
+      var rect = imgEl.getBoundingClientRect ? imgEl.getBoundingClientRect() : null;
+      if (rect && rect.width < 44 && rect.height < 44) return;
+    }
     var src = imgEl.currentSrc || imgEl.src || "";
     if (!src || src.indexOf("data:video/") === 0) return;
     ev.preventDefault();

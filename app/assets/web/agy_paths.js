@@ -467,20 +467,17 @@
   function openInSystemApp(path) {
     var resolved = resolveAbsolutePath(clean(path));
     if (!resolved) return;
-    var b = bridge("openPath");
-    if (b) {
-      try {
-        b.openPath(resolved);
-        closeSheet();
-        return;
-      } catch (_) {}
-    }
+    flash(T("Открываю файл в приложении…", "Opening file in app…"));
     var pyCmd = [
       'python3 -c "',
-      'import subprocess, urllib.parse; ',
+      'import mimetypes, subprocess, urllib.parse; ',
       'p = ', JSON.stringify(resolved), '; ',
-      'cmd = \'am start -a android.intent.action.VIEW -d "file://\' + urllib.parse.quote(p) + \'" -f 0x10000001\'; ',
-      'subprocess.run([\'rish\', \'-c\', cmd], timeout=5)',
+      'mt = mimetypes.guess_type(p)[0] or \'*/*\'; ',
+      'rel = p[20:] if p.startswith(\'/storage/emulated/0/\') else p.lstrip(\'/\'); ',
+      'enc = urllib.parse.quote(\'primary:\' + rel); ',
+      'uri = \'content://com.android.externalstorage.documents/document/\' + enc; ',
+      'cmd = \'am start -a android.intent.action.VIEW -d "\' + uri + \'" -t "\' + mt + \'" -f 0x10000001\'; ',
+      'subprocess.run([\'rish\', \'-c\', cmd], timeout=6)',
       '"'
     ].join("");
     runTerm(pyCmd);
@@ -947,6 +944,80 @@
       e.stopPropagation();
       if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
     }
+  }, true);
+
+  // 6. Перехват тяжёлых вложений (>= 20 МБ) в <input type="file">: вместо ошибки лимита вставляем ссылку на локальный путь
+  var LARGE_FILE_LIMIT = 20 * 1024 * 1024;
+  function formatFileSize(bytes) {
+    if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + " GB";
+    return (bytes / 1048576).toFixed(1) + " MB";
+  }
+  function insertTextIntoComposer(text) {
+    try {
+      if (typeof window.__agyInsertIntoChat === "function") {
+        window.__agyInsertIntoChat(text, false);
+        return true;
+      }
+    } catch (_) {}
+    var ed = document.querySelector("[data-testid='agent-input-box'] [contenteditable='true'], [data-testid='agent-input-box'] textarea");
+    if (!ed) return false;
+    try {
+      ed.focus();
+      if (ed.tagName === "TEXTAREA") {
+        var s = ed.selectionStart || ed.value.length;
+        ed.value = ed.value.slice(0, s) + text + ed.value.slice(ed.selectionEnd || s);
+        ed.dispatchEvent(new Event("input", { bubbles: true }));
+      } else {
+        document.execCommand("insertText", false, text);
+      }
+      return true;
+    } catch (_) { return false; }
+  }
+  function attachLargeAsLink(file) {
+    var name = file.name || "file";
+    var sizeStr = formatFileSize(file.size || 0);
+    var st = bridge("start");
+    var proj = "";
+    try { proj = localStorage.getItem("agyProjectPath") || ""; } catch (_) {}
+    var doneInsert = function (resolvedPath) {
+      var ref = resolvedPath
+        ? "[" + name + " · " + sizeStr + "](file://" + encodeURI(resolvedPath) + ") "
+        : "`" + name + " (" + sizeStr + ")` ";
+      insertTextIntoComposer(ref);
+      flash(T("Файл > 20 МБ добавлен ссылкой: " + name, "File > 20 MB linked: " + name));
+    };
+    if (!st) { doneInsert(""); return; }
+    var jobId = st.start("fileresolve", proj + "|" + name + "|" + String(file.size || 0));
+    if (!jobId || /^ERR/.test(jobId)) { doneInsert(""); return; }
+    pollFileLine(jobId, function (res) {
+      var log = (res && res.log) || "";
+      var m = /^@@file-resolved (.+)$/m.exec(log);
+      doneInsert(m ? m[1].trim() : "");
+    }, 0);
+  }
+  document.addEventListener("change", function (e) {
+    var inp = e.target;
+    if (!inp || inp.tagName !== "INPUT" || inp.type !== "file" || !inp.files || !inp.files.length) return;
+    var large = [], small = [];
+    for (var i = 0; i < inp.files.length; i++) {
+      var f = inp.files[i];
+      if (f && f.size >= LARGE_FILE_LIMIT) large.push(f);
+      else small.push(f);
+    }
+    if (!large.length) return;
+    if (!small.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+      try { inp.value = ""; } catch (_) {}
+    } else if (typeof DataTransfer !== "undefined") {
+      try {
+        var dt = new DataTransfer();
+        for (var j = 0; j < small.length; j++) dt.items.add(small[j]);
+        inp.files = dt.files;
+      } catch (_) {}
+    }
+    for (var k = 0; k < large.length; k++) attachLargeAsLink(large[k]);
   }, true);
 
   // Автоматическое закрытие ошибочно открытых вкладок с APK в панели артефактов/редактора

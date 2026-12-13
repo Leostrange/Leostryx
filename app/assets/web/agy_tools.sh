@@ -5292,6 +5292,76 @@ sys.exit(1)
 PYAPK
 }
 
+op_fileresolve() {
+    # Resolve a picked large file (>= 20 MB) by exact basename + size across common Android folders.
+    # ARG="<project_hint>|<filename>|<size_bytes>"
+    local raw="${ARG:-}"
+    export PATH="$RB:$PREFIX/bin:/system/bin"
+    python3 - "$raw" "$HOME" <<'PYFR'
+import os, sys
+
+raw, home = sys.argv[1], sys.argv[2]
+parts = raw.split("|")
+proj = parts[0].strip() if len(parts) > 0 else ""
+fname = os.path.basename(parts[1].strip()) if len(parts) > 1 else ""
+want_size = int(parts[2]) if len(parts) > 2 and parts[2].strip().isdigit() else -1
+if not fname:
+    print("@@error missing filename")
+    sys.exit(1)
+
+roots = []
+if proj and os.path.isdir(proj):
+    roots.append(proj)
+roots.extend([
+    "/storage/emulated/0/Download",
+    "/storage/emulated/0/Documents",
+    "/storage/emulated/0/Leostryx Projects",
+    "/storage/emulated/0/DCIM",
+    "/storage/emulated/0/Pictures",
+    "/storage/emulated/0/Movies",
+    "/storage/emulated/0/Telegram",
+    "/storage/emulated/0",
+    home,
+])
+
+seen = set()
+fallback = ""
+for r in roots:
+    if not r or not os.path.isdir(r):
+        continue
+    rp = os.path.realpath(r)
+    if rp in seen:
+        continue
+    seen.add(rp)
+    base_depth = rp.rstrip("/").count("/")
+    max_depth = 2 if rp == "/storage/emulated/0" else 4
+    for cur, dirs, files in os.walk(rp, followlinks=False):
+        depth = cur.rstrip("/").count("/") - base_depth
+        if depth >= max_depth:
+            dirs[:] = []
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("Android", "node_modules", ".gradle", "build")]
+        if fname in files:
+            cand = os.path.join(cur, fname)
+            try:
+                sz = os.path.getsize(cand)
+            except OSError:
+                continue
+            if want_size < 0 or sz == want_size:
+                print(f"@@file-resolved {os.path.realpath(cand)}")
+                print("@@done")
+                sys.exit(0)
+            if not fallback:
+                fallback = os.path.realpath(cand)
+
+if fallback:
+    print(f"@@file-resolved {fallback}")
+    print("@@done")
+    sys.exit(0)
+print(f"@@error not found: {fname}")
+sys.exit(1)
+PYFR
+}
+
 op_filelist() {
     # List directory entries for the built-in code editor file picker.
     # ARG="<dir_path>" (optional; defaults to /storage/emulated/0/Leostryx Projects or /storage/emulated/0)
@@ -5350,6 +5420,7 @@ PYFL
 case "$OP" in
     filelist)       op_filelist ;;
     apkresolve)     op_apkresolve ;;
+    fileresolve)    op_fileresolve ;;
     cleanws)        op_cleanws ;;
     project)        op_project ;;
     fileline)       op_fileline ;;
