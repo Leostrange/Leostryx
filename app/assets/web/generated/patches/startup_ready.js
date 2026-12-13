@@ -198,7 +198,11 @@ function arm() {
   }, 40);
 
   // Fallback: how long we wait for the first real paint before acting.
-  var BOOT_DEADLINE = restartCtx ? 12000 : 8000;
+  // After a core switch to custom providers the core warms up longer
+  // (gateway + model discovery) and React's boot RPCs can take well over
+  // the old 12s; reloading then only re-downloads the 10MB bundle from the
+  // same warming core and restarts the boot, so the blank screen looped.
+  var BOOT_DEADLINE = restartCtx ? 45000 : 15000;
 
   function bootDiag() {
     var d = 'BOOT_DIAG ui=blank';
@@ -211,7 +215,40 @@ function arm() {
     return d;
   }
 
-  global.setTimeout(function () {
+  var extraWaits = 0;
+  function onBootDeadline() {
+    if (isUiRendered() || state.signalled) {
+      global.clearInterval(poller);
+      return;
+    }
+    // If the core does not answer yet, a reload cannot help: it only adds
+    // a 10MB bundle download to a warming core. Wait for the core first
+    // (the loading screen stays up meanwhile), up to ~45 extra seconds.
+    if (restartCtx && extraWaits < 3 && typeof global.fetch === 'function') {
+      extraWaits += 1;
+      var pinged = false;
+      var proceed = function (coreUp) {
+        if (pinged) return;
+        pinged = true;
+        if (isUiRendered() || state.signalled) { global.clearInterval(poller); return; }
+        if (!coreUp) {
+          global.setTimeout(onBootDeadline, 15000);
+          return;
+        }
+        decideReloadOrError();
+      };
+      try {
+        global.fetch('/?agy_ping=' + Date.now(), { method: 'HEAD', cache: 'no-store' })
+          .then(function (r) { proceed(!!(r && r.ok)); })
+          .catch(function () { proceed(false); });
+      } catch (e) { proceed(false); }
+      global.setTimeout(function () { proceed(false); }, 4000);
+      return;
+    }
+    decideReloadOrError();
+  }
+
+  function decideReloadOrError() {
     global.clearInterval(poller);
     if (isUiRendered()) {
       return;
@@ -239,6 +276,20 @@ function arm() {
           global.localStorage.setItem('__agyStartupReloadN', String(attempt));
         } catch (e) {}
         console.warn('[AGY Startup] ' + bootDiag() + ' (reload ' + attempt + '/' + limit + ')');
+        // Keep the restart flag alive across the reload (it expires after
+        // 300s, and a slow core warm-up can outlast that): the next page
+        // must still show the return-to-chat screen, not a blank page.
+        try {
+          var recRaw = global.localStorage.getItem('__agyCoreRestart');
+          if (recRaw) {
+            var rec = JSON.parse(recRaw);
+            if (rec && rec.ts) {
+              rec.ts = Date.now();
+              rec.pct = 60;
+              global.localStorage.setItem('__agyCoreRestart', JSON.stringify(rec));
+            }
+          }
+        } catch (e) {}
         global.setTimeout(function () {
           try { global.location.reload(); } catch (e) {}
         }, 300);
@@ -254,7 +305,9 @@ function arm() {
       return;
     }
     signal('fallback-timeout');
-  }, BOOT_DEADLINE);
+  }
+
+  global.setTimeout(onBootDeadline, BOOT_DEADLINE);
 }
 
 /**

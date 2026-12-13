@@ -1324,16 +1324,17 @@
     scheduled = false;
     if (!document.body) return;
 
-    // Check only small standalone notice dialogs/alerts/cards, never bottom-sheets or settings pages
+    // Check only small standalone notice dialogs/alerts/cards, never bottom-sheets, loading screen or settings pages
     var candidates = document.querySelectorAll(
-      '[role="dialog"], [role="alertdialog"], [role="alert"], [data-radix-portal], .fixed, [class*="z-50"], [class*="shadow"]'
+      '[role="dialog"], [role="alertdialog"], [role="alert"], [data-radix-portal], .fixed, [class*="z-50"]'
     );
     for (var k = 0; k < candidates.length; k++) {
       var node = candidates[k];
       if (
+        node.id === 'agy-loading' ||
         node.getAttribute('data-testid') === 'bottom-sheet' ||
-        node.closest('[data-testid="bottom-sheet"], [data-testid="agent-input-box"], .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about, [data-testid^="settings-"]') ||
-        node.querySelector('[data-testid="bottom-sheet"], [data-testid^="settings-"], .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about')
+        node.closest('#agy-loading, .agy-load, [data-testid="bottom-sheet"], [data-testid="agent-input-box"], .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about, [data-testid^="settings-"]') ||
+        node.querySelector('#agy-loading, .agy-load, [data-testid="bottom-sheet"], [data-testid^="settings-"], .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about')
       ) {
         continue;
       }

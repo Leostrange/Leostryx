@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.2.4)
-# Changelog — Leostryx (3.2.4)
+# Список изменений — Leostryx (3.2.5)
+# Changelog — Leostryx (3.2.5)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,24 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.2.5 — 2026-12-13 (build 105: возврат в чат после переключения на пользовательские модели, логотип на экране загрузки)
+
+<!-- RU -->
+### Исправлено
+- **Переключение ядра Antigravity (Gemini) → пользовательские модели не возвращало в чат** (`agy_loading.js`, `startup_ready.js`, `agy_providers.js`): в режиме провайдеров ядро греется дольше (шлюз + discovery моделей), а экран загрузки безусловно уходил через 15 с («100% Готово» без UI), оставляя пустой тёмный экран, и `startup_ready` перезагружал страницу каждые 12 с, не давая буту React завершиться. Теперь экран возврата держится до реальной готовности UI (до 90 с), дедлайн `startup_ready` при рестарте ядра — 45 с с ожиданием ответа ядра перед перезагрузкой, флаг рестарта не воскресает после удаления («зомби-флаг» `{pct:98}` без `ts`) и не протухает между перезагрузками. Если натив не перезагрузил страницу после ответа ядра, JS сам перезагружается на сохранённый маршрут чата.
+- **Маршрут чата при переключении из настроек**: `__agyNavRestore` теперь сохраняется в `applyRestart()` для всех точек входа (чекбокс в настройках, сохранение/удаление провайдера), а не только быстрым переключателем из шапки чата.
+- **Битый конфиг провайдеров мог ронять рендер**: `__agyProviderSpecs`/`buildSpecs` больше не бросают исключение на не-массивах `connections`/`selected` — пустой список моделей вместо пустого экрана.
+- **Артефакт части чата вместо логотипа на загрузочном экране** (`agy_loading.js`, `brand/loading_01_owl.json`, `brand/loading_02_lynx.json`): у совы и рыси mono-контуры были обёрнуты во вложенный `<ns0:svg>` и не рисовались; контуры грузились относительным `./brand/...` до вставки `<base>`, поэтому при перезагрузке на глубоком маршруте чата ядро отдавало HTML SPA вместо SVG и он попадал в кэш логотипа; стеклянные темы отдавали фон экрана загрузки с альфой, и сквозь него просвечивал чат. Теперь пути абсолютные (`/brand/...`), содержимое логотипа валидируется, кэш контуров — v2 (битый v1 не читается), фон и карточка экрана загрузки всегда непрозрачные, сцена логотипа обрезается `overflow:hidden`/`contain:paint`.
+<!-- /RU -->
+
+<!-- EN -->
+### Fixed
+- **Switching the core from Antigravity (Gemini) to custom providers did not return to the chat** (`agy_loading.js`, `startup_ready.js`, `agy_providers.js`): in providers mode the core warms up longer (gateway + model discovery), while the loading screen unconditionally left after 15s ("100% Done" with no UI), leaving a blank dark screen, and `startup_ready` reloaded the page every 12s, never letting the React boot finish. The return screen now stays until the UI is actually ready (up to 90s), the `startup_ready` deadline after a core restart is 45s and waits for the core to answer before reloading, the restart flag no longer resurrects after deletion (the `{pct:98}` zombie flag without `ts`) and does not expire between reloads. If the native side does not reload the page after the core answers, JS reloads itself to the saved chat route.
+- **Chat route when switching from Settings**: `__agyNavRestore` is now saved in `applyRestart()` for every entry point (the Settings checkbox, saving/deleting a provider), not only by the quick toggle in the chat header.
+- **A broken provider config could crash rendering**: `__agyProviderSpecs`/`buildSpecs` no longer throw on non-array `connections`/`selected` — an empty model list instead of a blank screen.
+- **A clipped piece of the chat instead of the logo on the loading screen** (`agy_loading.js`, `brand/loading_01_owl.json`, `brand/loading_02_lynx.json`): the owl and lynx mono contours were wrapped in a nested `<ns0:svg>` and never rendered; contours were fetched via relative `./brand/...` before `<base>` was inserted, so on a reload at a deep chat route the core served the SPA HTML instead of the SVG and it landed in the logo cache; glass themes gave the loading screen a translucent background, letting the chat show through. Paths are now absolute (`/brand/...`), logo markup is validated, the contour cache is v2 (the broken v1 is ignored), the loading screen background and card are always opaque, and the logo stage is clipped with `overflow:hidden`/`contain:paint`.
+<!-- /EN -->
 
 ## v3.2.4 — 2026-12-12 (build 104: ускорение старта на ~700 КБ, единый DOM-диспетчер, масштаб интерфейса, скролл/GPU и фикс уведомлений об ошибках)
 
@@ -33,7 +51,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 ### Контрольные суммы сборки (SHA-256)
 - `Leostryx-3.2.4-standard.apk`: `dac397964da83e675fe3398ebf0e54d78f6b96db155a7a20bd816b8f72d2a723`
 - `Leostryx-3.2.4-bypass.apk`: `37faeaec4bd5a76d07211c32e83fe819cceace76a1e13b21e6c2e7d511bd2af7`
-- `Leostryx-repo.zip`: `f4e017ead32322d18c15b48e7ac849cc09bffce5ea739522903d481e3ae9f42d`
+- `Leostryx-repo.zip`: `c6d1e10a3f85fc4e1fee13b0e23dfda15b2f7a6fba66c04f4f543c01d323734f`
 <!-- /RU -->
 
 <!-- EN -->
@@ -59,7 +77,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 ### Build checksums (SHA-256)
 - `Leostryx-3.2.4-standard.apk`: `dac397964da83e675fe3398ebf0e54d78f6b96db155a7a20bd816b8f72d2a723`
 - `Leostryx-3.2.4-bypass.apk`: `37faeaec4bd5a76d07211c32e83fe819cceace76a1e13b21e6c2e7d511bd2af7`
-- `Leostryx-repo.zip`: `f4e017ead32322d18c15b48e7ac849cc09bffce5ea739522903d481e3ae9f42d`
+- `Leostryx-repo.zip`: `c6d1e10a3f85fc4e1fee13b0e23dfda15b2f7a6fba66c04f4f543c01d323734f`
 <!-- /EN -->
 
 ## v3.2.3 — 2026-12-05 (build 103)

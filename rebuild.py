@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Сборка Leostryx 3.2.2 (standard / bypass) из полного дерева.
+"""Сборка Leostryx 3.2.5 (standard / bypass) из полного дерева.
 
 Источники:
   app/                      — распакованное дерево standard-APK (без META-INF)
   variants/bypass/          — дельта bypass (manifest.json + liblanguage_server.so)
   compress-map.json         — файлы, которые в APK хранятся без сжатия
-  dist/antigravity-signing.p12 — ключ подписи (SHA-256 7360d934… — совпадает
+  dist/antigravity-signing.p12 — ключ подписи (SHA-256 d72235a5… — совпадает
                               с установленным приложением, APK встаёт поверх)
 
 Сборка (нужны Python 3, Java 17 и apksigner):
@@ -275,7 +275,7 @@ def write_volume(path, rels, number, total):
     остальных частей, поэтому получателю не нужен внешний манифест.
     """
     note = (
-        "Leostryx — исходники релиза 3.2.2, том %d из %d.\n"
+        "Leostryx — исходники релиза 3.2.5, том %d из %d.\n"
         "\n"
         "Это обычный zip: распакуйте все тома в один каталог, чтобы получить\n"
         "полное дерево проекта. Тома не пересекаются по файлам, перезапись\n"

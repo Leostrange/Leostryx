@@ -4,7 +4,7 @@
 
 Откройте проект на телефоне и опишите задачу в чате. Leostryx работает на базе Antigravity: агент может изменить код, запустить команду в терминале и собрать приложение прямо на Android. Выберите Gemini или подключите своего ИИ-провайдера.
 
-**Стабильный релиз · 3.2.4 · сборка 104**<br>
+**Стабильный релиз · 3.2.5 · сборка 105**<br>
 Android 8.0 и выше · ARM64
 
 - **[Скачать Standard APK][standard]** — основной вариант для Gemini и пользовательских провайдеров.
@@ -75,7 +75,7 @@ python3 rebuild.py both
 
 Leostryx is an Android build of Antigravity for working with an AI coding agent on your phone. Open a project, choose a provider and use the chat to edit files or run commands.
 
-**Stable release 3.2.4, build 104** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release trims ~700 KB of startup JS (`agy_loading.js` 342 KB → 42 KB + `agy_lazy.js` on-demand loading for Tools, Customizations, MCP, and Export), consolidates 17 `MutationObserver` instances into a unified `window.__agyDomBus` rAF dispatcher, removes redundant `setInterval` pollers, adds mobile scroll/GPU optimizations and an Interface Scale slider (`75%–130%`) in Appearance, and fixes agent error notification detection and captions. See the [release notes][release] for details.
+**Stable release 3.2.5, build 105** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release trims ~700 KB of startup JS (`agy_loading.js` 342 KB → 42 KB + `agy_lazy.js` on-demand loading for Tools, Customizations, MCP, and Export), consolidates 17 `MutationObserver` instances into a unified `window.__agyDomBus` rAF dispatcher, removes redundant `setInterval` pollers, adds mobile scroll/GPU optimizations and an Interface Scale slider (`75%–130%`) in Appearance, and fixes agent error notification detection and captions. See the [release notes][release] for details.
 
 </details>
 

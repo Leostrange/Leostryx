@@ -5362,6 +5362,160 @@ sys.exit(1)
 PYFR
 }
 
+op_openfile() {
+    # Open a file in a matching Android app via ACTION_VIEW + MIME type (not its parent folder).
+    # ARG="<project_hint>|<path>"
+    local raw="${ARG:-}"
+    export PATH="$RB:$PREFIX/bin:/system/bin"
+    python3 - "$raw" "$HOME" <<'PYOF'
+import mimetypes, os, shlex, shutil, subprocess, sys, urllib.parse
+
+raw, home = sys.argv[1], sys.argv[2]
+parts = raw.split("|", 1)
+proj = parts[0].strip() if len(parts) > 1 else ""
+target = (parts[1] if len(parts) > 1 else parts[0]).strip()
+if not target:
+    print("@@error empty path")
+    sys.exit(1)
+
+if target.startswith("/sdcard/"):
+    target = "/storage/emulated/0/" + target[8:]
+elif target == "/sdcard":
+    target = "/storage/emulated/0"
+
+p = target
+if not os.path.exists(p):
+    rel_try = target.lstrip("/")
+    search_roots = []
+    if proj and os.path.isdir(proj):
+        search_roots.append(proj)
+    search_roots.extend([
+        "/storage/emulated/0/Leostryx Projects/Leostryx-repo",
+        "/storage/emulated/0/Documents",
+        "/storage/emulated/0/Download",
+        "/storage/emulated/0",
+        home,
+    ])
+    for root in search_roots:
+        cand = os.path.join(root, rel_try)
+        if os.path.exists(cand):
+            p = cand
+            break
+
+if not os.path.exists(p):
+    print(f"@@error not found: {target}")
+    sys.exit(1)
+
+p = os.path.realpath(p)
+if p.startswith("/storage/emulated/0/"):
+    rel = p[20:]
+elif p == "/storage/emulated/0":
+    rel = ""
+else:
+    print("@@error sandbox file: open in built-in editor")
+    sys.exit(2)
+
+EXT_MIME = {
+    ".apk": "application/vnd.android.package-archive",
+    ".pdf": "application/pdf",
+    ".zip": "application/zip",
+    ".7z": "application/x-7z-compressed",
+    ".tar": "application/x-tar",
+    ".gz": "application/gzip",
+    ".tgz": "application/gzip",
+    ".rar": "application/vnd.rar",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".mp4": "video/mp4",
+    ".mkv": "video/x-matroska",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".flac": "audio/flac",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".epub": "application/epub+zip",
+    ".fb2": "application/x-fictionbook+xml",
+    ".md": "text/plain",
+    ".txt": "text/plain",
+    ".log": "text/plain",
+    ".json": "text/plain",
+    ".xml": "text/plain",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".css": "text/plain",
+    ".js": "text/plain",
+    ".mjs": "text/plain",
+    ".ts": "text/plain",
+    ".tsx": "text/plain",
+    ".py": "text/plain",
+    ".sh": "text/plain",
+    ".kt": "text/plain",
+    ".kts": "text/plain",
+    ".java": "text/plain",
+    ".gradle": "text/plain",
+    ".yaml": "text/plain",
+    ".yml": "text/plain",
+    ".toml": "text/plain",
+    ".ini": "text/plain",
+    ".csv": "text/csv",
+    ".sql": "text/plain",
+    ".c": "text/plain",
+    ".cpp": "text/plain",
+    ".h": "text/plain",
+    ".rs": "text/plain",
+    ".go": "text/plain",
+    ".smali": "text/plain",
+}
+
+if os.path.isdir(p):
+    mt = "vnd.android.document/directory"
+    flags = "0x10000000"
+else:
+    ext = os.path.splitext(p)[1].lower()
+    mt = EXT_MIME.get(ext) or mimetypes.guess_type(p)[0] or "*/*"
+    flags = "0x10000001"
+
+doc_id = "primary:" + rel if rel else "primary:"
+uri = "content://com.android.externalstorage.documents/document/" + urllib.parse.quote(doc_id, safe="")
+am_cmd = (
+    "am start -a android.intent.action.VIEW "
+    + "-d " + shlex.quote(uri) + " "
+    + "-t " + shlex.quote(mt) + " "
+    + "-f " + flags
+)
+
+rish_bin = shutil.which("rish")
+if not rish_bin:
+    print("@@error rish not found")
+    sys.exit(1)
+
+try:
+    res = subprocess.run([rish_bin, "-c", am_cmd], capture_output=True, text=True, timeout=8)
+    out = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+    if res.returncode != 0 or "Error:" in out or "not running" in out.lower():
+        print("@@error " + (out.splitlines()[0] if out else f"exit {res.returncode}"))
+        sys.exit(1)
+    print(f"@@file-opened {p} ({mt})")
+    print("@@done")
+    sys.exit(0)
+except Exception as e:
+    print(f"@@error {e}")
+    sys.exit(1)
+PYOF
+}
+
 op_filelist() {
     # List directory entries for the built-in code editor file picker.
     # ARG="<dir_path>" (optional; defaults to /storage/emulated/0/Leostryx Projects or /storage/emulated/0)
@@ -5421,6 +5575,7 @@ case "$OP" in
     filelist)       op_filelist ;;
     apkresolve)     op_apkresolve ;;
     fileresolve)    op_fileresolve ;;
+    openfile)       op_openfile ;;
     cleanws)        op_cleanws ;;
     project)        op_project ;;
     fileline)       op_fileline ;;

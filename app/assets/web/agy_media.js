@@ -247,7 +247,12 @@
 
   /* ---- Интерактивный Lightbox для изображений (pinch-zoom, double-tap, pan) ---- */
   var lbEl = null;
+  var lbBlobUrl = "";
   function closeLightbox() {
+    if (lbBlobUrl) {
+      try { URL.revokeObjectURL(lbBlobUrl); } catch (_) {}
+      lbBlobUrl = "";
+    }
     if (!lbEl) return false;
     try { lbEl.remove(); } catch (_) {}
     lbEl = null;
@@ -255,9 +260,49 @@
   }
   window.__agyLightboxClose = closeLightbox;
 
-  function openLightbox(src, alt) {
+  function resolveFullImageSrc(imgEl) {
+    var fallback = (imgEl && (imgEl.currentSrc || imgEl.src)) || "";
+    if (!imgEl) return { src: fallback, isBlob: false };
+    try {
+      var fiberKey = null;
+      for (var k in imgEl) {
+        if (k.indexOf("__reactFiber$") === 0 || k.indexOf("__reactInternalInstance$") === 0) {
+          fiberKey = k;
+          break;
+        }
+      }
+      if (fiberKey) {
+        var fiber = imgEl[fiberKey];
+        for (var depth = 0; fiber && depth < 14; depth++, fiber = fiber.return) {
+          var props = fiber.memoizedProps;
+          if (!props || typeof props !== "object") continue;
+          // Обёртка kP в main.js передаёт src: () => zB(media, resolveUri, thumb),
+          // которая возвращает полноразмерный оригинал вместо 320px thumbnail.
+          if (typeof props.src === "function" && ("originalFilePath" in props || "disabled" in props)) {
+            try {
+              var full = props.src();
+              if (typeof full === "string" && full.length > 0 && full.indexOf("data:video/") !== 0) {
+                return { src: full, isBlob: false };
+              }
+            } catch (_) {}
+          }
+          // Запасной путь: прямой доступ к media/mediaItem.payload.value (Uint8Array)
+          var m = props.media || props.mediaItem;
+          if (m && typeof m === "object" && m.payload && m.payload.case === "inlineData" &&
+              m.payload.value && m.payload.value.length > 0 && /^image\//i.test(String(m.mimeType || ""))) {
+            var blob = new Blob([m.payload.value], { type: m.mimeType || "image/png" });
+            return { src: URL.createObjectURL(blob), isBlob: true };
+          }
+        }
+      }
+    } catch (_) {}
+    return { src: fallback, isBlob: false };
+  }
+
+  function openLightbox(src, alt, isBlob) {
     if (!src) return;
     closeLightbox();
+    if (isBlob) lbBlobUrl = src;
     var scale = 1, tx = 0, ty = 0;
     var overlay = document.createElement("div");
     overlay.id = "agy-img-lightbox";
@@ -476,7 +521,7 @@
     if (lbEl) return;
     var t = ev.target;
     if (!t || !t.closest) return;
-    if (t.closest(".agy-fun-chat") || t.closest("#agy-img-lightbox")) return;
+    if (t.closest(".agy-fun-chat, #agy-img-lightbox, #agy-loading, .agy-load, .agy-providers, [data-testid^='settings-'], .agy-path-sheet")) return;
     // В поле ввода разрешаем превью прикреплённой картинки ([data-testid="input-attachment-open"]),
     // но не трогаем кнопку удаления (×) и остальные кнопки композера.
     var inComposer = t.closest("[data-testid='agent-input-box']");
@@ -500,12 +545,13 @@
       var rect = imgEl.getBoundingClientRect ? imgEl.getBoundingClientRect() : null;
       if (rect && rect.width < 44 && rect.height < 44) return;
     }
-    var src = imgEl.currentSrc || imgEl.src || "";
+    var resolved = resolveFullImageSrc(imgEl);
+    var src = resolved.src || "";
     if (!src || src.indexOf("data:video/") === 0) return;
     ev.preventDefault();
     ev.stopPropagation();
     if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
-    openLightbox(src, imgEl.alt);
+    openLightbox(src, imgEl.alt, resolved.isBlob);
   }, true);
 
   window.addEventListener("keydown", function (ev) {

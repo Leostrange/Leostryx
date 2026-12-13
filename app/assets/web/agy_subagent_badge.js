@@ -204,8 +204,21 @@
     badge.title = tipParts.join("\n");
   }
 
+  function isBootingOrSwitching() {
+    try {
+      var ld = document.getElementById("agy-loading");
+      if (ld && !ld.classList.contains("is-gone") && ld.style.display !== "none") return true;
+      var raw = localStorage.getItem("__agyCoreRestart");
+      if (raw) {
+        var rec = JSON.parse(raw);
+        if (rec && rec.ts && (Date.now() - rec.ts) < 120000) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   function scan() {
-    if (document.hidden) return;
+    if (document.hidden || isBootingOrSwitching()) return;
     var anchors = [];
     try {
       var list = document.querySelectorAll(

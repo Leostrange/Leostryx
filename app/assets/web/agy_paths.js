@@ -160,8 +160,10 @@
     }
     // Если путь относительный (например dist/signed/Leostryx-3.1.14-bypass.apk)
     var cleanRel = p.replace(/^\.?\//, "");
-    var defaultRepo = "/storage/emulated/0/Leostryx Projects/Leostryx-repo";
-    return defaultRepo + "/" + cleanRel;
+    var proj = "";
+    try { proj = (localStorage.getItem("agyProjectPath") || "").replace(/\/+$/, ""); } catch (_) {}
+    var baseRepo = proj || "/storage/emulated/0/Leostryx Projects/Leostryx-repo";
+    return baseRepo + "/" + cleanRel;
   }
 
   function isAllowedChatTarget(target) {
@@ -350,7 +352,7 @@
   function runTerm(cmd) {
     try {
       if (window.AgyTools && typeof window.AgyTools.start === "function") {
-        window.AgyTools.start("termrun", btoa(cmd));
+        window.AgyTools.start("termrun", utf8ToB64(cmd));
         return true;
       }
     } catch (_) {}
@@ -465,23 +467,36 @@
   }
 
   function openInSystemApp(path) {
-    var resolved = resolveAbsolutePath(clean(path));
+    var rawPath = clean(path);
+    var resolved = resolveAbsolutePath(rawPath);
     if (!resolved) return;
-    flash(T("Открываю файл в приложении…", "Opening file in app…"));
-    var pyCmd = [
-      'python3 -c "',
-      'import mimetypes, subprocess, urllib.parse; ',
-      'p = ', JSON.stringify(resolved), '; ',
-      'mt = mimetypes.guess_type(p)[0] or \'*/*\'; ',
-      'rel = p[20:] if p.startswith(\'/storage/emulated/0/\') else p.lstrip(\'/\'); ',
-      'enc = urllib.parse.quote(\'primary:\' + rel); ',
-      'uri = \'content://com.android.externalstorage.documents/document/\' + enc; ',
-      'cmd = \'am start -a android.intent.action.VIEW -d "\' + uri + \'" -t "\' + mt + \'" -f 0x10000001\'; ',
-      'subprocess.run([\'rish\', \'-c\', cmd], timeout=6)',
-      '"'
-    ].join("");
-    runTerm(pyCmd);
     closeSheet();
+    var st = bridge("start");
+    if (!st) {
+      flash(T("Мост AgyTools недоступен.", "AgyTools bridge unavailable."));
+      return;
+    }
+    var proj = "";
+    try { proj = localStorage.getItem("agyProjectPath") || ""; } catch (_) {}
+    flash(T("Открываю файл в приложении…", "Opening file in app…"));
+    var jobId = st.start("openfile", proj + "|" + resolved);
+    if (!jobId || /^ERR/.test(jobId)) {
+      flash(T("Не удалось запустить открытие файла.", "Failed to open file."));
+      return;
+    }
+    pollFileLine(jobId, function (res) {
+      var log = String((res && res.log) || "");
+      if (/^@@file-opened /m.test(log)) return;
+      var em = /^@@error (.+)$/m.exec(log);
+      var msg = em ? em[1].trim() : "";
+      if (/not running|rish not found/i.test(msg)) {
+        flash(T("Для открытия файла в приложении нужен запущенный Shizuku.", "Start Shizuku to open files in external apps."));
+      } else if (/sandbox file/i.test(msg)) {
+        flash(T("Файл внутри песочницы — используйте «В редактор».", "File is inside app sandbox — use “Open in editor”."));
+      } else if (msg) {
+        flash(T("Не удалось открыть файл: ", "Could not open file: ") + msg);
+      }
+    }, 0);
   }
 
   function openSheet(path) {
@@ -946,8 +961,29 @@
     }
   }, true);
 
-  // 6. Перехват тяжёлых вложений (>= 20 МБ) в <input type="file">: вместо ошибки лимита вставляем ссылку на локальный путь
+  // 6. Перехват тяжёлых вложений в <input type="file"> чата: вместо ошибки лимита вставляем ссылку на локальный путь
   var LARGE_FILE_LIMIT = 20 * 1024 * 1024;
+  var DOC_TEXT_LIMIT = 10 * 1024 * 1024;
+  var DOC_TEXT_EXT_RE = /\.(?:pdf|docx?|xlsx?|pptx?|odt|rtf|txt|md|log|csv|json|xml|ya?ml|toml|ini|html?|css|js|mjs|cjs|ts|tsx|jsx|py|java|kt|kts|gradle|c|cc|cpp|h|hpp|rs|go|sh|sql)$/i;
+  function isOverAttachmentLimit(file) {
+    if (!file || !file.size) return false;
+    var mime = String(file.type || "").toLowerCase();
+    var name = String(file.name || "");
+    if (mime === "application/pdf" || mime.indexOf("text/") === 0 || DOC_TEXT_EXT_RE.test(name)) {
+      return file.size > DOC_TEXT_LIMIT;
+    }
+    return file.size >= LARGE_FILE_LIMIT;
+  }
+  function isChatAttachmentInput(inp) {
+    if (!inp || inp.tagName !== "INPUT" || inp.type !== "file") return false;
+    if (inp.webkitdirectory) return false;
+    if (inp.getAttribute("data-testid") === "upload-project-files-input") return false;
+    if (inp.closest && inp.closest(
+      "#agy-loading, .agy-load, .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about, .agy-fun-modal, [data-testid^='settings-']"
+    )) return false;
+    // FileUploadInput рендерится внутри области чата / agent-input-box
+    return !!(inp.closest && inp.closest("[data-testid='agent-input-box'], [data-testid='conversation-view'], main, #root"));
+  }
   function formatFileSize(bytes) {
     if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + " GB";
     return (bytes / 1048576).toFixed(1) + " MB";
@@ -984,7 +1020,7 @@
         ? "[" + name + " · " + sizeStr + "](file://" + encodeURI(resolvedPath) + ") "
         : "`" + name + " (" + sizeStr + ")` ";
       insertTextIntoComposer(ref);
-      flash(T("Файл > 20 МБ добавлен ссылкой: " + name, "File > 20 MB linked: " + name));
+      flash(T("Тяжёлый файл добавлен ссылкой: " + name, "Large file linked: " + name));
     };
     if (!st) { doneInsert(""); return; }
     var jobId = st.start("fileresolve", proj + "|" + name + "|" + String(file.size || 0));
@@ -997,11 +1033,11 @@
   }
   document.addEventListener("change", function (e) {
     var inp = e.target;
-    if (!inp || inp.tagName !== "INPUT" || inp.type !== "file" || !inp.files || !inp.files.length) return;
+    if (!isChatAttachmentInput(inp) || !inp.files || !inp.files.length) return;
     var large = [], small = [];
     for (var i = 0; i < inp.files.length; i++) {
       var f = inp.files[i];
-      if (f && f.size >= LARGE_FILE_LIMIT) large.push(f);
+      if (isOverAttachmentLimit(f)) large.push(f);
       else small.push(f);
     }
     if (!large.length) return;

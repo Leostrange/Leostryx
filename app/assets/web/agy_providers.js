@@ -57,46 +57,80 @@
   var restarting = false, restartTimer = 0;
   function applyRestart(targetLabel) {
     if (restarting) return;
-    var label = targetLabel || "";
+    var label = targetLabel || (readPersisted()?.useProviders
+      ? T("ваши модели", "your models")
+      : T("встроенные модели Google Gemini", "built-in Google Gemini models"));
+    var restartPath = location.pathname + location.search + location.hash;
+    var restartTs = Date.now();
     // Отметка для следующей загрузки страницы: этот reload вызван рестартом
     // ядра, поэтому startup_ready.js разрешено агрессивнее лечить пустой экран
     // (сначала авто-перезагрузки, и только потом фатальный экран), а
     // agy_loading.js показывает экран возврата в чат.
     try {
       localStorage.setItem("__agyCoreRestart", JSON.stringify({
-        ts: Date.now(),
-        path: location.pathname + location.search + location.hash,
+        ts: restartTs,
+        path: restartPath,
         label: label
       }));
     } catch (e) {}
+    // Маршрут чата сохраняем здесь, а не только в быстром переключателе из
+    // шапки чата: переключение из настроек (чекбокс, сохранение/удаление
+    // провайдера) раньше не писало __agyNavRestore, и после рестарта ядра
+    // пользователь попадал на корень/проекты, а не обратно в чат.
+    try {
+      if (restartPath && restartPath !== "/") {
+        localStorage.setItem("__agyNavRestore", JSON.stringify({ path: restartPath, ts: restartTs }));
+      }
+    } catch (e) {}
     // Вместо тоста — полноэкранный экран перезапуска ядра. Даём браузеру
     // отрисовать его (два кадра), и только потом останавливаем ядро.
-    try { if (window.__agyLoading) window.__agyLoading.show({ target: label, mode: "switch", guardMs: 60000 }); } catch (e) {}
+    try { if (window.__agyLoading) window.__agyLoading.show({ target: label, mode: "switch", guardMs: 95000 }); } catch (e) {}
     restarting = true;
     clearTimeout(restartTimer);
     setTimeout(function () {
       try { if (bridge && typeof bridge.restartCore === "function") bridge.restartCore(); } catch (e) {}
     }, 360);
 
-    // WebView больше не перезагружается при смене ядра (патч watchCore), поэтому
-    // экран держим до первого ответа НОВОГО ядра и убираем без перезагрузки
-    // страницы. Два успешных ответа подряд — чтобы не поймать ещё живой старый
-    // процесс в момент остановки.
+    // Страницу после рестарта ядра перезагружает натив (watchCore → loadApp):
+    // новая страница по флагу __agyCoreRestart показывает вторую фазу экрана
+    // (60% → 100%) и уходит по сигналу готовности UI. Здесь специально не
+    // показываем 100% и «Готово» — иначе полоса откатывалась бы назад после
+    // перезагрузки. Два успешных ответа подряд — чтобы не поймать ещё живой
+    // старый процесс в момент остановки.
+    // Страховка: если ядро уже отвечает, а натив страницу за 12 с так и не
+    // перезагрузил (мы всё ещё на старой странице с тем же флагом),
+    // перезагружаемся сами на сохранённый маршрут чата — иначе экран
+    // загрузки висел бы до guard-таймера и уходил в пустой/старый чат с
+    // мёртвым ядром. При обычном переходе натив успевает раньше, и этот
+    // таймер умирает вместе со страницей.
     (function waitForCore() {
       var startedAt = Date.now(), okCount = 0;
       var timer = setInterval(function () {
-        if (Date.now() - startedAt > 60000) { clearInterval(timer); return; }
+        if (Date.now() - startedAt > 90000) { clearInterval(timer); return; }
         if (Date.now() - startedAt < 1200) return;
-        fetch("./?agy_ping=" + Date.now(), { method: "HEAD", cache: "no-store" })
+        fetch("/?agy_ping=" + Date.now(), { method: "HEAD", cache: "no-store" })
           .then(function (r) {
             if (!r || !r.ok) { okCount = 0; return; }
             if (++okCount < 2) return;
             clearInterval(timer);
-            // Ядро ответило. Страницу перезагрузит натив (watchCore → loadApp),
-            // а флаг __agyCoreRestart НЕ трогаем: по нему новая страница покажет
-            // вторую фазу экрана (60% → 100%) и уйдёт по сигналу готовности UI.
-            // Здесь специально не показываем 100% и «Готово» — иначе полоса
-            // откатывалась бы назад после перезагрузки.
+            setTimeout(function () {
+              try {
+                var rec = JSON.parse(localStorage.getItem("__agyCoreRestart") || "null");
+                if (!rec || rec.ts !== restartTs) return; // уже новая страница/новый рестарт
+                var marker = "__agySwitchReload_" + restartTs;
+                if (sessionStorage.getItem(marker)) return;
+                sessionStorage.setItem(marker, "1");
+              } catch (e) { return; }
+              // Перед перезагрузкой ещё раз убеждаемся, что ядро живо:
+              // reload в мёртвое ядро даёт страницу ошибки без нашего JS.
+              fetch("/?agy_ping=" + Date.now(), { method: "HEAD", cache: "no-store" })
+                .then(function (r2) {
+                  if (r2 && r2.ok) {
+                    try { location.replace(restartPath || "/"); } catch (e) {}
+                  }
+                })
+                .catch(function () {});
+            }, 12000);
           })
           .catch(function () { okCount = 0; });
       }, 500);
@@ -324,11 +358,12 @@
       seen.add(model.route);
       labels.add(model.label);
     });
-    (cfg.connections || []).forEach(function (c) {
+    (Array.isArray(cfg.connections) ? cfg.connections : []).forEach(function (c) {
+      if (!c || typeof c !== "object") return;
       var meta = c.modelMeta || {};
       var pType = c.type || "openai";
       var pName = c.name || (pType === "openai" ? "OpenAI-compatible" : pType === "responses" ? "OpenAI Responses API" : pType === "anthropic" ? "Claude (Anthropic)" : pType === "mimo" ? "Xiaomi MiMo" : "Gemini-compatible");
-      var selected = new Set(c.selected || []);
+      var selected = new Set(Array.isArray(c.selected) ? c.selected : []);
       selected.forEach(function (m) {
         if (typeof m !== "string" || !m) return;
         // Existing chat selections keep their original ID. Additional
@@ -357,7 +392,16 @@
   }
   window.__agyProviderSpecs = function () {
     if (__agySpecCache !== null) return __agySpecCache;
-    var s = buildSpecs();
+    var s;
+    try {
+      s = buildSpecs();
+    } catch (e) {
+      // Битый сохранённый конфиг провайдеров не должен ронять рендер React
+      // (пустой экран только в режиме пользовательских моделей): лучше
+      // пустой список моделей, чем нет чата.
+      try { console.warn("[AGY providers] buildSpecs failed", e); } catch (_) {}
+      return [];
+    }
     // Cache only a non-empty result, so the selector self-heals on its next
     // render once a provider is configured.
     if (s.length) __agySpecCache = s;

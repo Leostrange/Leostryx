@@ -41,9 +41,15 @@
     "--agy-accent-fg:var(--primary-foreground,#ffffff);",
     "--agy-muted:var(--muted,#151b2d);",
     "--agy-muted-fg:var(--text-secondary,var(--muted-foreground,#94a3b8));",
-    "background:var(--agy-bg);",
+    /* Фон обязан быть непрозрачным: тема может отдавать --background/--card
+     * с альфой (стеклянные темы), и тогда сквозь экран загрузки просвечивал
+     * уже отрисованный чат — обрезанным прямоугольным тайлом в районе
+     * логотипа («артефакт части чата вместо логотипа»). Альфу срезает
+     * opaqueColor() в applyTheme(), здесь — страховка на случай, если
+     * токены подъехали позже показа. */
+    "background-color:#0b0e17;background-color:var(--agy-bg);",
     "font-family:var(--font-family,'JetBrains Mono','SFMono-Regular',ui-monospace,Menlo,Consolas,monospace);",
-    "color:var(--agy-fg);opacity:0;transition:opacity .2s ease;overflow:hidden}",
+    "color:var(--agy-fg);opacity:0;transition:opacity .2s ease;overflow:hidden;isolation:isolate;contain:paint}",
     ".agy-load.in{opacity:1}.agy-load.out{opacity:0}",
     /* сканлайны: тот же оттенок, что и акцент темы, но почти прозрачный */
     ".agy-load__scan{position:absolute;inset:-10% 0;pointer-events:none;opacity:.1;",
@@ -53,7 +59,7 @@
     ".agy-load__glow{position:absolute;width:52vmax;height:52vmax;border-radius:50%;pointer-events:none;",
     "background:radial-gradient(circle,color-mix(in srgb,var(--agy-accent) 16%,transparent),transparent 64%);filter:blur(8px)}",
     ".agy-load__frame{position:relative;width:min(680px,calc(100vw - 12px));height:min(840px,calc(100vh - 16px));height:min(840px,calc(100dvh - 16px));min-height:480px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;padding:22px 18px 18px;",
-    "border:1px solid color-mix(in srgb,var(--agy-border) 82%,transparent);background:var(--agy-card);",
+    "border:1px solid color-mix(in srgb,var(--agy-border) 82%,transparent);background-color:#121726;background-color:var(--agy-card);",
     "border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.45),inset 0 0 60px color-mix(in srgb,var(--agy-accent) 7%,transparent);overflow:hidden}",
     ".agy-load__frame:before,.agy-load__frame:after{content:'';position:absolute;width:14px;height:14px;",
     "border:1px solid color-mix(in srgb,var(--agy-accent) 70%,transparent)}",
@@ -63,9 +69,9 @@
     "letter-spacing:.16em;text-transform:uppercase;color:var(--agy-muted-fg)}",
     ".agy-load__brand{color:var(--agy-fg);font-weight:600}",
     ".agy-load__meta{color:var(--agy-muted-fg)}",
-    ".agy-load__stage{position:relative;display:flex;align-items:center;justify-content:center;height:156px;margin:4px 0 2px}",
-    ".agy-load__logo-wrap{position:relative;width:120px;height:120px;z-index:2;display:flex;align-items:center;justify-content:center}",
-    ".agy-load__logo-wrap > svg{width:100%;height:100%}",
+    ".agy-load__stage{position:relative;display:flex;align-items:center;justify-content:center;height:156px;margin:4px 0 2px;overflow:hidden;contain:paint}",
+    ".agy-load__logo-wrap{position:relative;width:120px;height:120px;z-index:2;display:flex;align-items:center;justify-content:center;overflow:hidden;contain:paint}",
+    ".agy-load__logo-wrap > svg{display:block;width:100%;height:100%;overflow:hidden}",
     ".agy-load__logo{fill:currentColor;color:var(--agy-accent, var(--agy-fg));",
     "filter:drop-shadow(0 0 14px color-mix(in srgb,var(--agy-accent) 26%,transparent))}",
     "[data-no-brand-accent] .agy-load__halo{display:none !important}",
@@ -198,19 +204,28 @@
    * 308 КБ SVG синхронно в <head>). Активный пак кэшируется в localStorage
    * ("agyBrandSvgCache"), поэтому со второго запуска логотип рисуется в первом
    * кадре синхронно, без сети и без мигания. */
-  var BRAND_SVG_CACHE_KEY = "agyBrandSvgCache";
+  /* v2: кэш v1 мог хранить битые контуры (вложенный <ns0:svg> у совы/рыси,
+   * а при перезагрузке на глубоком маршруте — вообще HTML SPA вместо SVG,
+   * см. loadBrand), и логотип на экране загрузки не рисовался. Старый ключ
+   * просто перестаём читать. */
+  var BRAND_SVG_CACHE_KEY = "agyBrandSvgCacheV2";
+  function validLogoInner(v) {
+    return typeof v === "string" && v.indexOf("<path") !== -1 &&
+      v.indexOf("<svg") === -1 && v.indexOf("ns0:") === -1 &&
+      v.indexOf("<div") === -1 && v.indexOf("<html") === -1;
+  }
   function readCachedBrandSvg(pack) {
     try {
       var raw = localStorage.getItem(BRAND_SVG_CACHE_KEY);
       if (!raw) return null;
       var c = JSON.parse(raw);
-      if (c && c.pack === pack && (c.inner || c.colorInner)) return c;
+      if (c && c.pack === pack && (validLogoInner(c.inner) || validLogoInner(c.colorInner))) return c;
     } catch (e) {}
     return null;
   }
   function writeCachedBrandSvg(pack, data) {
     try {
-      if (!data || (!data.inner && !data.colorInner)) return;
+      if (!data || (!validLogoInner(data.inner) && !validLogoInner(data.colorInner))) return;
       localStorage.setItem(BRAND_SVG_CACHE_KEY, JSON.stringify({
         pack: pack,
         viewBox: data.viewBox || "0 0 760 765",
@@ -238,8 +253,8 @@
     if (local && local.recolorLogo !== undefined) BRAND.recolorLogo = (local.recolorLogo !== false);
     var cached = readCachedBrandSvg(BRAND.pack);
     if (cached && (cached.inner || cached.colorInner)) {
-      BRAND.inner = cached.inner || "";
-      BRAND.colorInner = cached.colorInner || "";
+      BRAND.inner = validLogoInner(cached.inner) ? cached.inner : "";
+      BRAND.colorInner = validLogoInner(cached.colorInner) ? cached.colorInner : "";
       BRAND.viewBox = cached.viewBox || "0 0 760 765";
       BRAND.ready = true;
     }
@@ -253,6 +268,11 @@
 
   function normalizeSvg(text) {
     if (!text) return "";
+    /* Ядро на неизвестный путь отдаёт index.html с кодом 200. Если такой
+     * HTML принять за SVG, в логотип попадёт разметка страницы. Настоящий
+     * mono-SVG начинается с <?xml или <svg и содержит <path. */
+    var head = text.replace(/^\s+/, "");
+    if (!/^(<\?xml|<([\w-]+:)?svg[\s>])/i.test(head) || !/<([\w-]+:)?path[\s>]/.test(text)) return "";
     var body = text.replace(/<\?xml[\s\S]*?\?>/i, "");
     body = body.replace(/^[\s\S]*?<(?:[\w-]+:)?svg[^>]*>/i, "")
                .replace(/<\/(?:[\w-]+:)?svg>[\s\S]*$/i, "");
@@ -274,8 +294,8 @@
     // Сначала локальный кэш активного пака (0 мс, без сети).
     var cached = readCachedBrandSvg(BRAND.pack);
     if (cached && (cached.inner || cached.colorInner)) {
-      BRAND.inner = cached.inner || "";
-      BRAND.colorInner = cached.colorInner || "";
+      BRAND.inner = validLogoInner(cached.inner) ? cached.inner : "";
+      BRAND.colorInner = validLogoInner(cached.colorInner) ? cached.colorInner : "";
       BRAND.viewBox = cached.viewBox || "0 0 760 765";
       BRAND.ready = true;
       if (done) done();
@@ -284,32 +304,33 @@
     try {
       var cfgP = (local && local.pack)
         ? Promise.resolve(null)
-        : fetch("./brand/config.json", { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : null; });
+        : fetch("/brand/config.json", { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : null; });
       cfgP
         .then(function (cfg) {
           if (cfg && cfg.pack && !(local && local.pack)) BRAND.pack = String(cfg.pack);
           var hit = readCachedBrandSvg(BRAND.pack);
           if (hit) return { json: hit };
-          return fetch("./brand/loading_" + BRAND.pack + ".json")
+          return fetch("/brand/loading_" + BRAND.pack + ".json?v=2", { cache: "no-cache" })
             .then(function (r) { return r.ok ? r.json().then(function (j) { return { json: j }; }) : null; })
             .catch(function () { return null; })
             .then(function (res) {
               if (res && res.json) return res;
-              return fetch("./brand/" + BRAND.pack + "-mono.svg", { cache: "no-cache" })
+              return fetch("/brand/" + BRAND.pack + "-mono.svg", { cache: "no-cache" })
                 .then(function (r) { return r.ok ? r.text() : ""; })
                 .then(function (svgTxt) { return { svg: svgTxt }; });
             });
         })
         .then(function (res) {
           if (res && res.json) {
-            BRAND.inner = res.json.inner || "";
-            BRAND.colorInner = res.json.colorInner || "";
+            BRAND.inner = validLogoInner(res.json.inner) ? res.json.inner : "";
+            BRAND.colorInner = validLogoInner(res.json.colorInner) ? res.json.colorInner : "";
             BRAND.viewBox = res.json.viewBox || "0 0 760 765";
             writeCachedBrandSvg(BRAND.pack, res.json);
           } else if (res && res.svg) {
-            BRAND.inner = normalizeSvg(res.svg);
+            var mono = normalizeSvg(res.svg);
+            BRAND.inner = validLogoInner(mono) ? mono : "";
             BRAND.viewBox = svgViewBox(res.svg) || "0 0 760 765";
-            writeCachedBrandSvg(BRAND.pack, { viewBox: BRAND.viewBox, inner: BRAND.inner, colorInner: "" });
+            if (BRAND.inner) writeCachedBrandSvg(BRAND.pack, { viewBox: BRAND.viewBox, inner: BRAND.inner, colorInner: "" });
           }
           finish();
         })
@@ -342,7 +363,7 @@
   function brandLogoMarkup() {
     var isRecolor = BRAND.recolorLogo && BRAND.color;
     var content = isRecolor ? BRAND.inner : (BRAND.colorInner || BRAND.inner);
-    if (!content) return "";
+    if (!validLogoInner(content)) return "";
     return '<svg class="agy-load__logo" viewBox="' + (BRAND.viewBox || "0 0 760 765") +
       '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + content + '</svg>';
   }
@@ -416,12 +437,25 @@
   // Жёстко фиксируем цвета в момент показа: иначе после перезагрузки WebView
   // экран стартует на фолбэках, а когда подъедут токены темы — карточка и фон
   // скачком меняют контраст (визуально «прыжок» яркости).
+  /* Стеклянные темы отдают фон/карточку с альфой (rgba(...,.75),
+   * #RRGGBBAA). Для полноэкранного экрана загрузки альфа недопустима:
+   * сквозь него просвечивает чат под ним. Срезаем альфу, цвет сохраняем. */
+  function opaqueColor(v) {
+    if (!v || typeof v !== "string") return v;
+    var m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+[\d.%]+)?\s*\)$/i.exec(v.trim());
+    if (m) return "rgb(" + m[1] + "," + m[2] + "," + m[3] + ")";
+    m = /^#([0-9a-f]{6})[0-9a-f]{2}$/i.exec(v.trim());
+    if (m) return "#" + m[1];
+    if (/^transparent$/i.test(v.trim())) return "";
+    return v;
+  }
+
   function applyTheme(theme) {
     if (!el || !theme) return;
     var set = function (k, v) { if (v) { try { el.style.setProperty(k, v); } catch (e) {} } };
-    set("--agy-bg", theme.bg);
+    set("--agy-bg", opaqueColor(theme.bg));
     set("--agy-fg", theme.fg);
-    set("--agy-card", theme.card);
+    set("--agy-card", opaqueColor(theme.card));
     set("--agy-border", theme.border);
     set("--agy-muted", theme.muted);
     set("--agy-muted-fg", theme.mutedFg);
@@ -574,6 +608,22 @@
     }, 1400);
   }
 
+  /* Дописываем поля в флаг рестарта, только если он ещё жив (есть ts).
+   * Раньше тик прогресса read-modify-write'ом воскрешал запись {pct:98}
+   * без ts уже после того, как startup_ready удалил флаг по готовности UI:
+   * следующая загрузка считала её мусором, restartCtx был null, и пустой
+   * экран оставался навсегда без перезагрузки и без экрана ошибки. */
+  function updateRestartFlag(mutate) {
+    try {
+      var raw = localStorage.getItem("__agyCoreRestart");
+      if (!raw) return;
+      var rec = JSON.parse(raw);
+      if (!rec || !rec.ts) return;
+      mutate(rec);
+      localStorage.setItem("__agyCoreRestart", JSON.stringify(rec));
+    } catch (e) {}
+  }
+
   function startProgress(base, cap) {
     pct = (typeof base === "number" && base > 0) ? base : 0;
     var limit = (typeof cap === "number" && cap > 0) ? cap : 92;
@@ -585,11 +635,7 @@
       }
       if (fillEl) fillEl.style.width = pct.toFixed(1) + "%";
       if (pctEl) pctEl.textContent = Math.round(pct) + "%";
-      try {
-        var rec = JSON.parse(localStorage.getItem("__agyCoreRestart") || "{}") || {};
-        rec.pct = Math.round(pct);
-        localStorage.setItem("__agyCoreRestart", JSON.stringify(rec));
-      } catch (e) {}
+      updateRestartFlag(function (rec) { rec.pct = Math.round(pct); });
     }, 90);
   }
 
@@ -617,11 +663,7 @@
     if (!variant) {
       variant = opts.mode === "return" ? lastVariant() : nextVariant();
       if (opts.mode === "switch") {
-        try {
-          var rec = JSON.parse(localStorage.getItem("__agyCoreRestart") || "{}") || {};
-          rec.variant = variant;
-          localStorage.setItem("__agyCoreRestart", JSON.stringify(rec));
-        } catch (e) {}
+        updateRestartFlag(function (rec) { rec.variant = variant; });
       }
     }
     try { el.setAttribute("data-variant", variant); } catch (e) {}
@@ -670,11 +712,7 @@
     }
     renderTip(firstTip.text);
     if (opts.mode === "switch") {
-      try {
-        var recTip = JSON.parse(localStorage.getItem("__agyCoreRestart") || "{}") || {};
-        recTip.tip = firstTip.idx;
-        localStorage.setItem("__agyCoreRestart", JSON.stringify(recTip));
-      } catch (e) {}
+      updateRestartFlag(function (rec) { rec.tip = firstTip.idx; });
     }
     clearInterval(timers.tip);
     timers.tip = setInterval(nextTip, 3400);
@@ -726,7 +764,7 @@
       try { localStorage.removeItem("__agyCoreRestart"); } catch (e) {}
       return;
     }
-    show({ mode: "return", target: d.label || "", variant: d.variant || null, tip: (typeof d.tip === "number" ? d.tip : null) });
+    show({ mode: "return", target: d.label || "", variant: d.variant || null, tip: (typeof d.tip === "number" ? d.tip : null), guardMs: 95000 });
 
     // Уходим только когда приложение реально отрисовало UI (startup_ready.js
     // шлёт 'agy-ui-ready'), плюс небольшая пауза и два кадра — иначе между
@@ -750,7 +788,17 @@
       document.addEventListener("agy-ui-ready", function () { finish(380); }, { once: true });
     }
 
-    var deadline = Date.now() + 15000;
+    /* В режиме пользовательских моделей ядро греется дольше (шлюз +
+     * discovery), и бутовые RPC React могут идти заметно дольше прежних
+     * 15 с. Раньше по истечении дедлайна экран уходил безусловно
+     * (finish(0) -> hide() форсит «100% Готово») и оставлял пустой тёмный
+     * экран, а startup_ready перезагружал страницу по кругу, не давая
+     * буту завершиться. Теперь экран держится до реальной готовности UI
+     * до 90 с; если UI так и не поднялся — одна-две перезагрузки на
+     * сохранённый маршрут чата с обновлённым флагом (экран покажется
+     * снова), и только потом уходим, отдавая сцену экрану ошибки
+     * startup_ready. */
+    var deadline = Date.now() + 90000;
     var poll = setInterval(function () {
       var ready = window.__agyUiReady ||
                   document.querySelector("[data-testid='agent-input-box']") ||
@@ -761,6 +809,20 @@
         finish(360);
       } else if (Date.now() > deadline) {
         clearInterval(poll);
+        var attempts = (typeof d.reloads === "number" ? d.reloads : 0);
+        if (attempts < 2) {
+          var dest = d.path || "/";
+          try {
+            var nav = JSON.parse(localStorage.getItem("__agyNavRestore") || "null");
+            if (nav && nav.path) dest = nav.path;
+          } catch (e) {}
+          updateRestartFlag(function (rec) {
+            rec.ts = Date.now();
+            rec.reloads = attempts + 1;
+            rec.pct = 60;
+          });
+          try { location.replace(dest); return; } catch (e) {}
+        }
         finish(0);
       }
     }, 200);
