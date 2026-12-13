@@ -8,22 +8,48 @@ The complete list of every change and feature that was added.
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
 
-## v3.2.5 — 2026-12-13 (build 105: возврат в чат после переключения на пользовательские модели, логотип на экране загрузки)
+## v3.2.5 — 2026-12-13 (build 105: возврат в чат при смене ядра, логотип загрузки, бейдж субагентов, действия файлов, Lightbox и тяжёлые вложения)
 
 <!-- RU -->
+### Добавлено
+- **Бейдж фактической модели субагента** (`agy_subagent_badge.js`): показывает реальную модель генерации рядом с заголовком карточки и вкладки субагента по `GetCascadeTrajectoryGeneratorMetadata` (без патчинга `main.js`), с индикаторами `≠` (семейство отличается от родительского чата) и `↻` (модель менялась между шагами). Во время экрана загрузки или смены ядра сканирование приостанавливается.
+- **Быстрые действия для файлов в чате** (`agy_paths.js`, `agy_tools.sh`): долгое нажатие (350 мс) или ПКМ на любой локальный путь или ссылку `file://` (включая относительные пути внутри `<code>`) открывает карточку действий: «В редактор», «Открыть в приложении» (операция `openfile` — `ACTION_VIEW` с MIME-типом самого файла через DocumentsProvider/Shizuku), «Открыть папку», «Копировать путь» и «Копировать отн. путь».
+- **Полноэкранный Lightbox для изображений** (`agy_media.js`): тап по картинке в сообщениях чата, артефактах и превью прикреплённых фото в поле ввода (`[data-testid="input-attachment-open"]`) открывает полноразмерный оригинал (через React Fiber `kP`/`media` вместо сжатого 320px thumbnail) с чётким pinch-to-zoom (`1x–5x` с перерисовкой в CSS-пикселях), double-tap (`1x ↔ 2.5x`), быстрым панорамированием, свайп-закрытием и поддержкой Android Back.
+- **Защита от тяжёлых вложений в чате** (`agy_paths.js`, `agy_tools.sh`): выбор через скрепку чата файлов сверх лимита (>10 МБ для PDF/документов/текста, ≥20 МБ для остальных файлов) перехватывается до React, путь находится на диске операцией `fileresolve` (по имени и размеру), и в поле ввода вставляется локальная ссылка `[имя · размер](file:///...)` без ошибки лимита и OOM.
+
 ### Исправлено
 - **Переключение ядра Antigravity (Gemini) → пользовательские модели не возвращало в чат** (`agy_loading.js`, `startup_ready.js`, `agy_providers.js`): в режиме провайдеров ядро греется дольше (шлюз + discovery моделей), а экран загрузки безусловно уходил через 15 с («100% Готово» без UI), оставляя пустой тёмный экран, и `startup_ready` перезагружал страницу каждые 12 с, не давая буту React завершиться. Теперь экран возврата держится до реальной готовности UI (до 90 с), дедлайн `startup_ready` при рестарте ядра — 45 с с ожиданием ответа ядра перед перезагрузкой, флаг рестарта не воскресает после удаления («зомби-флаг» `{pct:98}` без `ts`) и не протухает между перезагрузками. Если натив не перезагрузил страницу после ответа ядра, JS сам перезагружается на сохранённый маршрут чата.
 - **Маршрут чата при переключении из настроек**: `__agyNavRestore` теперь сохраняется в `applyRestart()` для всех точек входа (чекбокс в настройках, сохранение/удаление провайдера), а не только быстрым переключателем из шапки чата.
 - **Битый конфиг провайдеров мог ронять рендер**: `__agyProviderSpecs`/`buildSpecs` больше не бросают исключение на не-массивах `connections`/`selected` — пустой список моделей вместо пустого экрана.
 - **Артефакт части чата вместо логотипа на загрузочном экране** (`agy_loading.js`, `brand/loading_01_owl.json`, `brand/loading_02_lynx.json`): у совы и рыси mono-контуры были обёрнуты во вложенный `<ns0:svg>` и не рисовались; контуры грузились относительным `./brand/...` до вставки `<base>`, поэтому при перезагрузке на глубоком маршруте чата ядро отдавало HTML SPA вместо SVG и он попадал в кэш логотипа; стеклянные темы отдавали фон экрана загрузки с альфой, и сквозь него просвечивал чат. Теперь пути абсолютные (`/brand/...`), содержимое логотипа валидируется, кэш контуров — v2 (битый v1 не читается), фон и карточка экрана загрузки всегда непрозрачные, сцена логотипа обрезается `overflow:hidden`/`contain:paint`.
+- **Автозакрытие всплывающей карточки «Настройки уведомлений»** (`agy_ru.js`): диалог запроса системных уведомлений больше не мешает работе поверх чата (при этом `#agy-loading` и экраны настроек не затрагиваются).
+- **Пути с кириллицей в `agy_paths.js`**: `runTerm` переведён с `btoa` на UTF-8 (`utf8ToB64`), а `resolveAbsolutePath` использует текущий `agyProjectPath`.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.2.5-standard.apk`: `374b1535b365f8ef008c51a3227d20de0cef2eec6c6cf8edfa48c1b37e2f6906`
+- `Leostryx-3.2.5-bypass.apk`: `b9342967e195ddbd82aa3386457264fad039411600a4d09ef3aaf7813eb9b18b`
+- Полный список (включая `Leostryx-repo.zip`) — в `SHA256SUMS-3.2.5.txt`.
 <!-- /RU -->
 
 <!-- EN -->
+### Added
+- **Actual subagent model badge** (`agy_subagent_badge.js`): displays the real generation model next to subagent card/tab headers via `GetCascadeTrajectoryGeneratorMetadata` (without patching `main.js`), with `≠` (family differs from parent chat) and `↻` (model changed across steps) indicators. Scanning pauses while `#agy-loading` or a core restart is active.
+- **Quick file actions in chat** (`agy_paths.js`, `agy_tools.sh`): long-press (350 ms) or right-click on any local path or `file://` link (including relative paths inside `<code>`) opens an action card: "Open in editor", "Open in app" (`openfile` op — `ACTION_VIEW` with the file's MIME type via DocumentsProvider/Shizuku), "Open folder", "Copy path", and "Copy relative".
+- **Full-screen image Lightbox** (`agy_media.js`): tapping images in chat messages, artifacts, and composer attachment previews (`[data-testid="input-attachment-open"]`) opens the full-resolution original (resolved via React Fiber `kP`/`media` instead of the 320px thumbnail) with crisp pinch-to-zoom (`1x–5x` re-rendered in CSS pixels), double-tap (`1x ↔ 2.5x`), fast panning, swipe-down dismiss, and Android Back support.
+- **Large chat attachment protection** (`agy_paths.js`, `agy_tools.sh`): picking oversized files via the chat paperclip (>10 MB for PDF/documents/text, ≥20 MB for other files) is intercepted before React, resolved on disk via `fileresolve` (by basename and size), and inserted into the composer as a local `[name · size](file:///...)` link without hitting the size-limit error or OOM.
+
 ### Fixed
 - **Switching the core from Antigravity (Gemini) to custom providers did not return to the chat** (`agy_loading.js`, `startup_ready.js`, `agy_providers.js`): in providers mode the core warms up longer (gateway + model discovery), while the loading screen unconditionally left after 15s ("100% Done" with no UI), leaving a blank dark screen, and `startup_ready` reloaded the page every 12s, never letting the React boot finish. The return screen now stays until the UI is actually ready (up to 90s), the `startup_ready` deadline after a core restart is 45s and waits for the core to answer before reloading, the restart flag no longer resurrects after deletion (the `{pct:98}` zombie flag without `ts`) and does not expire between reloads. If the native side does not reload the page after the core answers, JS reloads itself to the saved chat route.
 - **Chat route when switching from Settings**: `__agyNavRestore` is now saved in `applyRestart()` for every entry point (the Settings checkbox, saving/deleting a provider), not only by the quick toggle in the chat header.
 - **A broken provider config could crash rendering**: `__agyProviderSpecs`/`buildSpecs` no longer throw on non-array `connections`/`selected` — an empty model list instead of a blank screen.
 - **A clipped piece of the chat instead of the logo on the loading screen** (`agy_loading.js`, `brand/loading_01_owl.json`, `brand/loading_02_lynx.json`): the owl and lynx mono contours were wrapped in a nested `<ns0:svg>` and never rendered; contours were fetched via relative `./brand/...` before `<base>` was inserted, so on a reload at a deep chat route the core served the SPA HTML instead of the SVG and it landed in the logo cache; glass themes gave the loading screen a translucent background, letting the chat show through. Paths are now absolute (`/brand/...`), logo markup is validated, the contour cache is v2 (the broken v1 is ignored), the loading screen background and card are always opaque, and the logo stage is clipped with `overflow:hidden`/`contain:paint`.
+- **Auto-dismiss of the "Notification preferences" popup card** (`agy_ru.js`): the system notification prompt no longer blocks the chat view (while leaving `#agy-loading` and Settings screens untouched).
+- **Non-ASCII paths in `agy_paths.js`**: `runTerm` now uses UTF-8 base64 (`utf8ToB64`) instead of `btoa`, and `resolveAbsolutePath` respects the active `agyProjectPath`.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.2.5-standard.apk`: `374b1535b365f8ef008c51a3227d20de0cef2eec6c6cf8edfa48c1b37e2f6906`
+- `Leostryx-3.2.5-bypass.apk`: `b9342967e195ddbd82aa3386457264fad039411600a4d09ef3aaf7813eb9b18b`
+- Full checksum list (including `Leostryx-repo.zip`) is in `SHA256SUMS-3.2.5.txt`.
 <!-- /EN -->
 
 ## v3.2.4 — 2026-12-12 (build 104: ускорение старта на ~700 КБ, единый DOM-диспетчер, масштаб интерфейса, скролл/GPU и фикс уведомлений об ошибках)

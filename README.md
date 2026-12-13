@@ -34,14 +34,14 @@ Android 8.0 и выше · ARM64
 
 </details>
 
-## Что нового в 3.2.4
+## Что нового в 3.2.5
 
-- **Ускорение старта на ~700 КБ JS.** Синхронный `agy_loading.js` уменьшен с 342 КБ до 42 КБ (SVG-контуры вынесены в `brand/loading_<pack>.json` с кэшем в `localStorage`), а тяжёлые экраны настроек и экспорта (~400 КБ) переведены на ленивую загрузку через `agy_lazy.js`.
-- **Плавный скролл и меньше нагрузки в фоне.** 17 отдельных `MutationObserver` сведены в единый rAF-диспетчер `window.__agyDomBus`, убраны дублирующие вечные `setInterval`-поллеры, добавлены `contain: layout style` на ходах диалога и отключение тяжёлых мобильных blur/mask-проходов.
-- **Масштаб интерфейса (75%–130%).** Новый ползунок с быстрыми пресетами в «Настройки → Оформление» применяется сразу без перезапуска.
-- **Точное распознавание ошибок агента.** Гифка и звук ошибки срабатывают на мгновенных `HTTP 400` и `loop detected`, игнорируют текст/код обычного ответа агента и выводят в чате подпись «Ошибка выполнения ❌».
+- **Надёжный возврат в чат при смене ядра (Gemini ↔ пользовательские модели).** Экран загрузки теперь ждёт реальной готовности UI, не перезагружает страницу во время прогрева ядра и сохраняет маршрут чата при переключении из любого места (включая настройки).
+- **Исправленный логотип на экране загрузки.** Починены контуры совы и рыси, кэш контуров переведён на v2 с валидацией и абсолютными путями `/brand/...`, а фон и карточка загрузки всегда непрозрачные.
+- **Бейдж фактической модели субагента.** Рядом с заголовком карточки и вкладки субагента отображается реальная модель генерации с индикаторами `≠` (отличается от родителя) и `↻` (смена модели по шагам).
+- **Быстрые действия файлов, Lightbox и тяжёлые вложения.** Лонгпресс по пути в чате открывает карточку действий («В редактор», «Открыть в приложении» по MIME, «Открыть папку», копирование полного и относительного пути); тап по фото в чате и поле ввода открывает полноразмерный оригинал с чётким pinch-to-zoom; тяжёлые файлы (>10 МБ для PDF/документов/текста, ≥20 МБ для остальных) добавляются ссылкой `file:///...`.
 
-[Все изменения 3.2.4][release] · [История версий](CHANGELOG.md)
+[Все изменения 3.2.5][release] · [История версий](CHANGELOG.md)
 
 ## Установка и обновление
 
@@ -75,7 +75,7 @@ python3 rebuild.py both
 
 Leostryx is an Android build of Antigravity for working with an AI coding agent on your phone. Open a project, choose a provider and use the chat to edit files or run commands.
 
-**Stable release 3.2.5, build 105** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release trims ~700 KB of startup JS (`agy_loading.js` 342 KB → 42 KB + `agy_lazy.js` on-demand loading for Tools, Customizations, MCP, and Export), consolidates 17 `MutationObserver` instances into a unified `window.__agyDomBus` rAF dispatcher, removes redundant `setInterval` pollers, adds mobile scroll/GPU optimizations and an Interface Scale slider (`75%–130%`) in Appearance, and fixes agent error notification detection and captions. See the [release notes][release] for details.
+**Stable release 3.2.5, build 105** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release fixes returning to the chat after switching between Gemini and custom providers (waiting for UI readiness, preserving chat route from Settings, and preventing reload loops), fixes loading screen owl/lynx logo contours, v2 contour caching, and opaque backgrounds, and adds actual subagent model badges (`≠`/`↻`), quick file path actions (open in app by MIME, copy full/relative path), full-resolution image Lightbox with crisp pinch-to-zoom in chat and composer previews, and automatic local `file://` linking for oversized chat attachments. See the [release notes][release] for details.
 
 </details>
 
@@ -83,9 +83,9 @@ Leostryx is an Android build of Antigravity for working with an AI coding agent 
 
 Leostryx основан на [Antigravity для Android](https://github.com/werdio325-png/antigravity-android). Сборку поддерживает [Leostrange](https://github.com/Leostrange). Код проекта распространяется по [Apache License 2.0](LICENSE). Для сторонних компонентов действуют лицензии их авторов.
 
-[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.4/Leostryx-3.2.4-standard.apk
-[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.4/Leostryx-3.2.4-bypass.apk
-[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.4
-[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.4/SHA256SUMS-3.2.4.txt
-[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.4
+[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.5/Leostryx-3.2.5-standard.apk
+[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.5/Leostryx-3.2.5-bypass.apk
+[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.5
+[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.5/SHA256SUMS-3.2.5.txt
+[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.5
 [telegram]: https://t.me/+qji9jQ68cWRmZDky
