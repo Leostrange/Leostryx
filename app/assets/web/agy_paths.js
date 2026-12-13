@@ -869,16 +869,60 @@
     }, 260);
   }, true);
 
-  // 5. Долгое нажатие / ПКМ на любой локальный путь файла в чате — карточка быстрых действий
+  // 5. Долгое нажатие (тач 450мс) и ПКМ (contextmenu) на любой путь файла в чате (включая относительные в <code>)
+  var REL_FILE_RE = /^[A-Za-z0-9_.@\-]+(?:\/[A-Za-z0-9_.@\-]+)*\/?$|[A-Za-z0-9_.@\-/]+\.(?:kt|kts|java|py|js|mjs|cjs|ts|tsx|jsx|c|cc|cpp|h|hpp|rs|go|dart|sh|xml|gradle|json|ya?ml|toml|css|html|md|txt|apk|zip|tar|gz|png|jpg|jpeg|webp|gif|mp3|mp4|so|dex|smali|p12|keystore|db|sql)$/i;
+
+  function anyPathAtPoint(x, y, target) {
+    var abs = pathAtPoint(x, y, target);
+    if (abs) return abs;
+    if (!target || !isAllowedChatTarget(target)) return "";
+    var el = target.closest ? target.closest("code, a, [data-uri], [data-file-uri]") : null;
+    if (!el) return "";
+    var raw = (el.textContent || "").trim().replace(/^["'`(<[]+|["'`>),.\];:]+$/g, "");
+    if (!raw || raw.length > 260 || /\s/.test(raw) || /^https?:\/\//i.test(raw)) return "";
+    var looksRel = (raw.indexOf("/") !== -1 || /\.[A-Za-z0-9]{1,8}$/.test(raw)) && REL_FILE_RE.test(raw);
+    if (!looksRel) return "";
+    if (raw.charAt(0) === "/") return raw;
+    try {
+      var proj = (localStorage.getItem("agyProjectPath") || "").replace(/\/+$/, "");
+      if (proj) return proj + "/" + raw.replace(/^\.\//, "");
+    } catch (_) {}
+    return raw;
+  }
+
   document.addEventListener("contextmenu", function (e) {
     if (sheet) return;
-    if (!isAllowedChatTarget(e.target)) return;
-    var path = pathAtPoint(e.clientX || 0, e.clientY || 0, e.target);
+    var path = anyPathAtPoint(e.clientX || 0, e.clientY || 0, e.target);
     if (!path) return;
     e.preventDefault();
     e.stopPropagation();
     openSheet(path);
   }, true);
+
+  var lpTimer = 0, lpX = 0, lpY = 0;
+  function clearLp() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; } }
+  document.addEventListener("touchstart", function (e) {
+    clearLp();
+    if (sheet || !e.touches || e.touches.length !== 1) return;
+    var t = e.touches[0], target = e.target;
+    var path = anyPathAtPoint(t.clientX, t.clientY, target);
+    if (!path) return;
+    lpX = t.clientX; lpY = t.clientY;
+    lpTimer = setTimeout(function () {
+      lpTimer = 0;
+      if (sheet) return;
+      try { if (window.getSelection) window.getSelection().removeAllRanges(); } catch (_) {}
+      openSheet(path);
+    }, 450);
+  }, { capture: true, passive: true });
+  document.addEventListener("touchmove", function (e) {
+    if (!lpTimer || !e.touches || !e.touches[0]) return;
+    var dx = Math.abs(e.touches[0].clientX - lpX);
+    var dy = Math.abs(e.touches[0].clientY - lpY);
+    if (dx > 10 || dy > 10) clearLp();
+  }, { capture: true, passive: true });
+  document.addEventListener("touchend", clearLp, { capture: true, passive: true });
+  document.addEventListener("touchcancel", clearLp, { capture: true, passive: true });
 
   // Автоматическое закрытие ошибочно открытых вкладок с APK в панели артефактов/редактора
   function autoCloseApkTabs() {

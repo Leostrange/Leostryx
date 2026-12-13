@@ -299,12 +299,28 @@
       "max-width:96vw;max-height:88vh;object-fit:contain;transform-origin:center center;" +
       "will-change:transform;transition:transform 0.08s ease-out;border-radius:6px;";
 
+    var rafPending = false;
+    function clampPan() {
+      if (scale <= 1.01) { scale = 1; tx = 0; ty = 0; return; }
+      var maxX = Math.max(window.innerWidth * 0.5, (window.innerWidth * (scale - 1)) * 0.65);
+      var maxY = Math.max(window.innerHeight * 0.5, (window.innerHeight * (scale - 1)) * 0.65);
+      tx = Math.max(-maxX, Math.min(maxX, tx));
+      ty = Math.max(-maxY, Math.min(maxY, ty));
+    }
     function applyTransform(instant) {
       scale = Math.max(1, Math.min(5, scale));
-      if (scale <= 1.01) { scale = 1; tx = 0; ty = 0; }
-      img.style.transition = instant ? "none" : "transform 0.14s ease-out";
-      img.style.transform = "translate3d(" + Math.round(tx) + "px," + Math.round(ty) + "px,0) scale(" + scale.toFixed(3) + ")";
-      zoomBadge.textContent = Math.round(scale * 100) + "%";
+      clampPan();
+      var doDraw = function () {
+        rafPending = false;
+        img.style.transition = instant ? "none" : "transform 0.14s ease-out";
+        img.style.transform = "translate3d(" + tx.toFixed(1) + "px," + ty.toFixed(1) + "px,0) scale(" + scale.toFixed(3) + ")";
+        zoomBadge.textContent = Math.round(scale * 100) + "%";
+      };
+      if (instant) {
+        if (!rafPending) { rafPending = true; requestAnimationFrame(doDraw); }
+      } else {
+        doDraw();
+      }
     }
 
     btns.appendChild(mkBtn("−", function () { scale = Math.max(1, scale - 0.5); applyTransform(false); }));
@@ -314,23 +330,32 @@
     bar.appendChild(zoomBadge);
     bar.appendChild(btns);
 
-    // Touch gestures: pinch-to-zoom, pan, double-tap, swipe-down to close
-    var pinchDist0 = 0, pinchScale0 = 1;
+    // Touch gestures: pinch-to-zoom (2 fingers), fast pan (1 finger), double-tap, swipe-down to close
+    var pinchDist0 = 0, pinchScale0 = 1, pinchMid0 = null, pinchTx0 = 0, pinchTy0 = 0;
     var dragStart = null, swipeY0 = 0, lastTapAt = 0;
     function dist(t0, t1) {
       var dx = t0.clientX - t1.clientX, dy = t0.clientY - t1.clientY;
       return Math.sqrt(dx * dx + dy * dy) || 1;
     }
+    function mid(t0, t1) {
+      return { x: (t0.clientX + t1.clientX) * 0.5, y: (t0.clientY + t1.clientY) * 0.5 };
+    }
 
     overlay.addEventListener("touchstart", function (ev) {
       if (ev.target && ev.target.closest && ev.target.closest("button")) return;
-      if (ev.touches.length === 2) {
+      if (ev.touches.length >= 2) {
+        ev.preventDefault();
         pinchDist0 = dist(ev.touches[0], ev.touches[1]);
         pinchScale0 = scale;
+        pinchMid0 = mid(ev.touches[0], ev.touches[1]);
+        pinchTx0 = tx;
+        pinchTy0 = ty;
         dragStart = null;
+        lastTapAt = 0;
       } else if (ev.touches.length === 1) {
         var now = Date.now();
         if (now - lastTapAt < 280) {
+          ev.preventDefault();
           lastTapAt = 0;
           scale = scale > 1.2 ? 1 : 2.5;
           tx = 0; ty = 0;
@@ -341,20 +366,26 @@
         dragStart = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, tx: tx, ty: ty };
         swipeY0 = ev.touches[0].clientY;
       }
-    }, { passive: true });
+    }, { passive: false });
 
     overlay.addEventListener("touchmove", function (ev) {
-      if (ev.touches.length === 2 && pinchDist0 > 0) {
+      if (ev.touches.length >= 2 && pinchDist0 > 0) {
         ev.preventDefault();
-        scale = pinchScale0 * (dist(ev.touches[0], ev.touches[1]) / pinchDist0);
+        var curDist = dist(ev.touches[0], ev.touches[1]);
+        scale = Math.max(1, Math.min(5, pinchScale0 * (curDist / pinchDist0)));
+        if (pinchMid0) {
+          var m = mid(ev.touches[0], ev.touches[1]);
+          tx = pinchTx0 + (m.x - pinchMid0.x);
+          ty = pinchTy0 + (m.y - pinchMid0.y);
+        }
         applyTransform(true);
       } else if (ev.touches.length === 1 && dragStart) {
         ev.preventDefault();
         var dx = ev.touches[0].clientX - dragStart.x;
         var dy = ev.touches[0].clientY - dragStart.y;
         if (scale > 1.02) {
-          tx = dragStart.tx + dx;
-          ty = dragStart.ty + dy;
+          tx = dragStart.tx + dx * 1.35;
+          ty = dragStart.ty + dy * 1.35;
           applyTransform(true);
         } else if (dy > 10) {
           img.style.transition = "none";
@@ -364,7 +395,14 @@
     }, { passive: false });
 
     overlay.addEventListener("touchend", function (ev) {
-      if (ev.touches.length < 2) pinchDist0 = 0;
+      if (ev.touches.length === 1 && pinchDist0 > 0) {
+        // Плавный переход с 2 пальцев на 1 без рывка
+        pinchDist0 = 0;
+        pinchMid0 = null;
+        dragStart = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, tx: tx, ty: ty };
+        return;
+      }
+      if (ev.touches.length < 2) { pinchDist0 = 0; pinchMid0 = null; }
       if (ev.touches.length === 0 && dragStart) {
         var endY = (ev.changedTouches && ev.changedTouches[0]) ? ev.changedTouches[0].clientY : swipeY0;
         if (scale <= 1.02 && (endY - swipeY0) > 110) {

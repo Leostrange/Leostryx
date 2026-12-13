@@ -1324,25 +1324,28 @@
     scheduled = false;
     if (!document.body) return;
 
-    // Check only small standalone notice dialogs/alerts, never bottom-sheets or settings pages
+    // Check only small standalone notice dialogs/alerts/cards, never bottom-sheets or settings pages
     var candidates = document.querySelectorAll(
-      '[role="dialog"], [role="alertdialog"], [data-radix-portal]'
+      '[role="dialog"], [role="alertdialog"], [role="alert"], [data-radix-portal], .fixed, [class*="z-50"], [class*="shadow"]'
     );
     for (var k = 0; k < candidates.length; k++) {
       var node = candidates[k];
       if (
         node.getAttribute('data-testid') === 'bottom-sheet' ||
-        node.closest('[data-testid="bottom-sheet"], [data-testid="agent-input-box"], .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about') ||
+        node.closest('[data-testid="bottom-sheet"], [data-testid="agent-input-box"], .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about, [data-testid^="settings-"]') ||
         node.querySelector('[data-testid="bottom-sheet"], [data-testid^="settings-"], .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about')
       ) {
         continue;
       }
       var text = (node.textContent || '').toLowerCase();
-      if (text.length > 450) continue;
+      if (text.length > 450 || text.length < 20) continue;
       var hasModelNotice =
         (text.indexOf('opus 5.5') >= 0 || text.indexOf('sonnet 5.5') >= 0) &&
         (text.indexOf('2 ноября') >= 0 || text.indexOf('november 2') >= 0);
-      if (!hasModelNotice) continue;
+      var hasNotifNotice =
+        (text.indexOf('настройки уведомлений') >= 0 || text.indexOf('notification preferences') >= 0) &&
+        (text.indexOf('получать ли уведомления') >= 0 || text.indexOf('choose whether to be notified') >= 0 || text.indexOf('разрешите уведомления') >= 0);
+      if (!hasModelNotice && !hasNotifNotice) continue;
 
       var container = node;
 
