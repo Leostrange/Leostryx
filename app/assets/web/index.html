@@ -162,6 +162,7 @@
   function dispatchBack(source) {
     var now = performance.now();
     if (previousSource !== source && now - previousTime < 300) return true;
+    if (window.__agyLightboxClose?.()) return true;
     if (window.__agySshClose?.()) return true;
     if (!window.__agyComposerPopovers?.cancel() && !window.__agyPathsClose?.() && !window.__agyContextClose?.() &&
         !window.__agyShieldClose?.()) {
@@ -361,6 +362,7 @@
     <script defer src="./agy_fun_notify.js?v=da387dc1"></script>
     <script defer src="./agy_brand.js?v=682e28b1"></script>
     <script defer src="./agy_scale.js?v=897e01e7"></script>
+    <script defer src="./agy_subagent_badge.js?v=00000000"></script>
     <script defer src="./agy_resilient.js?v=68031fe7"></script>
   </body>
 </html>

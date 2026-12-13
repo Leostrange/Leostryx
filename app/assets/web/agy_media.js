@@ -245,10 +245,184 @@
   document.addEventListener("visibilitychange", function () { if (!document.hidden) schedule(); });
   schedule();
 
+  /* ---- Интерактивный Lightbox для изображений (pinch-zoom, double-tap, pan) ---- */
+  var lbEl = null;
+  function closeLightbox() {
+    if (!lbEl) return false;
+    try { lbEl.remove(); } catch (_) {}
+    lbEl = null;
+    return true;
+  }
+  window.__agyLightboxClose = closeLightbox;
+
+  function openLightbox(src, alt) {
+    if (!src) return;
+    closeLightbox();
+    var scale = 1, tx = 0, ty = 0;
+    var overlay = document.createElement("div");
+    overlay.id = "agy-img-lightbox";
+    overlay.setAttribute("data-agy-no-translate", "");
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:2147483600;background:rgba(8,10,16,0.94);" +
+      "display:flex;flex-direction:column;align-items:center;justify-content:center;" +
+      "touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;";
+
+    var bar = document.createElement("div");
+    bar.style.cssText =
+      "position:fixed;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;z-index:2;" +
+      "display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none;";
+
+    var zoomBadge = document.createElement("span");
+    zoomBadge.style.cssText =
+      "pointer-events:auto;padding:5px 10px;border-radius:999px;font:600 12px/1 system-ui,sans-serif;" +
+      "background:rgba(24,24,27,0.78);color:#e2e8f0;border:1px solid rgba(255,255,255,0.14);";
+    zoomBadge.textContent = "100%";
+
+    var btns = document.createElement("div");
+    btns.style.cssText = "display:flex;gap:6px;pointer-events:auto;";
+    function mkBtn(label, onClick) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.style.cssText =
+        "min-width:34px;height:34px;padding:0 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);" +
+        "background:rgba(24,24,27,0.82);color:#f1f5f9;font:600 14px/1 system-ui,sans-serif;cursor:pointer;";
+      b.addEventListener("click", function (ev) { ev.stopPropagation(); onClick(); });
+      return b;
+    }
+
+    var img = document.createElement("img");
+    img.src = src;
+    img.alt = alt || "";
+    img.draggable = false;
+    img.style.cssText =
+      "max-width:96vw;max-height:88vh;object-fit:contain;transform-origin:center center;" +
+      "will-change:transform;transition:transform 0.08s ease-out;border-radius:6px;";
+
+    function applyTransform(instant) {
+      scale = Math.max(1, Math.min(5, scale));
+      if (scale <= 1.01) { scale = 1; tx = 0; ty = 0; }
+      img.style.transition = instant ? "none" : "transform 0.14s ease-out";
+      img.style.transform = "translate3d(" + Math.round(tx) + "px," + Math.round(ty) + "px,0) scale(" + scale.toFixed(3) + ")";
+      zoomBadge.textContent = Math.round(scale * 100) + "%";
+    }
+
+    btns.appendChild(mkBtn("−", function () { scale = Math.max(1, scale - 0.5); applyTransform(false); }));
+    btns.appendChild(mkBtn("1:1", function () { scale = 1; tx = 0; ty = 0; applyTransform(false); }));
+    btns.appendChild(mkBtn("+", function () { scale = Math.min(5, scale + 0.5); applyTransform(false); }));
+    btns.appendChild(mkBtn("✕", closeLightbox));
+    bar.appendChild(zoomBadge);
+    bar.appendChild(btns);
+
+    // Touch gestures: pinch-to-zoom, pan, double-tap, swipe-down to close
+    var pinchDist0 = 0, pinchScale0 = 1;
+    var dragStart = null, swipeY0 = 0, lastTapAt = 0;
+    function dist(t0, t1) {
+      var dx = t0.clientX - t1.clientX, dy = t0.clientY - t1.clientY;
+      return Math.sqrt(dx * dx + dy * dy) || 1;
+    }
+
+    overlay.addEventListener("touchstart", function (ev) {
+      if (ev.target && ev.target.closest && ev.target.closest("button")) return;
+      if (ev.touches.length === 2) {
+        pinchDist0 = dist(ev.touches[0], ev.touches[1]);
+        pinchScale0 = scale;
+        dragStart = null;
+      } else if (ev.touches.length === 1) {
+        var now = Date.now();
+        if (now - lastTapAt < 280) {
+          lastTapAt = 0;
+          scale = scale > 1.2 ? 1 : 2.5;
+          tx = 0; ty = 0;
+          applyTransform(false);
+          return;
+        }
+        lastTapAt = now;
+        dragStart = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, tx: tx, ty: ty };
+        swipeY0 = ev.touches[0].clientY;
+      }
+    }, { passive: true });
+
+    overlay.addEventListener("touchmove", function (ev) {
+      if (ev.touches.length === 2 && pinchDist0 > 0) {
+        ev.preventDefault();
+        scale = pinchScale0 * (dist(ev.touches[0], ev.touches[1]) / pinchDist0);
+        applyTransform(true);
+      } else if (ev.touches.length === 1 && dragStart) {
+        ev.preventDefault();
+        var dx = ev.touches[0].clientX - dragStart.x;
+        var dy = ev.touches[0].clientY - dragStart.y;
+        if (scale > 1.02) {
+          tx = dragStart.tx + dx;
+          ty = dragStart.ty + dy;
+          applyTransform(true);
+        } else if (dy > 10) {
+          img.style.transition = "none";
+          img.style.transform = "translate3d(0," + Math.round(dy) + "px,0)";
+        }
+      }
+    }, { passive: false });
+
+    overlay.addEventListener("touchend", function (ev) {
+      if (ev.touches.length < 2) pinchDist0 = 0;
+      if (ev.touches.length === 0 && dragStart) {
+        var endY = (ev.changedTouches && ev.changedTouches[0]) ? ev.changedTouches[0].clientY : swipeY0;
+        if (scale <= 1.02 && (endY - swipeY0) > 110) {
+          closeLightbox();
+        } else {
+          applyTransform(false);
+        }
+        dragStart = null;
+      }
+    }, { passive: true });
+
+    overlay.addEventListener("wheel", function (ev) {
+      ev.preventDefault();
+      scale += (ev.deltaY < 0 ? 0.35 : -0.35);
+      applyTransform(false);
+    }, { passive: false });
+
+    overlay.addEventListener("click", function (ev) {
+      if (ev.target === overlay && scale <= 1.02) closeLightbox();
+    });
+
+    overlay.appendChild(bar);
+    overlay.appendChild(img);
+    document.body.appendChild(overlay);
+    lbEl = overlay;
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (lbEl) return;
+    var t = ev.target;
+    if (!t || t.tagName !== "IMG") return;
+    if (t.closest && (t.closest(".agy-fun-chat") || t.closest("#agy-img-lightbox") || t.closest("[data-testid='input-attachment']"))) return;
+    if (isVideoElement(t)) return;
+    var inChat = t.closest && (t.closest('[data-testid="conversation-view"]') || t.closest('[data-markdown-root]') || t.closest('.prose') || t.closest('[data-testid="aux-full-window"]'));
+    if (!inChat) return;
+    var rect = t.getBoundingClientRect ? t.getBoundingClientRect() : null;
+    if (rect && rect.width < 48 && rect.height < 48) return;
+    var src = t.currentSrc || t.src || "";
+    if (!src || src.indexOf("data:video/") === 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openLightbox(src, t.alt);
+  }, true);
+
+  window.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && lbEl) {
+      ev.preventDefault();
+      closeLightbox();
+    }
+  });
+
   window.__agyMedia = {
     __installed: true,
     decorate: decorate,
+    openLightbox: openLightbox,
+    closeLightbox: closeLightbox,
     __cleanup: function () {
+      closeLightbox();
       if (mo) { try { mo.disconnect(); } catch (e) {} }
       if (timer) { try { clearInterval(timer); } catch (e) {} }
     }

@@ -453,23 +453,62 @@
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2600);
   }
 
+  function relativeToProject(absPath) {
+    try {
+      var proj = (localStorage.getItem("agyProjectPath") || "").replace(/\/+$/, "");
+      if (!proj || !absPath) return "";
+      var norm = String(absPath);
+      if (norm === proj) return ".";
+      if (norm.indexOf(proj + "/") === 0) return norm.slice(proj.length + 1);
+    } catch (_) {}
+    return "";
+  }
+
+  function openInSystemApp(path) {
+    var resolved = resolveAbsolutePath(clean(path));
+    if (!resolved) return;
+    var b = bridge("openPath");
+    if (b) {
+      try {
+        b.openPath(resolved);
+        closeSheet();
+        return;
+      } catch (_) {}
+    }
+    var pyCmd = [
+      'python3 -c "',
+      'import subprocess, urllib.parse; ',
+      'p = ', JSON.stringify(resolved), '; ',
+      'cmd = \'am start -a android.intent.action.VIEW -d "file://\' + urllib.parse.quote(p) + \'" -f 0x10000001\'; ',
+      'subprocess.run([\'rish\', \'-c\', cmd], timeout=5)',
+      '"'
+    ].join("");
+    runTerm(pyCmd);
+    closeSheet();
+  }
+
   function openSheet(path) {
     styleOnce();
     closeSheet();
     var cleaned = clean(path);
     var resolved = resolveAbsolutePath(cleaned);
+    var fullPath = resolved || cleaned;
+    var relPath = relativeToProject(fullPath);
     var apk = isApk(cleaned) || isApk(resolved);
     var box = document.createElement("div");
     box.className = "agy-path-sheet";
     box.innerHTML =
       '<div class="agy-path-card">' +
-        '<div class="agy-path-label">' + (apk ? T("APK-файл", "APK file") : T("Путь к файлу", "File path")) + '</div>' +
+        '<div class="agy-path-label">' + (apk ? T("APK-файл", "APK file") : T("Файл / путь", "File / path")) + '</div>' +
         '<div class="agy-path-value" data-path></div>' +
         '<div class="agy-path-row">' +
+          (apk
+            ? '<button class="agy-path-btn agy-path-btn--primary" data-act="install">' + T("Установить APK", "Install APK") + '</button>'
+            : '<button class="agy-path-btn agy-path-btn--primary" data-act="editor">' + T("В редактор", "Open in editor") + '</button>' +
+              '<button class="agy-path-btn" data-act="sysopen">' + T("Открыть в приложении", "Open in app") + '</button>') +
           '<button class="agy-path-btn" data-act="open">' + T("Открыть папку", "Open folder") + '</button>' +
-          (apk ? '<button class="agy-path-btn agy-path-btn--primary" data-act="install">' +
-            T("Установить APK", "Install APK") + '</button>' : '') +
-          '<button class="agy-path-btn agy-path-btn--ghost" data-act="copy">' + T("Копировать", "Copy") + '</button>' +
+          '<button class="agy-path-btn agy-path-btn--ghost" data-act="copy">' + T("Копировать путь", "Copy path") + '</button>' +
+          (relPath ? '<button class="agy-path-btn agy-path-btn--ghost" data-act="copyrel">' + T("Копировать отн. путь", "Copy relative") + '</button>' : '') +
           '<button class="agy-path-btn agy-path-btn--ghost" data-act="close">' + T("Закрыть", "Close") + '</button>' +
         '</div>' +
         (apk ? '<div class="agy-path-hint">' +
@@ -477,7 +516,7 @@
             "The system may ask for “Install unknown apps” permission for Leostryx.") + '</div>' : '') +
       '</div>';
 
-    box.querySelector("[data-path]").textContent = resolved || cleaned;
+    box.querySelector("[data-path]").textContent = fullPath;
     box.addEventListener("pointerdown", function (e) {
       if (e.target === box) closeSheet();
     });
@@ -487,9 +526,12 @@
       e.preventDefault();
       e.stopPropagation();
       var act = b.getAttribute("data-act");
-      if (act === "open") openPath(resolved || cleaned);
-      else if (act === "install") installApk(resolved || cleaned);
-      else if (act === "copy") { flash(copy(resolved || cleaned) ? T("Путь скопирован.", "Path copied.") : T("Не удалось скопировать.", "Copy failed.")); }
+      if (act === "open") openPath(fullPath);
+      else if (act === "sysopen") openInSystemApp(fullPath);
+      else if (act === "editor") { closeSheet(); openInEditor(fullPath, 1, 0); }
+      else if (act === "install") installApk(fullPath);
+      else if (act === "copy") { flash(copy(fullPath) ? T("Путь скопирован.", "Path copied.") : T("Не удалось скопировать.", "Copy failed.")); }
+      else if (act === "copyrel") { flash(copy(relPath) ? T("Относительный путь скопирован.", "Relative path copied.") : T("Не удалось скопировать.", "Copy failed.")); }
       else closeSheet();
     }, true);
 
@@ -825,6 +867,17 @@
         openSheet(path);
       }
     }, 260);
+  }, true);
+
+  // 5. Долгое нажатие / ПКМ на любой локальный путь файла в чате — карточка быстрых действий
+  document.addEventListener("contextmenu", function (e) {
+    if (sheet) return;
+    if (!isAllowedChatTarget(e.target)) return;
+    var path = pathAtPoint(e.clientX || 0, e.clientY || 0, e.target);
+    if (!path) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openSheet(path);
   }, true);
 
   // Автоматическое закрытие ошибочно открытых вкладок с APK в панели артефактов/редактора
