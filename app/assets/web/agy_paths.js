@@ -869,16 +869,33 @@
     }, 260);
   }, true);
 
-  // 5. Долгое нажатие (тач 450мс) и ПКМ (contextmenu) на любой путь файла в чате (включая относительные в <code>)
+  // 5. Долгое нажатие (тач 350мс) и ПКМ (contextmenu) на любой путь файла в чате (включая относительные в <code> и ссылки file://)
   var REL_FILE_RE = /^[A-Za-z0-9_.@\-]+(?:\/[A-Za-z0-9_.@\-]+)*\/?$|[A-Za-z0-9_.@\-/]+\.(?:kt|kts|java|py|js|mjs|cjs|ts|tsx|jsx|c|cc|cpp|h|hpp|rs|go|dart|sh|xml|gradle|json|ya?ml|toml|css|html|md|txt|apk|zip|tar|gz|png|jpg|jpeg|webp|gif|mp3|mp4|so|dex|smali|p12|keystore|db|sql)$/i;
 
-  function anyPathAtPoint(x, y, target) {
+  function anyPathAtPoint(x, y, rawTarget) {
+    var target = (rawTarget && rawTarget.nodeType === 3) ? rawTarget.parentElement : rawTarget;
+    if (!target || !isAllowedChatTarget(target)) return "";
+
+    // 1. Сначала атрибуты file://, data-uri, data-file-uri, data-path (для ЛЮБЫХ файлов, не только APK)
+    var attrEl = target.closest ? target.closest("a[href], [data-uri], [data-file-uri], [data-path]") : null;
+    if (attrEl) {
+      var cand = attrEl.getAttribute("data-uri") || attrEl.getAttribute("data-file-uri") ||
+                 attrEl.getAttribute("data-path") || attrEl.getAttribute("href") || "";
+      if (cand && (/^file:\/\//i.test(cand) || cand.charAt(0) === "/")) {
+        var c = clean(cand);
+        if (c) return c;
+      }
+    }
+
+    // 2. Затем абсолютные пути через pathAtPoint
     var abs = pathAtPoint(x, y, target);
     if (abs) return abs;
-    if (!target || !isAllowedChatTarget(target)) return "";
+
+    // 3. Относительные пути внутри <code> или <a> (например tools/build_beta.py, rebuild.py, CHANGELOG.md)
     var el = target.closest ? target.closest("code, a, [data-uri], [data-file-uri]") : null;
     if (!el) return "";
     var raw = (el.textContent || "").trim().replace(/^["'`(<[]+|["'`>),.\];:]+$/g, "");
+    raw = raw.replace(/:\d+(?::\d+)?$/, "");
     if (!raw || raw.length > 260 || /\s/.test(raw) || /^https?:\/\//i.test(raw)) return "";
     var looksRel = (raw.indexOf("/") !== -1 || /\.[A-Za-z0-9]{1,8}$/.test(raw)) && REL_FILE_RE.test(raw);
     if (!looksRel) return "";
@@ -899,7 +916,7 @@
     openSheet(path);
   }, true);
 
-  var lpTimer = 0, lpX = 0, lpY = 0;
+  var lpTimer = 0, lpX = 0, lpY = 0, lpFiredAt = 0;
   function clearLp() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; } }
   document.addEventListener("touchstart", function (e) {
     clearLp();
@@ -911,18 +928,26 @@
     lpTimer = setTimeout(function () {
       lpTimer = 0;
       if (sheet) return;
+      lpFiredAt = Date.now();
       try { if (window.getSelection) window.getSelection().removeAllRanges(); } catch (_) {}
       openSheet(path);
-    }, 450);
+    }, 350);
   }, { capture: true, passive: true });
   document.addEventListener("touchmove", function (e) {
     if (!lpTimer || !e.touches || !e.touches[0]) return;
     var dx = Math.abs(e.touches[0].clientX - lpX);
     var dy = Math.abs(e.touches[0].clientY - lpY);
-    if (dx > 10 || dy > 10) clearLp();
+    if (dx > 12 || dy > 12) clearLp();
   }, { capture: true, passive: true });
   document.addEventListener("touchend", clearLp, { capture: true, passive: true });
-  document.addEventListener("touchcancel", clearLp, { capture: true, passive: true });
+  // После срабатывания лонгпресса подавляем случайный синтетический click
+  document.addEventListener("click", function (e) {
+    if (lpFiredAt && Date.now() - lpFiredAt < 450) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+    }
+  }, true);
 
   // Автоматическое закрытие ошибочно открытых вкладок с APK в панели артефактов/редактора
   function autoCloseApkTabs() {

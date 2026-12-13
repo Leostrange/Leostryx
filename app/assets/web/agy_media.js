@@ -343,8 +343,8 @@
 
     overlay.addEventListener("touchstart", function (ev) {
       if (ev.target && ev.target.closest && ev.target.closest("button")) return;
+      ev.preventDefault();
       if (ev.touches.length >= 2) {
-        ev.preventDefault();
         pinchDist0 = dist(ev.touches[0], ev.touches[1]);
         pinchScale0 = scale;
         pinchMid0 = mid(ev.touches[0], ev.touches[1]);
@@ -355,7 +355,6 @@
       } else if (ev.touches.length === 1) {
         var now = Date.now();
         if (now - lastTapAt < 280) {
-          ev.preventDefault();
           lastTapAt = 0;
           scale = scale > 1.2 ? 1 : 2.5;
           tx = 0; ty = 0;
@@ -384,8 +383,8 @@
         var dx = ev.touches[0].clientX - dragStart.x;
         var dy = ev.touches[0].clientY - dragStart.y;
         if (scale > 1.02) {
-          tx = dragStart.tx + dx * 1.35;
-          ty = dragStart.ty + dy * 1.35;
+          tx = dragStart.tx + dx * 1.5;
+          ty = dragStart.ty + dy * 1.5;
           applyTransform(true);
         } else if (dy > 10) {
           img.style.transition = "none";
@@ -405,7 +404,7 @@
       if (ev.touches.length < 2) { pinchDist0 = 0; pinchMid0 = null; }
       if (ev.touches.length === 0 && dragStart) {
         var endY = (ev.changedTouches && ev.changedTouches[0]) ? ev.changedTouches[0].clientY : swipeY0;
-        if (scale <= 1.02 && (endY - swipeY0) > 110) {
+        if (scale <= 1.02 && (endY - swipeY0) > 100) {
           closeLightbox();
         } else {
           applyTransform(false);
@@ -433,18 +432,25 @@
   document.addEventListener("click", function (ev) {
     if (lbEl) return;
     var t = ev.target;
-    if (!t || t.tagName !== "IMG") return;
-    if (t.closest && (t.closest(".agy-fun-chat") || t.closest("#agy-img-lightbox") || t.closest("[data-testid='input-attachment']"))) return;
-    if (isVideoElement(t)) return;
-    var inChat = t.closest && (t.closest('[data-testid="conversation-view"]') || t.closest('[data-markdown-root]') || t.closest('.prose') || t.closest('[data-testid="aux-full-window"]'));
+    if (!t || !t.closest) return;
+    if (t.closest(".agy-fun-chat") || t.closest("#agy-img-lightbox") || t.closest("[data-testid='agent-input-box']")) return;
+    var imgEl = (t.tagName === "IMG") ? t : null;
+    if (!imgEl) {
+      var btn = t.closest("button");
+      if (btn) imgEl = btn.querySelector("img");
+    }
+    if (!imgEl) return;
+    if (isVideoElement(imgEl) || (imgEl.parentElement && isVideoElement(imgEl.parentElement))) return;
+    var inChat = imgEl.closest('[data-testid="conversation-view"], [data-markdown-root], .prose, [data-testid="aux-full-window"]');
     if (!inChat) return;
-    var rect = t.getBoundingClientRect ? t.getBoundingClientRect() : null;
-    if (rect && rect.width < 48 && rect.height < 48) return;
-    var src = t.currentSrc || t.src || "";
+    var rect = imgEl.getBoundingClientRect ? imgEl.getBoundingClientRect() : null;
+    if (rect && rect.width < 44 && rect.height < 44) return;
+    var src = imgEl.currentSrc || imgEl.src || "";
     if (!src || src.indexOf("data:video/") === 0) return;
     ev.preventDefault();
     ev.stopPropagation();
-    openLightbox(src, t.alt);
+    if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+    openLightbox(src, imgEl.alt);
   }, true);
 
   window.addEventListener("keydown", function (ev) {
