@@ -39,6 +39,7 @@ Android 8.0 и выше · ARM64
 - **Инструкции `AGENTS.md` больше не сбрасываются при смене ядра (Gemini ↔ пользовательские модели).** Чтение и запись переведены на чанковое хранилище без обрезки на 24/64 КБ, добавлены проверка записи, защита от 0-байтного сброса `OnboardingSeeder` и от повторного дописывания удалённых шаблонных блоков при `selfheal`.
 - **Быстрый редактор `AGENTS.md` прямо в Артефактах.** Слева от кнопки CodeMirror (`</>`) появилась кнопка редактирования глобальных инструкций без входа в настройки — с полной двусторонней синхронизацией с «Настройки пользователя → Инструкции (`AGENTS.md`)».
 - **Загрузка инструкций из документа.** В обоих редакторах `AGENTS.md` появилась кнопка «Загрузить документ» с поддержкой `.md`, `.txt`, других текстовых файлов и Word `.docx` (режимы «Заменить» и «В конец»).
+- **Исправлена вечная «Загрузка…» в разделах настроек.** Ленивые экраны (`Настройки пользователя`, `Инструменты`, `MCP`, `Бэкап`, `О программе`) теперь грузятся по корневым путям `/agy_*.js` и работают на любом маршруте чата.
 
 [Все изменения 3.2.6][release] · [История версий](CHANGELOG.md)
 
@@ -74,7 +75,7 @@ python3 rebuild.py both
 
 Leostryx is an Android build of Antigravity for working with an AI coding agent on your phone. Open a project, choose a provider and use the chat to edit files or run commands.
 
-**Stable release 3.2.6, build 106** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release fixes `AGENTS.md` global instructions resetting when switching between Gemini and custom providers (chunked reading/writing bypassing 24 KiB / 64 KiB bridge limits, verified atomic saves, 0-byte `OnboardingSeeder` protection, and `selfheal` custom-rules protection), adds a quick `AGENTS.md` editor button in the Artifacts toolbar to the left of CodeMirror (`</>`) synced with User Settings, and adds "Load Document" support (`.md`, `.txt`, plain text, and `.docx`) in both editors. See the [release notes][release] for details.
+**Stable release 3.2.6, build 106** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release fixes `AGENTS.md` global instructions resetting when switching between Gemini and custom providers (chunked reading/writing bypassing 24 KiB / 64 KiB bridge limits, verified atomic saves, 0-byte `OnboardingSeeder` protection, and `selfheal` custom-rules protection), fixes stuck "Loading…" states in lazy Settings sections opened from deep chat routes, adds a quick `AGENTS.md` editor button in the Artifacts toolbar to the left of CodeMirror (`</>`) synced with User Settings, and adds "Load Document" support (`.md`, `.txt`, plain text, and `.docx`) in both editors. See the [release notes][release] for details.
 
 </details>
 

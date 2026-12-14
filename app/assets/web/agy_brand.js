@@ -423,7 +423,8 @@
         iconWrap.innerHTML = window.__agyBrandSvgMarkup(p.id, cfg.recolorLogo ? cfg.color : null, 52);
       } else {
         var img = document.createElement("img");
-        img.src = "./brand/" + p.id + "/ic_launcher_logo.png";
+        var isHttp = location && (location.protocol === "http:" || location.protocol === "https:");
+        img.src = (isHttp ? "/brand/" : "./brand/") + p.id + "/ic_launcher_logo.png";
         img.alt = "";
         img.loading = "lazy";
         img.style.cssText = "width:56px;height:56px;object-fit:contain;pointer-events:none";

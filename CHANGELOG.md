@@ -8,7 +8,7 @@ The complete list of every change and feature that was added.
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
 
-## v3.2.6 — 2026-12-14 (build 106: сохранение AGENTS.md при смене ядра, быстрый редактор в Артефактах и загрузка из документа)
+## v3.2.6 — 2026-12-14 (build 106: сохранение AGENTS.md при смене ядра, быстрый редактор в Артефактах, загрузка из документа и фикс ленивых экранов настроек)
 
 <!-- RU -->
 ### Добавлено
@@ -16,6 +16,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Загрузка инструкций из документа** (`agy_agents_ui.js`, `agy_customizations.js`, `agy_tools.sh`): кнопка «Загрузить документ» добавлена и в быстрый редактор из Артефактов, и в Настройки пользователя. Поддерживаются `.md`, `.txt` и любые текстовые файлы, а также Word **`.docx`** (`read-docx` / `read-docx-chunk`); если в поле уже есть текст, предлагается выбор «Заменить» или «В конец».
 
 ### Исправлено
+- **Вечная «Загрузка…» в пунктах настроек при открытии из чата** (`agy_lazy.js`, `agy_brand.js`, `agy_ru.js`): ленивые модули (`Настройки пользователя`, `Инструменты`, `MCP`, `Резервное копирование`, `О программе`, `Обратная связь`, `Экспорт сессии`) грузились по относительному пути `./agy_*.js`, поэтому на глубоком маршруте чата (`/c/<uuid>/...`) ядро возвращало `index.html` вместо JS и экран навсегда зависал на «Загрузка…». Теперь скрипты и ассеты на HTTP(S) всегда резолвятся от корня (`/agy_*.js`, `/brand/...`), после `onload` проверяется фактическая регистрация mount-функции, а при сбое показывается кнопка «Повторить».
 - **Сброс инструкций `AGENTS.md` при смене ядра (Gemini ↔ пользовательские модели)** (`agy_agents_ui.js`, `agy_customizations.js`, `agy_tools.sh`):
   - чтение и сохранение `~/.gemini/config/AGENTS.md` переведены на единое чанковое хранилище `window.__agyAgentsStore` (`read-instructions-chunk` по 12 КБ, `save-instructions-begin/chunk/commit` по 24 КБ) с честной проверкой `rc === "0"` и `@@instr-saved` — устранены обрезка ответа на 24 КБ лимите `AgyTools.read()`, скрытый отказ `ERR:arg` на 64 КБ лимите `AgyTools.start()` и ложное уведомление об успешном сохранении;
   - пустой файл сохраняется как `\n` (1 байт), чтобы `OnboardingSeeder` не откатывал его к стандартному `seed/AGENTS.md` при перезапуске/смене ядра;
@@ -23,8 +24,8 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
   - кнопка «Синхронизировать» в Настройках пользователя теперь также сохраняет несохранённые правки `AGENTS.md`.
 
 ### Контрольные суммы сборки (SHA-256)
-- `Leostryx-3.2.6-standard.apk`: `874b746e006a406e8ef1f7a8d88fa0883d1dc6ead7bfb5df9b91bd664ffb65c9`
-- `Leostryx-3.2.6-bypass.apk`: `15274e5216a83381648f59a3aa826f0b13d2518948f9aeaf67343de2432467aa`
+- `Leostryx-3.2.6-standard.apk`: `7faf928a50557df2466c784ab1e362ea5d1f1fd3ccec2b67d999a75f8c303aee`
+- `Leostryx-3.2.6-bypass.apk`: `2c330ec34a115282960f1615f37f9112e38ab0e62ec8a74e13ba976791f540dd`
 - Полный список (включая `Leostryx-repo.zip`) — в `SHA256SUMS-3.2.6.txt`.
 <!-- /RU -->
 
@@ -34,6 +35,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Load instructions from a document** (`agy_agents_ui.js`, `agy_customizations.js`, `agy_tools.sh`): added a "Load Document" button to both the Artifacts quick editor and User Settings, supporting `.md`, `.txt`, plain text files, and Word **`.docx`** (`read-docx` / `read-docx-chunk`), with a Replace / Append choice when the editor already contains text.
 
 ### Fixed
+- **Stuck "Loading…" state in lazy Settings sections opened from a chat route** (`agy_lazy.js`, `agy_brand.js`, `agy_ru.js`): on-demand modules (User Customizations, Tools, MCP, Backup, About, Feedback, Session Export) were fetched via relative `./agy_*.js` URLs, so on deep chat routes (`/c/<uuid>/...`) the core served `index.html` instead of JS and the screen stayed stuck on "Loading…". Scripts and assets over HTTP(S) now always resolve from the root (`/agy_*.js`, `/brand/...`), `onload` verifies actual handler registration, and failures show a "Retry" button.
 - **`AGENTS.md` instructions resetting when switching cores (Gemini ↔ custom providers)** (`agy_agents_ui.js`, `agy_customizations.js`, `agy_tools.sh`):
   - reading and saving `~/.gemini/config/AGENTS.md` now use the shared chunked store `window.__agyAgentsStore` (`read-instructions-chunk` 12 KiB, `save-instructions-begin/chunk/commit` 24 KiB) with strict `rc === "0"` and `@@instr-saved` verification — eliminating the 24 KiB `AgyTools.read()` tail truncation, silent `ERR:arg` failures above the 64 KiB `AgyTools.start()` cap, and false "saved successfully" alerts;
   - empty saves write `\n` (1 byte) so `OnboardingSeeder` never overwrites the file with default `seed/AGENTS.md` on core restart;
@@ -41,8 +43,8 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
   - "Sync All" in User Settings now also persists any unsaved `AGENTS.md` edits.
 
 ### Build checksums (SHA-256)
-- `Leostryx-3.2.6-standard.apk`: `874b746e006a406e8ef1f7a8d88fa0883d1dc6ead7bfb5df9b91bd664ffb65c9`
-- `Leostryx-3.2.6-bypass.apk`: `15274e5216a83381648f59a3aa826f0b13d2518948f9aeaf67343de2432467aa`
+- `Leostryx-3.2.6-standard.apk`: `7faf928a50557df2466c784ab1e362ea5d1f1fd3ccec2b67d999a75f8c303aee`
+- `Leostryx-3.2.6-bypass.apk`: `2c330ec34a115282960f1615f37f9112e38ab0e62ec8a74e13ba976791f540dd`
 - Full checksum list (including `Leostryx-repo.zip`) is in `SHA256SUMS-3.2.6.txt`.
 <!-- /EN -->
 
