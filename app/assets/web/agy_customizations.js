@@ -147,6 +147,9 @@
   var agents = [];
   var instructionsText = "";
   var instructionsLoaded = false;
+  var instructionsDirty = false;
+  var instructionsBusy = false;
+  var pendingInstrDoc = null;
 
   var activeJobs = 0;       // number of running bridge ops (busy indicator)
   var pollTimers = {};      // jobId -> setTimeout handle (per-job polling)
@@ -338,8 +341,21 @@
 
   function syncProviders() {
     toggleProviderTools(true);
-    window.__agyAlert(T("Инструменты, навыки, субагенты и инструкции синхронизированы со всеми кастомными провайдерами!",
-            "Tools, skills, subagents and instructions synchronized with all custom providers!"), undefined, undefined, true);
+    var doneMsg = function () {
+      window.__agyAlert(T("Инструменты, навыки, субагенты и инструкции синхронизированы со всеми кастомными провайдерами!",
+              "Tools, skills, subagents and instructions synchronized with all custom providers!"), undefined, undefined, true);
+    };
+    if (instructionsDirty) {
+      saveInstructionsToDisk(function (err) {
+        if (err) {
+          alert(T("Не удалось сохранить AGENTS.md: ", "Failed to save AGENTS.md: ") + err);
+        } else {
+          doneMsg();
+        }
+      });
+    } else {
+      doneMsg();
+    }
   }
 
   /* ------------------------------------------------------------ Native bridge */
@@ -517,7 +533,68 @@
   }
 
   function loadInstructions(done) {
+    if (window.__agyAgentsStore && typeof window.__agyAgentsStore.load === "function") {
+      instructionsBusy = true;
+      render();
+      window.__agyAgentsStore.load(function (err, text) {
+        instructionsBusy = false;
+        if (!err && typeof text === "string") {
+          instructionsText = text;
+          instructionsLoaded = true;
+          instructionsDirty = false;
+        }
+        render();
+        if (done) done(err || null, instructionsText);
+      });
+      return;
+    }
     runOp("read-instructions", "", done);
+  }
+
+  function saveInstructionsToDisk(done) {
+    var txtEl = root ? root.querySelector("#agy-cust-instr-textarea") : null;
+    if (txtEl) instructionsText = txtEl.value;
+    if (window.__agyAgentsStore && typeof window.__agyAgentsStore.save === "function") {
+      instructionsBusy = true;
+      render();
+      window.__agyAgentsStore.save(instructionsText, function (err) {
+        instructionsBusy = false;
+        if (!err) {
+          instructionsLoaded = true;
+          instructionsDirty = false;
+        }
+        render();
+        if (done) done(err || null);
+      });
+      return;
+    }
+    var b64 = toB64(instructionsText);
+    runOp("save-instructions", b64, function (res) {
+      var ok = !!(res && String(res.rc).trim() === "0");
+      if (ok) instructionsDirty = false;
+      if (done) done(ok ? null : (res ? ("rc=" + res.rc) : "bridge error"));
+    });
+  }
+
+  function resetInstructionsToDisk(done) {
+    if (window.__agyAgentsStore && typeof window.__agyAgentsStore.reset === "function") {
+      instructionsBusy = true;
+      render();
+      window.__agyAgentsStore.reset(function (err, text) {
+        instructionsBusy = false;
+        if (!err && typeof text === "string") {
+          instructionsText = text;
+          instructionsLoaded = true;
+          instructionsDirty = false;
+        }
+        render();
+        if (done) done(err || null);
+      });
+      return;
+    }
+    runOp("reset-instructions", "", function () {
+      loadInstructions(done);
+    });
   }
 
   function dismissSettingsSheet() {
@@ -877,10 +954,16 @@
 
     // ------------------------------------------------------------ TAB 3: Instructions (AGENTS.md)
     if (activeTab === "instructions") {
+      var instrDisabled = isBusy || instructionsBusy;
       html += '<div class="agy-cust-section">';
 
       html += '<div style="margin-bottom: 10px;">';
-      html += '  <div style="font-weight:600; font-size:13px; color:var(--foreground);">' + esc(T("Глобальные инструкции пользователя (AGENTS.md)", "Global User Instructions (AGENTS.md)")) + '</div>';
+      html += '  <div style="font-weight:600; font-size:13px; color:var(--foreground); display:flex; align-items:center; gap:6px;">';
+      if (instructionsDirty) {
+        html += '    <span style="width:8px;height:8px;border-radius:999px;background:#f59e0b;display:inline-block;flex:none;" title="' + esc(T("Есть несохранённые изменения", "Unsaved changes")) + '"></span>';
+      }
+      html += '    <span>' + esc(T("Глобальные инструкции пользователя (AGENTS.md)", "Global User Instructions (AGENTS.md)")) + '</span>';
+      html += '  </div>';
       html += '  <div style="font-size:11.5px; color:var(--muted-foreground,#888); margin-top:2px; line-height:1.4;">' + esc(T("Эти инструкции загружаются в начало системного промпта агента в каждом диалоге и действуют как для стандартных, так и для всех кастомных моделей.", "These instructions are injected into the agent system prompt for every conversation, applying to standard and custom models.")) + '</div>';
       html += '</div>';
 
@@ -892,6 +975,19 @@
       html += '  <button class="agy-cust-preset-pill" data-preset="russian">+ ' + esc(T("Русский язык и комментарии", "Russian language only")) + '</button>';
       html += '</div>';
 
+      // Pending document import bar (Replace / Append / Cancel)
+      if (pendingInstrDoc) {
+        var fmtSz = (window.__agyAgentsStore && window.__agyAgentsStore.formatBytes)
+          ? window.__agyAgentsStore.formatBytes(pendingInstrDoc.size || 0)
+          : String(pendingInstrDoc.size || 0) + " B";
+        html += '<div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 12px; margin-bottom:10px; border-radius:10px; background:color-mix(in srgb, var(--primary, #0b84ff) 14%, transparent); border:1px solid color-mix(in srgb, var(--primary, #0b84ff) 38%, transparent); font-size:12px;">';
+        html += '  <span style="flex:1; min-width:140px;">' + esc(T("Документ «" + pendingInstrDoc.name + "» (" + fmtSz + "):", "Document \"" + pendingInstrDoc.name + "\" (" + fmtSz + "):")) + '</span>';
+        html += '  <button class="agy-cust-btn sm primary" data-act="instr-imp-replace">' + esc(T("Заменить", "Replace")) + '</button>';
+        html += '  <button class="agy-cust-btn sm secondary" data-act="instr-imp-append">' + esc(T("В конец", "Append")) + '</button>';
+        html += '  <button class="agy-cust-btn sm secondary" data-act="instr-imp-cancel">' + esc(T("Отмена", "Cancel")) + '</button>';
+        html += '</div>';
+      }
+
       // Textarea Editor
       var len = instructionsText.length;
       var lines = instructionsText ? instructionsText.split("\n").length : 0;
@@ -899,20 +995,23 @@
       html += '<div class="agy-cust-editor-wrap">';
       html += '  <textarea class="agy-cust-editor" id="agy-cust-instr-textarea" placeholder="' + esc(T("Загрузка инструкций...", "Loading instructions...")) + '">' + esc(instructionsText) + '</textarea>';
       html += '  <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--muted-foreground,#888);">';
-      html += '    <span>' + esc(T("Символов: " + len + " | Строк: " + lines, "Chars: " + len + " | Lines: " + lines)) + '</span>';
+      html += '    <span>' + esc(T("Символов: " + len + " | Строк: " + lines, "Chars: " + len + " | Lines: " + lines)) + (instructionsDirty ? " · " + esc(T("не сохранено", "unsaved")) : "") + '</span>';
       html += '    <span style="font-family:monospace;">~/.gemini/config/AGENTS.md</span>';
       html += '  </div>';
       html += '</div>';
 
       // Actions
       html += '<div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">';
-      html += '  <button class="agy-cust-btn primary" data-act="save-instructions" ' + (isBusy ? "disabled" : "") + '>';
+      html += '  <button class="agy-cust-btn primary" data-act="save-instructions" ' + (instrDisabled ? "disabled" : "") + '>';
       html += '    ' + esc(T("Сохранить инструкции", "Save Instructions"));
       html += '  </button>';
-      html += '  <button class="agy-cust-btn secondary" data-act="reset-instructions" ' + (isBusy ? "disabled" : "") + '>';
+      html += '  <button class="agy-cust-btn secondary" data-act="import-instructions" ' + (instrDisabled ? "disabled" : "") + '>';
+      html += '    ' + esc(T("Загрузить документ", "Load Document"));
+      html += '  </button>';
+      html += '  <button class="agy-cust-btn secondary" data-act="reset-instructions" ' + (instrDisabled ? "disabled" : "") + '>';
       html += '    ' + esc(T("Восстановить стандартные правила Android", "Restore Default Android Rules"));
       html += '  </button>';
-      html += '  <button class="agy-cust-btn secondary" data-act="reload-instructions" ' + (isBusy ? "disabled" : "") + '>';
+      html += '  <button class="agy-cust-btn secondary" data-act="reload-instructions" ' + (instrDisabled ? "disabled" : "") + '>';
       html += '    ' + esc(T("Обновить из файла", "Reload from Disk"));
       html += '  </button>';
       html += '</div>';
@@ -1220,7 +1319,7 @@
     var tb = e.target.closest("[data-tab]");
     if (tb) {
       activeTab = tb.getAttribute("data-tab");
-      if (activeTab === "instructions" && !instructionsLoaded) {
+      if (activeTab === "instructions" && !instructionsDirty) {
         loadInstructions();
       }
       render();
@@ -1260,6 +1359,7 @@
         var txtArea = root.querySelector("#agy-cust-instr-textarea");
         if (txtArea) {
           instructionsText = (txtArea.value || "") + appendStr;
+          instructionsDirty = true;
           render();
         }
         return;
@@ -1566,28 +1666,79 @@
 
     // Instructions actions
     if (act === "save-instructions") {
-      var txtEl = root.querySelector("#agy-cust-instr-textarea");
-      if (txtEl) {
-        instructionsText = txtEl.value;
-      }
-      var b64 = toB64(instructionsText);
-      runOp("save-instructions", b64, function () {
-        alert(T("Инструкции AGENTS.md успешно сохранены!", "Instructions AGENTS.md saved successfully!"));
+      saveInstructionsToDisk(function (err) {
+        if (err) {
+          alert(T("Ошибка сохранения AGENTS.md: ", "Failed to save AGENTS.md: ") + err);
+        } else {
+          alert(T("Инструкции AGENTS.md успешно сохранены!", "Instructions AGENTS.md saved successfully!"));
+        }
       });
+      return;
+    }
+
+    if (act === "import-instructions") {
+      if (!window.__agyAgentsStore || typeof window.__agyAgentsStore.pickDocument !== "function") {
+        alert(T("Модуль загрузки документа недоступен.", "Document loader is unavailable."));
+        return;
+      }
+      var curTa = root.querySelector("#agy-cust-instr-textarea");
+      if (curTa) instructionsText = curTa.value;
+      window.__agyAgentsStore.pickDocument(function (err, doc) {
+        if (err) {
+          alert(err);
+          return;
+        }
+        if (!doc) return;
+        if (!instructionsText || !instructionsText.trim()) {
+          instructionsText = doc.text;
+          instructionsDirty = true;
+          pendingInstrDoc = null;
+          render();
+        } else {
+          pendingInstrDoc = doc;
+          render();
+        }
+      });
+      return;
+    }
+
+    if (act === "instr-imp-replace" && pendingInstrDoc) {
+      instructionsText = pendingInstrDoc.text;
+      pendingInstrDoc = null;
+      instructionsDirty = true;
+      render();
+      return;
+    }
+
+    if (act === "instr-imp-append" && pendingInstrDoc) {
+      var sep = instructionsText && !instructionsText.endsWith("\n") ? "\n\n" : "\n";
+      instructionsText = instructionsText + sep + pendingInstrDoc.text;
+      pendingInstrDoc = null;
+      instructionsDirty = true;
+      render();
+      return;
+    }
+
+    if (act === "instr-imp-cancel") {
+      pendingInstrDoc = null;
+      render();
       return;
     }
 
     if (act === "reset-instructions") {
       window.__agyConfirm(T("Восстановить AGENTS.md к стандартным правилам Android Antigravity?", "Restore AGENTS.md to default Android rules?"), function () {
-        runOp("reset-instructions", "", function () {
-          loadInstructions();
+        resetInstructionsToDisk(function (err) {
+          if (err) alert(T("Ошибка сброса AGENTS.md: ", "Failed to reset AGENTS.md: ") + err);
         });
       });
       return;
     }
 
     if (act === "reload-instructions") {
-      loadInstructions();
+      pendingInstrDoc = null;
+      loadInstructions(function (err) {
+        if (err) alert(T("Ошибка чтения AGENTS.md: ", "Failed to read AGENTS.md: ") + err);
+      });
       return;
     }
 
@@ -1671,6 +1822,7 @@
     }
     if (e.target.id === "agy-cust-instr-textarea") {
       instructionsText = e.target.value;
+      instructionsDirty = true;
     }
   }
 
@@ -1708,10 +1860,22 @@
     }
   }
 
+  window.addEventListener("agy:agents-updated", function (ev) {
+    var text = ev && ev.detail && typeof ev.detail.text === "string"
+      ? ev.detail.text
+      : (window.__agyAgentsStore ? window.__agyAgentsStore.getCached() : "");
+    if (!instructionsDirty) {
+      instructionsText = text;
+      instructionsLoaded = true;
+      if (root && activeTab === "instructions") render();
+    }
+  });
+
   /* ------------------------------------------------------------ Mount */
   window.__agyCustomizationsMount = function (el) {
     if (!el) return;
     if (root && root.parentElement === el && el.children.length === 1) {
+      if (activeTab === "instructions" && !instructionsDirty) loadInstructions();
       render();
       return;
     }
@@ -1726,6 +1890,9 @@
     host.appendChild(root);
 
     refreshStatus();
+    if (activeTab === "instructions" && !instructionsDirty) {
+      loadInstructions();
+    }
     render();
   };
 })();

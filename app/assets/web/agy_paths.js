@@ -977,9 +977,10 @@
   function isChatAttachmentInput(inp) {
     if (!inp || inp.tagName !== "INPUT" || inp.type !== "file") return false;
     if (inp.webkitdirectory) return false;
+    if (inp.hasAttribute("data-agy-agents-import")) return false;
     if (inp.getAttribute("data-testid") === "upload-project-files-input") return false;
     if (inp.closest && inp.closest(
-      "#agy-loading, .agy-load, .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about, .agy-fun-modal, [data-testid^='settings-']"
+      "#agy-loading, .agy-load, #agy-agents-modal, .agy-providers, .agy-cust, .agy-mcp, .agy-tools, .agy-backup, .agy-about, .agy-fun-modal, [data-testid^='settings-']"
     )) return false;
     // FileUploadInput рендерится внутри области чата / agent-input-box
     return !!(inp.closest && inp.closest("[data-testid='agent-input-box'], [data-testid='conversation-view'], main, #root"));
@@ -1112,24 +1113,47 @@
         if (!bar.hasAttribute("data-base-ui-swipe-ignore")) {
           bar.setAttribute("data-base-ui-swipe-ignore", "");
         }
-        if (bar.querySelector("[data-agy-code-editor-btn]")) continue;
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.setAttribute("data-agy-code-editor-btn", "1");
-        btn.setAttribute("aria-label", T("Редактор кода", "Code editor"));
-        btn.setAttribute("title", T("Редактор кода", "Code editor"));
-        btn.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;border:none;background:transparent;color:var(--muted-foreground,#9ca3af);cursor:pointer;flex:none;padding:0;margin:0 2px;";
-        btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>';
-        btn.addEventListener("click", function (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          openCodeEditorPicker("");
-        });
-        var plusBtn = bar.querySelector('[data-testid="aux-panel-plus-dropdown-trigger"]');
-        if (plusBtn && plusBtn.parentElement === bar) {
-          bar.insertBefore(btn, plusBtn);
-        } else {
-          bar.appendChild(btn);
+        var codeBtn = bar.querySelector("[data-agy-code-editor-btn]");
+        if (!codeBtn) {
+          codeBtn = document.createElement("button");
+          codeBtn.type = "button";
+          codeBtn.setAttribute("data-agy-code-editor-btn", "1");
+          codeBtn.setAttribute("aria-label", T("Редактор кода", "Code editor"));
+          codeBtn.setAttribute("title", T("Редактор кода", "Code editor"));
+          codeBtn.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;border:none;background:transparent;color:var(--muted-foreground,#9ca3af);cursor:pointer;flex:none;padding:0;margin:0 2px;";
+          codeBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>';
+          codeBtn.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openCodeEditorPicker("");
+          });
+          var plusBtn = bar.querySelector('[data-testid="aux-panel-plus-dropdown-trigger"]');
+          if (plusBtn && plusBtn.parentElement === bar) {
+            bar.insertBefore(codeBtn, plusBtn);
+          } else {
+            bar.appendChild(codeBtn);
+          }
+        }
+        if (!bar.querySelector("[data-agy-agents-btn]")) {
+          var agBtn = document.createElement("button");
+          agBtn.type = "button";
+          agBtn.setAttribute("data-agy-agents-btn", "1");
+          agBtn.setAttribute("aria-label", T("Инструкции (AGENTS.md)", "Instructions (AGENTS.md)"));
+          agBtn.setAttribute("title", T("Инструкции (AGENTS.md)", "Instructions (AGENTS.md)"));
+          agBtn.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;border:none;background:transparent;color:var(--muted-foreground,#9ca3af);cursor:pointer;flex:none;padding:0;margin:0 2px;";
+          agBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="8" y1="17" x2="14" y2="17"></line></svg>';
+          agBtn.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (window.__agyAgentsEditor && typeof window.__agyAgentsEditor.open === "function") {
+              window.__agyAgentsEditor.open();
+            }
+          });
+          if (codeBtn && codeBtn.parentElement === bar) {
+            bar.insertBefore(agBtn, codeBtn);
+          } else {
+            bar.appendChild(agBtn);
+          }
         }
       }
     } catch (_) {}
@@ -1168,7 +1192,9 @@
 
   window.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {
-      if (window.__agyIdeEditor && window.__agyIdeEditor.isOpen()) {
+      if (window.__agyAgentsEditor && window.__agyAgentsEditor.isOpen()) {
+        window.__agyAgentsEditor.close();
+      } else if (window.__agyIdeEditor && window.__agyIdeEditor.isOpen()) {
         window.__agyIdeEditor.close();
       } else if (sheet) {
         closeSheet();
@@ -1177,6 +1203,9 @@
   }, true);
 
   window.__agyPathsClose = function () {
+    if (window.__agyAgentsEditor && window.__agyAgentsEditor.isOpen()) {
+      return window.__agyAgentsEditor.close();
+    }
     if (window.__agyIdeEditor && window.__agyIdeEditor.isOpen()) {
       return window.__agyIdeEditor.close();
     }

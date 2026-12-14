@@ -1379,6 +1379,19 @@ agents_block_body() {
     sed -n "/^<!-- $tag -->$/,/^<!-- \/$tag -->$/p" "$f" 2>/dev/null | sed '1d;$d'
 }
 
+# agents_live_allows_block <tag> — when the user customized AGENTS.md explicitly
+# (marker .agents-user-custom), only update blocks whose <!-- tag --> marker is
+# still present in AGENTS_LIVE instead of re-appending removed template blocks.
+agents_live_allows_block() {
+    local tag="$1"
+    [ -n "$tag" ] || return 1
+    if [ -f "$HOME/.gemini/config/.agents-user-custom" ]; then
+        [ -f "$AGENTS_LIVE" ] && grep -qx "<!-- $tag -->" "$AGENTS_LIVE" 2>/dev/null
+        return $?
+    fi
+    return 0
+}
+
 # agents_block_sync <tag> — mirror a static block from the shipped template into
 # the live rules file the agent reads. Returns 0 only when the live file changed.
 agents_block_sync() {
@@ -1386,6 +1399,7 @@ agents_block_sync() {
     case "$AGENTS_LIVE" in
         "$AGENTS_TEMPLATE"|"") return 1 ;;
     esac
+    agents_live_allows_block "$tag" || return 1
     body="$(agents_block_body "$AGENTS_TEMPLATE" "$tag")"
     [ -n "$body" ] || return 1
     agents_block_put "$AGENTS_LIVE" "$tag" "$body"
@@ -1403,7 +1417,9 @@ gradle_write_agents_note() { # agp-version, gradle-min, jdk
 - $(L "Другие версии ставятся и переключаются" "Other versions install and switch") : $(L "Инструменты › Gradle & AGP" "Tools › Gradle & AGP")
 - $(L "Свои версии для проекта" "Project-specific versions"): .agy-toolchain (gradle=<ver>, agp=<ver>)"
     agents_block_put "$AGENTS_TEMPLATE" "AGY-AGP-ACTIVE" "$body" || true
-    [ -L "$AGENTS_LIVE" ] || agents_block_put "$AGENTS_LIVE" "AGY-AGP-ACTIVE" "$body" || true
+    if [ ! -L "$AGENTS_LIVE" ] && agents_live_allows_block "AGY-AGP-ACTIVE"; then
+        agents_block_put "$AGENTS_LIVE" "AGY-AGP-ACTIVE" "$body" || true
+    fi
     say "@@agp $agp"
 }
 
@@ -1706,7 +1722,7 @@ op_selfheal() {
     agents_block_put "$AGENTS_TEMPLATE" "AGY-GRADLE-AGP" "$GRADLE_AGP_DOC" && fixed=$((fixed + 1))
     case "$AGENTS_LIVE" in
         "$AGENTS_TEMPLATE"|"") : ;;
-        *) agents_block_put "$AGENTS_LIVE" "AGY-GRADLE-AGP" "$GRADLE_AGP_DOC" && fixed=$((fixed + 1)) ;;
+        *) agents_live_allows_block "AGY-GRADLE-AGP" && agents_block_put "$AGENTS_LIVE" "AGY-GRADLE-AGP" "$GRADLE_AGP_DOC" && fixed=$((fixed + 1)) ;;
     esac
     # Static rules shipped in AGENTS.md itself (language policy, build
     # versioning). They live in the template only; the live copy is repaired
@@ -3234,18 +3250,227 @@ PY
             fi
             say "@@done"
             ;;
+        read-instructions-chunk)
+            # Chunked base64 read of ~/.gemini/config/AGENTS.md so files > 24 KiB are never
+            # truncated by AgyTools.read()'s 24576-byte tail window.
+            # ARG="read-instructions-chunk <offset>|<limit>"
+            python3 - "$cfg_dir/AGENTS.md" "$rest" <<'PY' || fail "read-instructions-chunk failed"
+import base64, os, sys
+path, raw = sys.argv[1], sys.argv[2].strip()
+parts = raw.split("|") if raw else []
+offset = int(parts[0]) if len(parts) > 0 and parts[0].isdigit() else 0
+limit = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 12000
+limit = max(1024, min(limit, 14000))
+if os.path.isfile(path):
+    with open(path, "rb") as f:
+        data = f.read()
+else:
+    data = b"# Antigravity Custom Instructions\n"
+total = len(data)
+chunk = data[offset:offset + limit]
+has_more = 1 if (offset + len(chunk)) < total else 0
+b64 = base64.b64encode(chunk).decode("ascii")
+print(f"@@instr-meta {total} {offset} {len(chunk)} {has_more}")
+print(f"@@instr-b64 {b64}")
+PY
+            say "@@done"
+            ;;
+        save-instructions-begin)
+            python3 - "$cfg_dir" "$rest" <<'PY' || fail "save-instructions-begin failed"
+import os, re, sys
+cfg_dir, tok = sys.argv[1], re.sub(r"[^A-Za-z0-9_-]", "", sys.argv[2].strip())
+if not tok:
+    sys.exit("missing token")
+os.makedirs(cfg_dir, exist_ok=True)
+staging = os.path.join(cfg_dir, ".AGENTS.md.staging." + tok)
+with open(staging, "wb") as f:
+    pass
+print("@@instr-stage-ok", tok)
+PY
+            say "@@done"
+            ;;
+        save-instructions-chunk)
+            python3 - "$cfg_dir" "$rest" <<'PY' || fail "save-instructions-chunk failed"
+import base64, os, re, sys
+cfg_dir, raw = sys.argv[1], sys.argv[2]
+parts = raw.split("|", 1)
+tok = re.sub(r"[^A-Za-z0-9_-]", "", parts[0].strip()) if parts else ""
+b64_data = parts[1] if len(parts) > 1 else ""
+if not tok:
+    sys.exit("missing token")
+staging = os.path.join(cfg_dir, ".AGENTS.md.staging." + tok)
+chunk = base64.b64decode(b64_data) if b64_data else b""
+with open(staging, "ab") as f:
+    f.write(chunk)
+print("@@instr-chunk-ok", len(chunk))
+PY
+            say "@@done"
+            ;;
+        save-instructions-commit)
+            python3 - "$cfg_dir" "$rest" <<'PY' || fail "save-instructions-commit failed"
+import os, re, shutil, sys
+cfg_dir, tok = sys.argv[1], re.sub(r"[^A-Za-z0-9_-]", "", sys.argv[2].strip())
+if not tok:
+    sys.exit("missing token")
+staging = os.path.join(cfg_dir, ".AGENTS.md.staging." + tok)
+dest = os.path.join(cfg_dir, "AGENTS.md")
+if not os.path.isfile(staging):
+    sys.exit("staging missing")
+with open(staging, "rb") as f:
+    data = f.read()
+# Never write 0 bytes: OnboardingSeeder re-seeds default AGENTS.md on core restart
+# whenever file.length() == 0.
+if len(data) == 0:
+    data = b"\n"
+    with open(staging, "wb") as f:
+        f.write(data)
+# Validate UTF-8 (replace broken bytes instead of failing silently)
+text = data.decode("utf-8", errors="replace")
+out_bytes = text.encode("utf-8")
+if len(out_bytes) == 0:
+    out_bytes = b"\n"
+tmp = dest + ".tmp"
+with open(tmp, "wb") as f:
+    f.write(out_bytes)
+os.replace(tmp, dest)
+try:
+    os.unlink(staging)
+except OSError:
+    pass
+# Mark user-customized so selfheal does not re-append removed template blocks
+# and keep a local backup copy.
+marker = os.path.join(cfg_dir, ".agents-user-custom")
+with open(marker, "w", encoding="utf-8") as mf:
+    mf.write("1\n")
+try:
+    shutil.copy2(dest, os.path.join(cfg_dir, ".agents-user-backup.md"))
+except OSError:
+    pass
+print("@@instr-saved", len(out_bytes))
+PY
+            say "@@done"
+            ;;
         save-instructions)
             local b64="$rest"
-            python3 - "$cfg_dir/AGENTS.md" "$b64" <<'PY' || fail "save-instructions failed"
-import sys, base64, os
-dest, b64_data = sys.argv[1], sys.argv[2]
-content = base64.b64decode(b64_data).decode("utf-8")
-os.makedirs(os.path.dirname(dest), exist_ok=True)
+            python3 - "$cfg_dir" "$b64" <<'PY' || fail "save-instructions failed"
+import sys, base64, os, shutil
+cfg_dir, b64_data = sys.argv[1], sys.argv[2]
+dest = os.path.join(cfg_dir, "AGENTS.md")
+content = base64.b64decode(b64_data).decode("utf-8") if b64_data else ""
+out_bytes = content.encode("utf-8")
+if len(out_bytes) == 0:
+    out_bytes = b"\n"
+os.makedirs(cfg_dir, exist_ok=True)
 tmp = dest + ".tmp"
-with open(tmp, "w", encoding="utf-8") as f:
-    f.write(content)
+with open(tmp, "wb") as f:
+    f.write(out_bytes)
 os.replace(tmp, dest)
-print("Saved instructions:", len(content), "bytes")
+with open(os.path.join(cfg_dir, ".agents-user-custom"), "w", encoding="utf-8") as mf:
+    mf.write("1\n")
+try:
+    shutil.copy2(dest, os.path.join(cfg_dir, ".agents-user-backup.md"))
+except OSError:
+    pass
+print("@@instr-saved", len(out_bytes))
+PY
+            say "@@done"
+            ;;
+        read-docx)
+            # Extract plain text from a .docx file on shared storage into a temp UTF-8 file
+            # so read-docx-chunk can stream it in 12 KiB chunks.
+            # ARG="read-docx <b64_project_hint>|<b64_filename>|<size_bytes>"
+            python3 - "$cfg_dir" "$rest" "$HOME" <<'PY' || fail "read-docx failed"
+import base64, os, sys, xml.etree.ElementTree as ET, zipfile
+cfg_dir, raw, home = sys.argv[1], sys.argv[2], sys.argv[3]
+parts = raw.split("|")
+proj = base64.b64decode(parts[0]).decode("utf-8", errors="ignore").strip() if len(parts) > 0 and parts[0] else ""
+fname = os.path.basename(base64.b64decode(parts[1]).decode("utf-8", errors="ignore").strip()) if len(parts) > 1 and parts[1] else ""
+want_size = int(parts[2]) if len(parts) > 2 and parts[2].strip().isdigit() else -1
+if not fname:
+    print("@@error missing filename")
+    sys.exit(1)
+roots = []
+if proj and os.path.isdir(proj):
+    roots.append(proj)
+roots.extend([
+    "/storage/emulated/0/Download",
+    "/storage/emulated/0/Documents",
+    "/storage/emulated/0/Leostryx Projects",
+    "/storage/emulated/0/Telegram",
+    "/storage/emulated/0",
+    home,
+])
+seen, found, fallback = set(), "", ""
+for r in roots:
+    if not r or not os.path.isdir(r):
+        continue
+    rp = os.path.realpath(r)
+    if rp in seen:
+        continue
+    seen.add(rp)
+    base_depth = rp.rstrip("/").count("/")
+    max_depth = 2 if rp == "/storage/emulated/0" else 4
+    for cur, dirs, files in os.walk(rp, followlinks=False):
+        if cur.rstrip("/").count("/") - base_depth >= max_depth:
+            dirs[:] = []
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("Android", "node_modules", ".gradle", "build")]
+        if fname in files:
+            cand = os.path.join(cur, fname)
+            try:
+                sz = os.path.getsize(cand)
+            except OSError:
+                continue
+            if want_size < 0 or sz == want_size:
+                found = os.path.realpath(cand)
+                break
+            if not fallback:
+                fallback = os.path.realpath(cand)
+    if found:
+        break
+target = found or fallback
+if not target or not os.path.isfile(target):
+    print("@@error docx not found on disk")
+    sys.exit(1)
+with zipfile.ZipFile(target) as zf:
+    xml_bytes = zf.read("word/document.xml")
+root_el = ET.fromstring(xml_bytes)
+ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+lines = []
+for p in root_el.findall(".//w:p", ns):
+    texts = [t.text for t in p.findall(".//w:t", ns) if t.text]
+    lines.append("".join(texts))
+text_out = "\n".join(lines).strip()
+tmp_out = os.path.join(cfg_dir, ".AGENTS.docx.tmp")
+with open(tmp_out, "wb") as f:
+    f.write(text_out.encode("utf-8"))
+print("@@docx-ready", len(text_out.encode("utf-8")))
+PY
+            say "@@done"
+            ;;
+        read-docx-chunk)
+            python3 - "$cfg_dir/.AGENTS.docx.tmp" "$rest" <<'PY' || fail "read-docx-chunk failed"
+import base64, os, sys
+path, raw = sys.argv[1], sys.argv[2].strip()
+parts = raw.split("|") if raw else []
+offset = int(parts[0]) if len(parts) > 0 and parts[0].isdigit() else 0
+limit = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 12000
+limit = max(1024, min(limit, 14000))
+if not os.path.isfile(path):
+    print("@@error docx temp missing")
+    sys.exit(1)
+with open(path, "rb") as f:
+    data = f.read()
+total = len(data)
+chunk = data[offset:offset + limit]
+has_more = 1 if (offset + len(chunk)) < total else 0
+b64 = base64.b64encode(chunk).decode("ascii")
+print(f"@@instr-meta {total} {offset} {len(chunk)} {has_more}")
+print(f"@@instr-b64 {b64}")
+if not has_more:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 PY
             say "@@done"
             ;;
@@ -3629,6 +3854,7 @@ PY
             [ -f "$seed" ] || seed="$PREFIX/etc/antigravity/AGENTS.md"
             if [ -f "$seed" ]; then
                 cp "$seed" "$cfg_dir/AGENTS.md"
+                rm -f "$cfg_dir/.agents-user-custom" 2>/dev/null || true
                 say "Restored from seed."
             else
                 fail "Seed AGENTS.md not found"
