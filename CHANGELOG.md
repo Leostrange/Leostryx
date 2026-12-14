@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.2.5)
-# Changelog — Leostryx (3.2.5)
+# Список изменений — Leostryx (3.2.6)
+# Changelog — Leostryx (3.2.6)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,44 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.2.6 — 2026-12-14 (build 106: сохранение AGENTS.md при смене ядра, быстрый редактор в Артефактах и загрузка из документа)
+
+<!-- RU -->
+### Добавлено
+- **Кнопка быстрого редактирования `AGENTS.md` в Артефактах** (`agy_agents_ui.js`, `agy_paths.js`): слева от кнопки CodeMirror (`</>`) в верхней панели Артефактов появилась кнопка открытия полноэкранного редактора глобальных инструкций (`window.__agyAgentsEditor`) — с быстрыми правилами, счётчиком символов/строк, индикатором несохранённых изменений `●` и поддержкой Android Back / `Escape`. Все правки мгновенно синхронизируются с разделом «Настройки пользователя → Инструкции (`AGENTS.md`)» через событие `agy:agents-updated`.
+- **Загрузка инструкций из документа** (`agy_agents_ui.js`, `agy_customizations.js`, `agy_tools.sh`): кнопка «Загрузить документ» добавлена и в быстрый редактор из Артефактов, и в Настройки пользователя. Поддерживаются `.md`, `.txt` и любые текстовые файлы, а также Word **`.docx`** (`read-docx` / `read-docx-chunk`); если в поле уже есть текст, предлагается выбор «Заменить» или «В конец».
+
+### Исправлено
+- **Сброс инструкций `AGENTS.md` при смене ядра (Gemini ↔ пользовательские модели)** (`agy_agents_ui.js`, `agy_customizations.js`, `agy_tools.sh`):
+  - чтение и сохранение `~/.gemini/config/AGENTS.md` переведены на единое чанковое хранилище `window.__agyAgentsStore` (`read-instructions-chunk` по 12 КБ, `save-instructions-begin/chunk/commit` по 24 КБ) с честной проверкой `rc === "0"` и `@@instr-saved` — устранены обрезка ответа на 24 КБ лимите `AgyTools.read()`, скрытый отказ `ERR:arg` на 64 КБ лимите `AgyTools.start()` и ложное уведомление об успешном сохранении;
+  - пустой файл сохраняется как `\n` (1 байт), чтобы `OnboardingSeeder` не откатывал его к стандартному `seed/AGENTS.md` при перезапуске/смене ядра;
+  - при сохранении пользовательских инструкций выставляется маркер `.agents-user-custom` (и локальный бэкап `.agents-user-backup.md`), благодаря чему `op_selfheal` и `gradle_write_agents_note` больше не дописывают удалённые шаблонные блоки обратно поверх пользовательского файла;
+  - кнопка «Синхронизировать» в Настройках пользователя теперь также сохраняет несохранённые правки `AGENTS.md`.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.2.6-standard.apk`: `874b746e006a406e8ef1f7a8d88fa0883d1dc6ead7bfb5df9b91bd664ffb65c9`
+- `Leostryx-3.2.6-bypass.apk`: `15274e5216a83381648f59a3aa826f0b13d2518948f9aeaf67343de2432467aa`
+- Полный список (включая `Leostryx-repo.zip`) — в `SHA256SUMS-3.2.6.txt`.
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+- **Quick `AGENTS.md` editor button in Artifacts** (`agy_agents_ui.js`, `agy_paths.js`): added a button to the left of the CodeMirror (`</>`) button in the Artifacts toolbar opening a full-screen global instructions editor (`window.__agyAgentsEditor`) with quick rule pills, char/line counter, unsaved indicator `●`, and Android Back / `Escape` support. Changes stay in sync with Settings → User Customizations → Instructions (`AGENTS.md`) via the `agy:agents-updated` event.
+- **Load instructions from a document** (`agy_agents_ui.js`, `agy_customizations.js`, `agy_tools.sh`): added a "Load Document" button to both the Artifacts quick editor and User Settings, supporting `.md`, `.txt`, plain text files, and Word **`.docx`** (`read-docx` / `read-docx-chunk`), with a Replace / Append choice when the editor already contains text.
+
+### Fixed
+- **`AGENTS.md` instructions resetting when switching cores (Gemini ↔ custom providers)** (`agy_agents_ui.js`, `agy_customizations.js`, `agy_tools.sh`):
+  - reading and saving `~/.gemini/config/AGENTS.md` now use the shared chunked store `window.__agyAgentsStore` (`read-instructions-chunk` 12 KiB, `save-instructions-begin/chunk/commit` 24 KiB) with strict `rc === "0"` and `@@instr-saved` verification — eliminating the 24 KiB `AgyTools.read()` tail truncation, silent `ERR:arg` failures above the 64 KiB `AgyTools.start()` cap, and false "saved successfully" alerts;
+  - empty saves write `\n` (1 byte) so `OnboardingSeeder` never overwrites the file with default `seed/AGENTS.md` on core restart;
+  - user edits mark `.agents-user-custom` (plus a local `.agents-user-backup.md`), preventing `op_selfheal` and `gradle_write_agents_note` from re-appending removed template blocks on top of custom rules;
+  - "Sync All" in User Settings now also persists any unsaved `AGENTS.md` edits.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.2.6-standard.apk`: `874b746e006a406e8ef1f7a8d88fa0883d1dc6ead7bfb5df9b91bd664ffb65c9`
+- `Leostryx-3.2.6-bypass.apk`: `15274e5216a83381648f59a3aa826f0b13d2518948f9aeaf67343de2432467aa`
+- Full checksum list (including `Leostryx-repo.zip`) is in `SHA256SUMS-3.2.6.txt`.
+<!-- /EN -->
 
 ## v3.2.5 — 2026-12-13 (build 105: возврат в чат при смене ядра, логотип загрузки, бейдж субагентов, действия файлов, Lightbox и тяжёлые вложения)
 

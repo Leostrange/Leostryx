@@ -4,7 +4,7 @@
 
 Откройте проект на телефоне и опишите задачу в чате. Leostryx работает на базе Antigravity: агент может изменить код, запустить команду в терминале и собрать приложение прямо на Android. Выберите Gemini или подключите своего ИИ-провайдера.
 
-**Стабильный релиз · 3.2.5 · сборка 105**<br>
+**Стабильный релиз · 3.2.6 · сборка 106**<br>
 Android 8.0 и выше · ARM64
 
 - **[Скачать Standard APK][standard]** — основной вариант для Gemini и пользовательских провайдеров.
@@ -34,14 +34,13 @@ Android 8.0 и выше · ARM64
 
 </details>
 
-## Что нового в 3.2.5
+## Что нового в 3.2.6
 
-- **Надёжный возврат в чат при смене ядра (Gemini ↔ пользовательские модели).** Экран загрузки теперь ждёт реальной готовности UI, не перезагружает страницу во время прогрева ядра и сохраняет маршрут чата при переключении из любого места (включая настройки).
-- **Исправленный логотип на экране загрузки.** Починены контуры совы и рыси, кэш контуров переведён на v2 с валидацией и абсолютными путями `/brand/...`, а фон и карточка загрузки всегда непрозрачные.
-- **Бейдж фактической модели субагента.** Рядом с заголовком карточки и вкладки субагента отображается реальная модель генерации с индикаторами `≠` (отличается от родителя) и `↻` (смена модели по шагам).
-- **Быстрые действия файлов, Lightbox и тяжёлые вложения.** Лонгпресс по пути в чате открывает карточку действий («В редактор», «Открыть в приложении» по MIME, «Открыть папку», копирование полного и относительного пути); тап по фото в чате и поле ввода открывает полноразмерный оригинал с чётким pinch-to-zoom; тяжёлые файлы (>10 МБ для PDF/документов/текста, ≥20 МБ для остальных) добавляются ссылкой `file:///...`.
+- **Инструкции `AGENTS.md` больше не сбрасываются при смене ядра (Gemini ↔ пользовательские модели).** Чтение и запись переведены на чанковое хранилище без обрезки на 24/64 КБ, добавлены проверка записи, защита от 0-байтного сброса `OnboardingSeeder` и от повторного дописывания удалённых шаблонных блоков при `selfheal`.
+- **Быстрый редактор `AGENTS.md` прямо в Артефактах.** Слева от кнопки CodeMirror (`</>`) появилась кнопка редактирования глобальных инструкций без входа в настройки — с полной двусторонней синхронизацией с «Настройки пользователя → Инструкции (`AGENTS.md`)».
+- **Загрузка инструкций из документа.** В обоих редакторах `AGENTS.md` появилась кнопка «Загрузить документ» с поддержкой `.md`, `.txt`, других текстовых файлов и Word `.docx` (режимы «Заменить» и «В конец»).
 
-[Все изменения 3.2.5][release] · [История версий](CHANGELOG.md)
+[Все изменения 3.2.6][release] · [История версий](CHANGELOG.md)
 
 ## Установка и обновление
 
@@ -75,7 +74,7 @@ python3 rebuild.py both
 
 Leostryx is an Android build of Antigravity for working with an AI coding agent on your phone. Open a project, choose a provider and use the chat to edit files or run commands.
 
-**Stable release 3.2.5, build 105** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release fixes returning to the chat after switching between Gemini and custom providers (waiting for UI readiness, preserving chat route from Settings, and preventing reload loops), fixes loading screen owl/lynx logo contours, v2 contour caching, and opaque backgrounds, and adds actual subagent model badges (`≠`/`↻`), quick file path actions (open in app by MIME, copy full/relative path), full-resolution image Lightbox with crisp pinch-to-zoom in chat and composer previews, and automatic local `file://` linking for oversized chat attachments. See the [release notes][release] for details.
+**Stable release 3.2.6, build 106** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. This release fixes `AGENTS.md` global instructions resetting when switching between Gemini and custom providers (chunked reading/writing bypassing 24 KiB / 64 KiB bridge limits, verified atomic saves, 0-byte `OnboardingSeeder` protection, and `selfheal` custom-rules protection), adds a quick `AGENTS.md` editor button in the Artifacts toolbar to the left of CodeMirror (`</>`) synced with User Settings, and adds "Load Document" support (`.md`, `.txt`, plain text, and `.docx`) in both editors. See the [release notes][release] for details.
 
 </details>
 
@@ -83,9 +82,9 @@ Leostryx is an Android build of Antigravity for working with an AI coding agent 
 
 Leostryx основан на [Antigravity для Android](https://github.com/werdio325-png/antigravity-android). Сборку поддерживает [Leostrange](https://github.com/Leostrange). Код проекта распространяется по [Apache License 2.0](LICENSE). Для сторонних компонентов действуют лицензии их авторов.
 
-[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.5/Leostryx-3.2.5-standard.apk
-[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.5/Leostryx-3.2.5-bypass.apk
-[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.5
-[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.5/SHA256SUMS-3.2.5.txt
-[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.5
+[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.6/Leostryx-3.2.6-standard.apk
+[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.6/Leostryx-3.2.6-bypass.apk
+[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.6
+[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.6/SHA256SUMS-3.2.6.txt
+[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.6
 [telegram]: https://t.me/+qji9jQ68cWRmZDky
