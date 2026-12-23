@@ -30,7 +30,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Задержка открытия селектора моделей и выбора мышления** (`agy_providers.js`, `generated/patches/provider_model_groups.js`): введён единый кэш по ревизии (чтения моста `310 → 1`, `JSON.parse` `310 → 1`, `JSON.stringify` `187 → 0`) и защита `tick()` от лишних сканов DOM.
 - **Диагностика Shizuku** (`agy_tools.sh`): корректная классификация состояний (`OK` / `INACTIVE` / `PERMISSION_REQUIRED` / `UNAVAILABLE` / `TIMEOUT` / `FAIL`) и исправление маскирования кода возврата `timeout` (`124`), чтобы выключенный необязательный Shizuku не считался поломкой среды.
 - **Стабильность `empty_model_output` и ложные плашки над полем ввода** (`agy_fix18.js`): добавлен ограниченный автоповтор (`MAX_AUTO_RETRIES = 2`), а `scan()` теперь проверяет только реальные элементы ошибок/алертов/тостов, не реагируя на упоминания терминов в обычном тексте чата.
-- **Верстка и скролл в «Инструментах»** (`agy_tools.js`, `agy_ru.css`): компактные кнопки «Удалить» в OpenJDK и NDK всегда прижаты к низу карточки (над ними появляется «Выбрать»), для плавной прокрутки добавлены `content-visibility: auto` и `contain: layout style`.
+- **Верстка и скролл в «Инструментах»** (`agy_tools.js`, `agy_ru.css`): компактные кнопки «Удалить» в OpenJDK и NDK всегда прижаты к низу карточки (над ними появляется «Выбрать»), нижняя панель действий переведена из `sticky` в обычный поток без перекрывающей рамки, для плавной прокрутки добавлены `content-visibility: auto` и `contain: layout style`.
 - **Чистый `bypass`-патч ядра `liblanguage_server.so`**: убраны 2 побочных байтовых патча из ранних тестовых сборок (отличие от `standard` — строго 15 байт проверки авторизации).
 
 ### Контрольные суммы сборки (SHA-256)
@@ -59,7 +59,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Model selector & thinking-effort picker lag** (`agy_providers.js`, `generated/patches/provider_model_groups.js`): unified revision-based cache (`310 → 1` bridge reads, `310 → 1` `JSON.parse`, `187 → 0` `JSON.stringify`) and guarded `tick()` against redundant DOM scans.
 - **Shizuku diagnostics** (`agy_tools.sh`): proper status classification (`OK` / `INACTIVE` / `PERMISSION_REQUIRED` / `UNAVAILABLE` / `TIMEOUT` / `FAIL`) and fixed exit-code `124` timeout masking so disabled optional Shizuku is not treated as a broken environment.
 - **`empty_model_output` stability & false error cards over the composer** (`agy_fix18.js`): bounded auto-retry (`MAX_AUTO_RETRIES = 2`) and restricted `scan()` to actual error/alert/toast elements instead of chat prose.
-- **Tools screen layout & scroll smoothness** (`agy_tools.js`, `agy_ru.css`): compact bottom-aligned Delete buttons in OpenJDK/NDK cards (with Select stacked above) and `content-visibility: auto` + `contain: layout style` for smoother scrolling.
+- **Tools screen layout & scroll smoothness** (`agy_tools.js`, `agy_ru.css`): compact bottom-aligned Delete buttons in OpenJDK/NDK cards (with Select stacked above), removed `position: sticky` and floating border/background from the bottom action bar so it no longer overlaps content, and added `content-visibility: auto` + `contain: layout style` for smoother scrolling.
 - **Clean `bypass` core patch (`liblanguage_server.so`)**: removed 2 unintended byte patches from early test builds (diff vs `standard` is strictly the 15-byte auth check patch).
 
 ### Build checksums (SHA-256)
@@ -81,7 +81,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 
 ### Исправлено и усилено
 - Задвоение кнопки в Артефактах, CSP для вкладки `🐝 Swarm` (`AppHtmlInjector`), выбор мышления в селекторе, название приложения `Leostryx` без версии, правки `agy_paths.js` / `agy_code_editor.js` / `agy_customizations.js` / `agy_plugins_ru.js`.
-- **Безопасность (fix27)**: пиннинг сертификата ядра (`CoreReadyProbe`, `CorePinnedTrustManager`), блок служебных портов для iframe, усиление `SystemGatewayServer`, `AgyGateway`, `AgyShade`, `LocalAssetServer`, `agy-clean-shizuku`, `agy-daemon`, `agy-upgrade`.
+- **Безопасность**: пиннинг сертификата ядра (`CoreReadyProbe`, `CorePinnedTrustManager`), блок служебных портов для iframe, усиление `SystemGatewayServer`, `AgyGateway`, `AgyShade`, `LocalAssetServer`, `agy-clean-shizuku`, `agy-daemon`, `agy-upgrade`.
 - **Размер APK**: уменьшен с 382 МБ до 192 МБ (`liblanguage_server.so` в DEFLATE, удалены `armeabi-v7a` и лишние ресурсы).
 
 ### Контрольные суммы сборки (SHA-256)
@@ -101,7 +101,7 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 
 ### Fixed & Hardened
 - Duplicate Artifacts button, Swarm tab CSP (`AppHtmlInjector`), model-selector thinking-effort clicks, version-free `Leostryx` app label, and `agy_paths.js` / `agy_code_editor.js` / `agy_customizations.js` / `agy_plugins_ru.js` fixes.
-- **Security (fix27)**: core cert SHA-256 pinning (`CoreReadyProbe`, `CorePinnedTrustManager`), loopback iframe service-port blocking, `SystemGatewayServer`/`AgyGateway`/`AgyShade`/`LocalAssetServer` and CLI hardening (`agy-clean-shizuku`, `agy-daemon`, `agy-upgrade`).
+- **Security**: core cert SHA-256 pinning (`CoreReadyProbe`, `CorePinnedTrustManager`), loopback iframe service-port blocking, `SystemGatewayServer`/`AgyGateway`/`AgyShade`/`LocalAssetServer` and CLI hardening (`agy-clean-shizuku`, `agy-daemon`, `agy-upgrade`).
 - **APK size**: reduced from 382 MB to 192 MB (DEFLATE `liblanguage_server.so`, dropped `armeabi-v7a` and unused assets).
 
 ### Build checksums (SHA-256)
