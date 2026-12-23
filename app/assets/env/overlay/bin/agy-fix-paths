@@ -141,43 +141,69 @@ JVMPROF
     fi
 fi
 
-# 4. Keep the AGY bridges ($HOME/runtime/bin) first in PATH for non-login shells.
+# 4. Keep the AGY bridges ($HOME/runtime/bin) first in PATH for non-login shells,
+#    while preserving extra caller PATH segments (npx/npm node_modules/.bin, Python venvs).
 shim="$PREFIX/bin/bash"
-if [ -f "$shim" ] && ! grep -q 'AGY-P1-2' "$shim" 2>/dev/null; then
+if [ -f "$shim" ] && ! grep -q 'AGY-P1-2-PRESERVE' "$shim" 2>/dev/null; then
     tmp="$shim.agyfix.$$"
     if "$PREFIX/bin/python3" - "$shim" "$tmp" <<'SHIMPATCH' 2>/dev/null
-import sys
+import re, sys
 src = open(sys.argv[1], 'r', encoding='utf-8').read()
-old = 'export PATH="$PREFIX/bin:/system/bin"\n'
-new = ('# AGY-P1-2: keep $HOME/runtime/bin bridges first (JVM sandbox flags, node/java wrappers).\n'
-       '# Managed by agy-fix-paths step 4 -- do not remove.\n'
-       '_agy_rb="${HOME:-$(dirname "$PREFIX")}/runtime/bin"\n'
-       'if [ -d "$_agy_rb" ]; then\n'
-       '    export PATH="$_agy_rb:$PREFIX/bin:/system/bin"\n'
-       'else\n'
-       '    export PATH="$PREFIX/bin:/system/bin"\n'
-       'fi\n'
-       'unset _agy_rb\n')
-if src.count(old) != 1:
+new = (
+    '# AGY-P1-2: keep $HOME/runtime/bin bridges first (JVM sandbox flags, node/java wrappers),\n'
+    '# while preserving extra caller PATH segments (e.g. npx/npm node_modules/.bin, Python venvs).\n'
+    '# AGY-P1-2-PRESERVE -- managed by agy-fix-paths step 4 -- do not remove.\n'
+    '_agy_rb="${HOME:-$(dirname "$PREFIX")}/runtime/bin"\n'
+    '_agy_base="$PREFIX/bin:/system/bin"\n'
+    '[ -d "$_agy_rb" ] && _agy_base="$_agy_rb:$_agy_base"\n'
+    '_agy_extra=""\n'
+    '_agy_rem="${PATH:-}:"\n'
+    'while [ -n "$_agy_rem" ]; do\n'
+    '    _agy_p="${_agy_rem%%:*}"\n'
+    '    _agy_rem="${_agy_rem#*:}"\n'
+    '    case "$_agy_p" in\n'
+    '        ""|"$_agy_rb"|"$PREFIX/bin"|"/system/"*|"/system_ext/"*|"/vendor/"*|"/odm/"*|"/product/"*|"/apex/"*) continue ;;\n'
+    '    esac\n'
+    '    case ":$_agy_extra:" in *":$_agy_p:"*) continue ;; esac\n'
+    '    _agy_extra="${_agy_extra:+$_agy_extra:}$_agy_p"\n'
+    'done\n'
+    'export PATH="${_agy_extra:+$_agy_extra:}$_agy_base"\n'
+    'unset _agy_rb _agy_base _agy_extra _agy_rem _agy_p\n'
+)
+old_plain = 'export PATH="$PREFIX/bin:/system/bin"\n'
+old_p12 = re.compile(r'# AGY-P1-2:.*?unset _agy_rb\n', re.S)
+if src.count(old_plain) == 1:
+    out = src.replace(old_plain, new, 1)
+elif old_p12.search(src):
+    out = old_p12.sub(new, src, count=1)
+else:
     sys.exit(1)
-open(sys.argv[2], 'w', encoding='utf-8').write(src.replace(old, new))
+open(sys.argv[2], 'w', encoding='utf-8').write(out)
 SHIMPATCH
     then
         chmod 755 "$tmp" 2>/dev/null
         mv -f "$tmp" "$shim"
         count=$((count + 1))
-        printf 'agy-fix-paths: patched %s (runtime/bin first in PATH)\n' "$shim"
+        printf 'agy-fix-paths: patched %s (runtime/bin first, preserve caller PATH)\n' "$shim"
     else
         rm -f "$tmp"
     fi
 fi
 
-# 5. Rewrite hardcoded /data/data/com.termux/files/usr/bin/<cmd>\0 in ELF binaries
+
+# 4b. Ensure npm/npx uses $PREFIX/bin/bash (preserves caller PATH across restarts).
+_agy_npmrc="${HOME:-$(dirname "$PREFIX")}/.npmrc"
+if [ -n "$_agy_npmrc" ] && ! grep -q '^script-shell=' "$_agy_npmrc" 2>/dev/null; then
+    printf 'script-shell=%s/bin/bash\n' "$PREFIX" >> "$_agy_npmrc" 2>/dev/null || true
+fi
+unset _agy_npmrc
+
+# 5. Rewrite hardcoded /data/user/0/com.agyru.t2/files/usr/bin/<cmd>\0 in ELF binaries
 #    to null-padded /bin/<cmd>\0 (same byte length, intercepted by libtermux-exec.so).
 if [ -x "$PREFIX/bin/python3" ]; then
     elf_fixed="$("$PREFIX/bin/python3" - "$PREFIX/bin" "$PREFIX/libexec" <<'ELFPATCH' 2>/dev/null || echo 0
 import os, re, sys
-pat = re.compile(b"/data/data/com\\.termux/files/usr/bin/([a-zA-Z0-9_.-]+)\x00")
+pat = re.compile(b"/data/" + b"data/com\\.termux/files/usr/bin/([a-zA-Z0-9_.-]+)\x00")
 def repl(m):
     new = b"/bin/" + m.group(1) + b"\x00"
     return new.ljust(len(m.group(0)), b"\x00") if len(new) <= len(m.group(0)) else m.group(0)
@@ -196,7 +222,7 @@ for root_dir in sys.argv[1:]:
                         continue
                     f.seek(0)
                     data = f.read()
-                if b"/data/data/com.termux/files/usr/bin/" not in data:
+                if (b"/data/" + b"data/com.termux/files/usr/bin/") not in data:
                     continue
                 new_data, n = pat.subn(repl, data)
                 if n and new_data != data:

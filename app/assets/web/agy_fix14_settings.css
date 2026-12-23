@@ -1,0 +1,31 @@
+/* fix14 settings structure: subsections + compact gaps (п.4,5,8,13) */
+.agy-fix14-subhead{font-size:15px;font-weight:600;color:var(--foreground);margin:14px 2px 6px}
+.agy-fix14-sec-head{margin-top:2px}
+.agy-fix14-general{display:flex!important;flex-direction:column!important;gap:8px!important}
+.agy-fix14-general>*{margin-top:0!important;margin-bottom:0!important}
+.agy-fix14-general .agy-fix14-sec-head{order:1}
+.agy-fix14-general>#agent-permissions{order:2}
+.agy-fix14-general>.agy-browser-in-general{order:3}
+.agy-fix14-general>.agy-fix14-bu{order:4}
+.agy-fix14-general>*:not(.agy-fix14-sec-head):not(#agent-permissions):not(.agy-browser-in-general):not(.agy-fix14-bu){order:5}
+.agy-fix14-bu{display:flex!important;flex-direction:column!important;gap:8px!important}
+.agy-fix14-bu>*{margin-top:0!important;margin-bottom:0!important}
+.agy-fix14-bu .agy-fix14-notif-head{order:1}
+.agy-fix14-bu>*:has(>#agy-notifications),.agy-fix14-bu>*:has(#agy-notifications){order:2}
+.agy-fix14-bu>*:has(>#notifications-sound),.agy-fix14-bu>*:has(#notifications-sound){order:3}
+.agy-fix14-bu .agy-fix14-fun{order:4}
+.agy-fix14-bu .agy-fix14-lang-head{order:5}
+.agy-fix14-bu .agy-fix14-lang{order:6}
+.agy-fix14-bu .agy-fix14-a11y-sec{order:7}
+.agy-fix14-bu .agy-fix14-input-head{order:8}
+.agy-fix14-bu>*{order:9}
+.agy-fix14-lang{padding:12px 14px;border-radius:12px}
+.agy-fix14-lang-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.agy-fix14-lang-select{min-width:130px;padding:7px 10px;border-radius:9px;background:var(--card,#222);color:var(--foreground);border:1px solid var(--border,rgba(127,127,127,.3))}
+/* compact gaps inside General blocks (п.8) */
+.agy-fix14-general .flex.flex-col.gap-8{gap:8px!important}
+.agy-fix14-general .space-y-6>*+*{margin-top:8px!important}
+.agy-fix14-general .space-y-2>*+*{margin-top:6px!important}
+/* desktop mode at the very bottom of Appearance (п.5) */
+.agy-fix14-appearance{display:flex!important;flex-direction:column!important}
+.agy-fix14-desktop-bottom{order:99!important;margin-top:8px!important}

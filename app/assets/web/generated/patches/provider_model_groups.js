@@ -4,56 +4,18 @@
   // Patch: Group provider models by provider name in the model selector
   // This modifies the Custom section to show provider separators.
   //
-  // v3.1.0: Robust provider detection & insertion. Targets both
-  // [data-testid="model-selector-item"] and .group.relative wrappers,
-  // resolves provider directly from __agyGetProviderName / specs / storage,
-  // and inserts styled separator headers before each provider's model group.
+  // v3.2.0: Uses the shared revision-cached provider index from agy_providers.js
+  // (zero per-row bridge reads / JSON.parse), and guards fix14Labels /
+  // fix14ThinkingHeader behind the panel signature + revision check.
 
   if (window.__agyProviderModelGroupsPatch) return;
   window.__agyProviderModelGroupsPatch = true;
 
-  function getProviderName(label) {
-    if (!label) return null;
-    try {
-      if (typeof window.__agyGetProviderName === 'function') {
-        var p = window.__agyGetProviderName(label);
-        if (p && p !== 'Custom') return p;
-      }
-    } catch (_) {}
-
-    try {
-      var specs = typeof window.__agyProviderSpecs === 'function' ? window.__agyProviderSpecs() : [];
-      for (var i = 0; i < specs.length; i++) {
-        if (specs[i].label === label && (specs[i].provider || specs[i].providerName)) {
-          return specs[i].provider || specs[i].providerName;
-        }
-      }
-    } catch (_) {}
-
-    try {
-      var raw = window.AgyProviders && typeof window.AgyProviders.load === 'function'
-        ? window.AgyProviders.load()
-        : localStorage.getItem('agyProviders') || '';
-      if (raw) {
-        var cfg = JSON.parse(raw);
-        if (cfg && cfg.connections) {
-          for (var ci = 0; ci < cfg.connections.length; ci++) {
-            var conn = cfg.connections[ci];
-            if (conn.selected && conn.selected.indexOf(label) >= 0) {
-              var t = conn.type || 'openai';
-              return conn.name || (t === 'openai' ? 'OpenAI-compatible' : t === 'anthropic' ? 'Claude (Anthropic)' : 'Gemini-compatible');
-            }
-          }
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
-
   function applySeparators(panel) {
-    if (!panel) return;
+    if (!panel || panel.querySelector('.agy-provider-flat-hdr')) return;
+    if (typeof window.__agyGetProviderName !== 'function') return;
     var items = Array.prototype.slice.call(panel.querySelectorAll('[data-testid="model-selector-item"], .group.relative'));
-    var seen = {};
+    var seen = new Set();
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
       var label = item.getAttribute('data-model-label');
@@ -62,9 +24,9 @@
         if (tr) label = (tr.textContent || '').trim();
       }
       if (!label) continue;
-      var provider = getProviderName(label);
-      if (!provider || seen[provider]) continue;
-      seen[provider] = true;
+      var provider = window.__agyGetProviderName(label, '');
+      if (!provider || seen.has(provider)) continue;
+      seen.add(provider);
 
       var targetRow = item.classList && item.classList.contains('relative') ? item : (item.closest('.group.relative') || item);
       if (!targetRow || !targetRow.parentNode) continue;
@@ -92,13 +54,140 @@
     return parts.join('|');
   }
 
-  var lastSig = null;
+  var THINKING_TEXTS = {
+    'Режим мышления': 1, 'Уровень рассуждений': 1,
+    'Reasoning effort': 1, 'Thinking': 1, 'Thinking mode': 1
+  };
+
+  var namesCache = null, namesCacheRev = -1;
+  function providerNames(panel) {
+    var rev = typeof window.__agyProviderModelsRevision === 'function' ? window.__agyProviderModelsRevision() : -1;
+    if (!namesCache || rev !== namesCacheRev) {
+      var fresh = new Set();
+      try {
+        var specs = typeof window.__agyProviderSpecsForEffort === 'function'
+          ? window.__agyProviderSpecsForEffort() : [];
+        for (var i = 0; i < specs.length; i++) {
+          if (specs[i].provider) fresh.add(specs[i].provider);
+          if (specs[i].providerName) fresh.add(specs[i].providerName);
+        }
+      } catch (_) {}
+      namesCache = fresh;
+      namesCacheRev = rev;
+    }
+    var names = new Set(namesCache);
+    if (panel) {
+      var hdrs = panel.querySelectorAll('.agy-provider-group-name');
+      for (var j = 0; j < hdrs.length; j++) {
+        var t = (hdrs[j].textContent || '').trim();
+        if (t) names.add(t);
+      }
+    }
+    return names;
+  }
+
+  function stripProvider(text, names) {
+    var idx = text.indexOf(' \u00b7 ');
+    if (idx <= 0) return text;
+    var head = text.slice(0, idx), tail = text.slice(idx + 3);
+    if (names.has(tail)) return head;
+    if (names.has(head)) return tail;
+    return text;
+  }
+
+  function stripLeaf(el, names) {
+    if (!el || el.children.length) return;
+    var text = el.textContent || '';
+    if (text.indexOf(' \u00b7 ') < 0) return;
+    var next = stripProvider(text.trim(), names);
+    if (next !== text.trim()) el.textContent = next;
+  }
+
+  function fix14Labels(panel) {
+    var trig = document.querySelector('[data-testid="model-selector-trigger-label"]');
+    var trigText = (trig && trig.firstChild && trig.firstChild.nodeType === 3)
+      ? (trig.firstChild.nodeValue || '') : '';
+    var leaves = panel ? panel.querySelectorAll(
+      '[data-testid="model-selector-row-label"] span, ' +
+      '[data-testid="model-selector-picker-row"] span, ' +
+      '[data-testid="model-selector-custom-item"] span, ' +
+      '[data-testid="model-selector-item"] span') : [];
+    var need = trigText.indexOf(' \u00b7 ') >= 0;
+    for (var i = 0; !need && i < leaves.length; i++) {
+      if (!leaves[i].children.length &&
+          (leaves[i].textContent || '').indexOf(' \u00b7 ') >= 0) need = true;
+    }
+    if (!need) return;
+    var names = providerNames(panel);
+    if (!names.size) return;
+    if (trigText) {
+      var next = stripProvider(trigText.trim(), names);
+      if (next !== trigText.trim()) trig.firstChild.nodeValue = next;
+    }
+    for (var j = 0; j < leaves.length; j++) stripLeaf(leaves[j], names);
+  }
+
+  function fix14ThinkingHeader() {
+    var sheet = document.querySelector('[data-testid="bottom-sheet"]');
+    if (!sheet) return;
+    if (!sheet.querySelector('div.sticky.top-0.z-10 > button')) return;
+    if (!sheet.querySelector('[data-testid^="model-selector"]')) return;
+    var inners = sheet.querySelectorAll('[data-testid="model-selector-effort-header"]');
+    var candidates = [];
+    for (var i = 0; i < inners.length; i++) candidates.push(inners[i]);
+    if (!candidates.length) {
+      var divs = sheet.querySelectorAll('div.px-2.py-1');
+      for (var j = 0; j < divs.length; j++) {
+        if (!divs[j].children.length &&
+            THINKING_TEXTS[(divs[j].textContent || '').trim()]) {
+          candidates.push(divs[j]);
+        }
+      }
+    }
+    for (var k = 0; k < candidates.length; k++) {
+      var inner = candidates[k];
+      var header = null, node = inner;
+      while (node && node !== sheet) {
+        var prev = node.previousElementSibling;
+        if (prev && prev.classList && prev.classList.contains('sticky') &&
+            prev.querySelector('button')) { header = prev; break; }
+        node = node.parentElement;
+      }
+      if (!header) continue;
+      var span = header.querySelector('span');
+      if (!span) continue;
+      var innerSpan = inner.querySelector('span');
+      var label = ((innerSpan ? innerSpan.textContent : inner.textContent) || '').trim();
+      if (!THINKING_TEXTS[label]) label = 'Режим мышления';
+      if (span.textContent !== label) span.textContent = label;
+      if (header.getAttribute('data-agy-thinking-header') !== '1') {
+        header.setAttribute('data-agy-thinking-header', '1');
+      }
+      if (inner.getAttribute('data-agy-thinking-inner') !== '1') {
+        inner.setAttribute('data-agy-thinking-inner', '1');
+      }
+    }
+  }
+
+  var lastSig = null, lastRevision = -1, lastHasSticky = false;
   function tick() {
     var panel = document.querySelector('[data-testid="model-selector-panel"]');
-    if (!panel) { lastSig = null; return; }
+    if (!panel) {
+      lastSig = null;
+      lastHasSticky = false;
+      try { fix14Labels(null); } catch (e) {}
+      return;
+    }
     var sig = panelSignature(panel);
-    if (sig === lastSig && panel.querySelector('[data-agy-provider-sep="1"]')) return;
+    var revision = typeof window.__agyProviderModelsRevision === 'function' ? window.__agyProviderModelsRevision() : -1;
+    var hasSticky = !!panel.querySelector('div.sticky.top-0.z-10 > button');
+    if (sig === lastSig && revision === lastRevision && hasSticky === lastHasSticky) return;
     lastSig = sig;
+    lastRevision = revision;
+    lastHasSticky = hasSticky;
+
+    try { fix14Labels(panel); } catch (e) {}
+    try { fix14ThinkingHeader(); } catch (e) {}
 
     var olds = panel.querySelectorAll('[data-agy-provider-sep="1"]');
     for (var i = 0; i < olds.length; i++) olds[i].remove();

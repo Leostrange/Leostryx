@@ -2,129 +2,74 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- Экран перезапуска ядра: грузим первым и показываем немедленно,
-         не дожидаясь DOMContentLoaded (его откладывает defer-бандл). -->
     <script src="./generated/boot/theme-bootstrap.js?v=650b327a"></script>
-    <script src="./agy_loading.js?v=0e2c4276"></script>
-    <title>Jetski Web</title>
+    <script src="./agy_loading.js?v=4c2c6eaf"></script>
+    <title>Leostryx</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, interactive-widget=resizes-content" />
-    <!-- Preconnect secondary CDNs for dynamic UI icons (Drive, Docs, Colab) -->
     <link rel="preconnect" href="https://www.gstatic.com" />
     <link rel="preconnect" href="https://ssl.gstatic.com" />
-    <!-- Preconnect to font origins for dynamic Google Symbols loading -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-
-    <link rel="icon" type="image/png" href="./antigravity-icon.png" />
-    <link rel="stylesheet" href="./jetbox.css?v=761a46eb" />
-    <link rel="stylesheet" href="./compiled_tailwind.css?v=0c3f7919" />
-    <link rel="stylesheet" href="./agy_ru.css?v=e6e174f3" />
-
-    <!-- Возврат в текущий чат после перезапуска ядра.
-         Переключение ядра останавливает core, а UI грузится с него же — WebView
-         перезагружается на корневой URL. Роутер (TanStack) читает location один
-         раз при старте, поэтому путь нужно вернуть ДО загрузки бандла: позже
-         replaceState на маршрут уже не влияет и пользователя выкидывает в проекты.
-         agy_providers.js кладёт путь в __agyNavRestore перед restartCore(). -->
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Geist:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700&family=PT+Root+UI:wght@400;500;700&family=Roboto:wght@400;500;700&family=Ubuntu:wght@400;500;700&display=swap" />
     <script>
-      (function () {
-        try {
-          var raw = localStorage.getItem("__agyNavRestore");
-          if (!raw) return;
-          var d = JSON.parse(raw);
-          if (!d || !d.path || !d.ts || (Date.now() - d.ts) > 300000) {
-            localStorage.removeItem("__agyNavRestore");
-            return;
-          }
-          // Запись НЕ удаляем: если первая загрузка после рестарта ядра сорвётся
-          // (ядро отдаст HTML вместо скрипта), повторная загрузка должна снова
-          // вернуть путь. Удаляет agy_ru.js, когда маршрут реально отрисован.
-          var cur = location.pathname + location.search + location.hash;
-          if (d.path === cur) return;
-          // Пока не подменили URL: относительные пути страницы (./generated/main.js
-          // и остальные) должны резолвиться от корня ядра. Без <base> после
-          // replaceState на глубокий маршрут (/c/<uuid>/section/…) браузер ищет
-          // скрипты по /c/generated/…, ядро отдаёт на неизвестный путь index.html
-          // с кодом 200, и КАЖДЫЙ скрипт падает с "Unexpected token '<'" —
-          // получается пустой (чёрный) экран после переключения ядра.
-          try {
-            if (!document.querySelector("base")) {
-              var baseEl = document.createElement("base");
-              baseEl.setAttribute("href", "/");
-              (document.head || document.documentElement).appendChild(baseEl);
-            }
-          } catch (e) {}
-          history.replaceState(history.state, "", d.path);
-        } catch (e) {}
-      })();
+      window.process = window.process || {};
+      window.process.env = window.process.env || {};
+      if (!window.process.env.NODE_ENV) {
+        window.process.env.NODE_ENV = window.__APP_CONFIG__?.devMode ? "development" : "production";
+      }
+      if (!window.process.platform) {
+        window.process.platform = "linux";
+      }
+      try {
+        window.__APP_CONFIG__ = window.__APP_CONFIG__ || {};
+        window.__APP_CONFIG__.productName = "Leostryx";
+        // One-time rescue if user was trapped in Desktop Mode from previous beta
+        if (localStorage.getItem("__agy_desk_rescue_v1") !== "1") {
+          localStorage.setItem("__agy_desk_rescue_v1", "1");
+          localStorage.setItem("ag_desktop_mode", "false");
+          try { if (window.Android && typeof window.Android.setDesktopMode === "function") window.Android.setDesktopMode(false); } catch (_) {}
+        }
+        var ov = localStorage.getItem("agy_locale_override");
+        if (ov === "ru" || ov === "en") {
+          window.__APP_CONFIG__.locale = ov;
+        } else if (!window.__APP_CONFIG__.locale) {
+          var navLang = (navigator.language || "ru").toLowerCase();
+          window.__APP_CONFIG__.locale = navLang.indexOf("ru") === 0 ? "ru" : (navigator.language || "en");
+        }
+      } catch (e) {}
     </script>
-
-    <!-- Boot fragments (generated from web/src/boot/**). -->
-    <!-- Workaround for custom elements in overlay bundle -->
     <script src="./generated/boot/custom-elements-guard.js?v=2e4bcacc"></script>
-    <!-- Fast theme bootstrap: honors light/dark from ?hostTheme / __AG_HOST_THEME__. -->
-
-
-    <!-- Fast Dark Theme Skeleton & Sleek Loading Screen Styles -->
+    <link rel="icon" type="image/png" href="./brand/current_logo.png" />
+    <link rel="stylesheet" href="./jetbox.css?v=4374f81b" />
+    <link rel="stylesheet" href="./compiled_tailwind.css?v=ad35c2ed" />
+    <link rel="stylesheet" href="./agy_ru.css?v=013fd669" />
+    <link rel="stylesheet" href="./agy_remote_control.css?v=b0792ac3" />
+    <link rel="stylesheet" href="./agy_2412_adapt.css?v=441b734c" />
+    <link rel="stylesheet" href="./agy_fix14_settings.css?v=072bdd0b" />
+    <link rel="stylesheet" href="./agy_fix14_selector.css?v=dff7b581" />
+    <link rel="stylesheet" href="./agy_fix15.css?v=93192651" />
+    <link rel="stylesheet" href="./agy_fix16_picker.css?v=5c951e94" />
+    <link rel="stylesheet" href="./agy_fix18.css?v=49b11c5f" />
     <style>
-      :root {
-        --bg-main: #0b0e17;
-        --bg-card: rgba(18, 23, 38, 0.75);
-        --accent-glow: #38bdf8;
-        --text-primary: #f1f5f9;
-        --text-secondary: #94a3b8;
+      :root { --bg-main: #0b0e17; --text-primary: #f1f5f9; }
+      html.light { --bg-main: #ffffff; --text-primary: #0f172a; }
+      html, body, #root {
+        height: 100%; width: 100%; margin: 0; padding: 0;
+        overflow: hidden; background-color: var(--bg-main);
+        color: var(--text-primary); overscroll-behavior: none;
       }
-      html.light {
-        --bg-main: #ffffff;
-        --bg-card: rgba(255, 255, 255, 0.75);
-        --accent-glow: #0284c7;
-        --text-primary: #0f172a;
-        --text-secondary: #64748b;
-      }
-      *, *::before, *::after {
-        box-sizing: border-box;
-      }
-      html, body {
-        height: 100%;
-        width: 100%;
-        margin: 0;
-        padding: 0;
-        background-color: var(--bg-main);
-        color: var(--text-primary);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-        overscroll-behavior: none;
-        -webkit-font-smoothing: antialiased;
-        overflow: hidden;
-      }
-      #root {
-        width: 100%;
-        height: 100%;
-      }
-      </style>
+    </style>
   </head>
   <body>
     <div id="root"></div>
-
-    <!--
-      Locked AGY UI load order (do not reorder):
-      web_optimizations.js -> touch_model_menu.js -> theme_sync.js
-      -> provider_model_groups.js -> bridge.core.js -> prism_bundle.js (defer) -> main.js
-
-      bridge.cache.js was removed: main.js never referenced window.__agCache,
-      and the fetch interceptor is an unnecessary failure surface. core's fetch
-      rewrite is the only transport shim now.
-
-      startup_ready.js is injected natively by the Java agent; it is served from
-      ./generated/patches/startup_ready.js and intentionally absent here.
-    -->
     <script src="./generated/patches/web_optimizations.js?v=fd889f01"></script>
-    <script src="./generated/patches/touch_model_menu.js?v=ea2943ea"></script>
+    <script src="./generated/patches/touch_model_menu.js?v=df5ff636"></script>
     <script src="./generated/patches/theme_sync.js?v=b7a6f2aa"></script>
-    <script src="./generated/patches/provider_model_groups.js?v=f1482d42"></script>
-    <script src="./generated/patches/brand_logo.js?v=77b4dc3b"></script>
-    <script src="./generated/bridge.core.js?v=8307fa9e"></script>
-    <script defer src="./prism_bundle.js?v=94c46cdf"></script>
-    <script>
+    <script src="./generated/patches/provider_model_groups.js?v=7142a7d8"></script>
+    <script src="./generated/patches/brand_logo.js?v=ba204813"></script>
+    <script src="./generated/bridge.core.js?v=7e5a9230"></script>
+    <script defer src="./prism_bundle.js?v=87de4f69"></script>
+        <script>
 (function () {
   "use strict";
 
@@ -132,6 +77,15 @@
   var previousTime = -Infinity;
 
   function settingsBack() {
+    // fix6 (video 00:41): an open mobile menu stack (General -> Tool
+    // permissions -> File permissions) pops ONE level first; only when
+    // no menu level is open does Back leave the settings screen.
+    var stack = window.__agyMenuBackStack;
+    if (stack && stack.length) {
+      var top = stack[0];
+      for (var i = 1; i < stack.length; i++) if (stack[i].depth > top.depth) top = stack[i];
+      if (top && typeof top.back === "function" && top.back()) return true;
+    }
     if (typeof window.__agySettingsStepBack === "function") {
       window.__agySettingsStepBack();
       return true;
@@ -199,15 +153,35 @@
   }, { capture:true, passive:false });
 })();
     </script>
-    <script defer src="./agy_providers.js?v=a063d2cb"></script>
-    <link rel="stylesheet" href="./agy_remote_control.css?v=0f3b7a7b">
+    <script defer src="./agy_providers.js?v=b936ab96"></script>
     <script defer src="./agy_remote_session.js?v=b5b390f0"></script>
-    <script defer src="./agy_select.js?v=f03a0c3f"></script>
-    <script defer src="./agy_remote_control.js?v=a05ba015"></script>
-    <script defer src="./agy_ssh.js?v=25807286"></script>
-    <script defer src="./agy_lazy.js?v=e33aa099"></script>
-    <script defer src="./generated/main.js?v=7136596c"></script>
+    <script defer src="./agy_select.js?v=010ca4ba"></script>
+    <script defer src="./agy_remote_control.js?v=8b82c956"></script>
+    <script defer src="./agy_ssh.js?v=9e011b39"></script>
     <script>
+      window.addEventListener("agy-chat-mode", function () {
+        try {
+          var id = "agy-ssh-home-overlay";
+          var el = document.getElementById(id);
+          if (window.__agySshMode) {
+            if (!el) {
+              el = document.createElement("div");
+              el.id = id;
+              el.style.cssText = "position:fixed;left:0;right:0;bottom:0;top:calc(48px + env(safe-area-inset-top));z-index:35;background:color-mix(in srgb,var(--background,#0b0e17) 98%,transparent);border-top:1px solid var(--agy-glass-border,rgba(255,255,255,.14));backdrop-filter:none;overflow:auto;display:flex;flex-direction:column;";
+              document.body.appendChild(el);
+            }
+            el.style.display = "flex";
+            if (typeof window.__agyMountSshHome === "function") window.__agyMountSshHome(el);
+          } else if (el) {
+            el.style.display = "none";
+          }
+        } catch (e) { console.error("[agy-ssh-home]", e); }
+      });
+    </script>
+    <script defer src="./agy_lazy.js?v=69a112e3"></script>
+    <script defer src="./agy_plugins_ru.js?v=62e4e8c2"></script>
+    <script defer src="./generated/main.js?v=27e0cc8c"></script>
+        <script>
 (function () {
   "use strict";
 
@@ -304,16 +278,17 @@
     pending.frame = requestAnimationFrame(() => waitForLayout(id));
   }
 
-  function place(panel,box) {
+  function place(panel,box,maxWidth) {
     if (!box?.isConnected) return false;
     const r = box.getBoundingClientRect();
     const v = viewport();
     const chat = box.closest("[data-testid='conversation-view']");
     const top = Math.max(v.top,chat?.getBoundingClientRect().top ?? v.top)+8;
     const bottom = Math.min(r.top-6,v.bottom-8);
-    const width = Math.floor(Math.min(r.width,v.width-8));
+    const width = Math.floor(Math.min(r.width,v.width-8,maxWidth||Infinity));
     if (width <= 0 || bottom <= top) return false;
-    const left = Math.max(v.left+4,Math.min(r.left,v.left+v.width-width-4));
+    const anchorLeft = maxWidth && width < r.width ? r.right-width : r.left;
+    const left = Math.max(v.left+4,Math.min(anchorLeft,v.left+v.width-width-4));
     for (const [key,value] of Object.entries({
       width:width+"px",left:Math.round(left)+"px",right:"auto",top:"auto",
       bottom:Math.ceil(window.innerHeight-bottom)+"px","max-height":Math.floor(bottom-top)+"px"
@@ -348,21 +323,30 @@
   window.__agyComposerPopovers = { request,place,watch,cancel };
 })();
     </script>
-    <script defer src="./agy_ru.js?v=04f37992"></script>
-    <script defer src="./agy_i18n.js?v=ebf9861b"></script>
+    <script defer src="./agy_ru.js?v=70d88d9a"></script>
+    <script defer src="./agy_i18n.js?v=83cc4257"></script>
     <script defer src="./agy_compactor.js?v=633e8cd4"></script>
-    <script defer src="./agy_shield.js?v=bf6634ca"></script>
-    <script defer src="./agy_term_keys.js?v=837b5ca0"></script>
-    <script defer src="./agy_code_editor.js?v=9fbe613d"></script>
-    <script defer src="./agy_paths.js?v=ed4fd653"></script>
+    <script defer src="./agy_shield.js?v=98eed8f4"></script>
+    <script defer src="./agy_term_keys.js?v=4c6aa2f1"></script>
+    <script defer src="./agy_code_editor.js?v=9e6b56fb"></script>
+    <script defer src="./agy_paths.js?v=2f5d4e36"></script>
     <script defer src="./agy_agents_ui.js?v=6d4263db"></script>
-    <script defer src="./agy_media.js?v=30989cf3"></script>
+    <script defer src="./agy_media.js?v=67f1b29a"></script>
     <script defer src="./agy_player.js?v=688014fa"></script>
-    <script defer src="./agy_dictation.js?v=756d73e5"></script>
-    <script defer src="./agy_fun_notify.js?v=da387dc1"></script>
-    <script defer src="./agy_brand.js?v=e2eedb48"></script>
+    <script defer src="./agy_dictation.js?v=386087e4"></script>
+    <script defer src="./agy_voice_recorder.js?v=e0d11828"></script>
+    <script defer src="./agy_fun_notify.js?v=b3e643e3"></script>
+    <script defer src="./agy_brand.js?v=f55f255a"></script>
     <script defer src="./agy_scale.js?v=897e01e7"></script>
     <script defer src="./agy_subagent_badge.js?v=fb8f9345"></script>
-    <script defer src="./agy_resilient.js?v=68031fe7"></script>
-  </body>
+    <script defer src="./agy_resilient.js?v=bebed9e8"></script>
+    <script defer src="./agy_2412_popups.js?v=fix5"></script>
+    <script defer src="./agy_fix14_settings.js?v=bd08542f"></script>
+    <script defer src="./agy_fix15.js?v=cef85cf7"></script>
+    <script defer src="./agy_preview.js?v=9dc0aa82"></script>
+    <script defer src="./agy_home_ux.js?v=04f47fee"></script>
+    <script defer src="./agy_fix16_picker.js?v=1f68a718"></script>
+    <script defer src="./agy_fix18.js?v=9ec2a74e"></script>
+  <script defer src="./agy_web_action.js?v=fix5"></script>
+</body>
 </html>

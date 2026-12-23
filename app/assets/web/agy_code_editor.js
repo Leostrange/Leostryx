@@ -107,7 +107,7 @@
       ".agy-ide{position:fixed;inset:0;z-index:2147483600;display:flex;flex-direction:column;font-family:system-ui,-apple-system,sans-serif;overscroll-behavior:none}" +
       ".agy-ide.dark{background:#181a20;color:#e5e7eb;--ide-bar:#1e2028;--ide-tab:#14161b;--ide-border:rgba(255,255,255,.1);--ide-muted:#262934;--ide-sub:#9ca3af;--ide-accent:#0b84ff}" +
       ".agy-ide.light{background:#ffffff;color:#111827;--ide-bar:#f3f4f6;--ide-tab:#e5e7eb;--ide-border:rgba(0,0,0,.12);--ide-muted:#e5e7eb;--ide-sub:#6b7280;--ide-accent:#0b84ff}" +
-      ".agy-ide-hdr{flex:none;height:50px;display:flex;align-items:center;gap:6px;padding:0 8px;background:var(--ide-bar);border-bottom:1px solid var(--ide-border)}" +
+      ".agy-ide-hdr{flex:none;height:calc(50px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 8px 0;display:flex;align-items:center;gap:6px;background:var(--ide-bar);border-bottom:1px solid var(--ide-border);box-sizing:border-box}" +
       ".agy-ide-ibtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;border:none;background:transparent;color:inherit;cursor:pointer;flex:none;padding:0}" +
       ".agy-ide-ibtn:active{background:var(--ide-muted)}" +
       ".agy-ide-ibtn[data-active='1']{background:rgba(11,132,255,.2);color:#60a5fa}" +
@@ -123,12 +123,12 @@
       ".agy-ide-tabs::-webkit-scrollbar{display:none}" +
       ".agy-ide-tab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px 8px 0 0;border:1px solid transparent;border-bottom:none;background:transparent;color:var(--ide-sub);font-size:12px;cursor:pointer;white-space:nowrap;flex:none}" +
       ".agy-ide-tab.active{background:inherit;color:inherit;border-color:var(--ide-border);background:var(--ide-bar);font-weight:600}" +
-      ".agy-ide-tab-x{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;font-size:13px;opacity:.65}" +
+      ".agy-ide-tab-x{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;font-size:15px;opacity:.75;margin-right:-4px}" +
       ".agy-ide-tab-x:hover{background:var(--ide-muted);opacity:1}" +
       ".agy-ide-main{flex:1;min-height:0;position:relative;display:flex;overflow:hidden}" +
       ".agy-ide-host{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}" +
       ".agy-ide-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;color:var(--ide-sub)}" +
-      ".agy-ide-bar{flex:none;height:44px;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 6px;background:var(--ide-bar);border-top:1px solid var(--ide-border)}" +
+      ".agy-ide-bar{flex:none;height:calc(44px + env(safe-area-inset-bottom,0px));padding:0 6px env(safe-area-inset-bottom,0px);display:flex;align-items:center;justify-content:space-between;gap:4px;background:var(--ide-bar);border-top:1px solid var(--ide-border);box-sizing:border-box}" +
       ".agy-ide-tools{display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none}" +
       ".agy-ide-tools::-webkit-scrollbar{display:none}" +
       ".agy-ide-tbtn{display:inline-flex;align-items:center;justify-content:center;height:32px;min-width:32px;padding:0 7px;border-radius:7px;border:none;background:transparent;color:inherit;font-size:12px;font-weight:600;cursor:pointer;flex:none}" +
@@ -146,7 +146,7 @@
       ".agy-ide-dlist{flex:1;min-height:0;overflow:auto;padding:6px;display:grid;gap:3px;align-content:start}" +
       ".agy-ide-ditem{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 9px;border-radius:8px;border:none;background:transparent;color:inherit;font-size:12.5px;cursor:pointer}" +
       ".agy-ide-ditem:active,.agy-ide-ditem:hover{background:var(--ide-muted)}" +
-      ".agy-ide-toast{position:fixed;bottom:56px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:8px 14px;border-radius:10px;background:#111827;color:#fff;font-size:12.5px;font-weight:500;box-shadow:0 8px 24px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14)}";
+      ".agy-ide-toast{position:fixed;bottom:calc(56px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:2147483647;padding:8px 14px;border-radius:10px;background:#111827;color:#fff;font-size:12.5px;font-weight:500;box-shadow:0 8px 24px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14)}";
     (document.head || document.documentElement).appendChild(st);
   }
 
@@ -322,10 +322,11 @@
     if (!st) { toast(T("Нативный мост недоступен.", "Native bridge unavailable.")); return; }
     var saveBtn = root.querySelector('[data-act="save"]');
     if (saveBtn) saveBtn.disabled = true;
-    var id = st.start("filesave", t.path + "|" + utf8ToB64(t.content));
-    pollJob(id, function (res) {
+    var snap = t.content;
+    var b64 = utf8ToB64(snap);
+    function onDone(res) {
       if (String(res.rc) === "0") {
-        t.dirty = false;
+        t.dirty = (t.content !== snap);
         rememberRecent(t.path);
         renderTabs();
         updateHeaderAndStatus();
@@ -334,7 +335,36 @@
         updateHeaderAndStatus();
         toast(T("Ошибка сохранения файла.", "Failed to save file."));
       }
-    }, 0);
+    }
+    function startChecked(op, arg, cb) {
+      var id = "";
+      try { id = String(st.start(op, arg) || ""); } catch (_) { id = "ERR:bridge"; }
+      if (!id || /^ERR/.test(id)) { onDone({ rc: "1", log: id }); return; }
+      pollJob(id, cb, 0);
+    }
+    if (b64.length <= 28000) {
+      startChecked("filesave", t.path + "|" + b64, onDone);
+      return;
+    }
+    var token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    var CHUNK = 20000;
+    var offset = 0;
+    startChecked("filesave-begin", token + "|" + t.path, function (r0) {
+      if (String(r0.rc) !== "0") { onDone(r0); return; }
+      function nextChunk() {
+        if (offset >= b64.length) {
+          startChecked("filesave-commit", token + "|" + t.path, onDone);
+          return;
+        }
+        var part = b64.slice(offset, offset + CHUNK);
+        offset += CHUNK;
+        startChecked("filesave-chunk", token + "|" + part, function (rc) {
+          if (String(rc.rc) !== "0") { onDone(rc); return; }
+          nextChunk();
+        });
+      }
+      nextChunk();
+    });
   }
 
   function openFile(absPath, line, col, markError) {

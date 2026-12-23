@@ -12,7 +12,7 @@
   var SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>';
 
   function ru() {
-    try { return window.__agyI18n ? window.__agyI18n.getLanguage() === "ru" : document.documentElement.getAttribute("data-agy-language") === "ru"; }
+    try { if (window.__agyI18n && typeof window.__agyI18n.getLanguage === "function") return window.__agyI18n.getLanguage() === "ru"; var ov = localStorage.getItem("agy_locale_override"); if (ov === "en") return false; if (ov === "ru") return true; var loc = (window.__APP_CONFIG__ && window.__APP_CONFIG__.locale) || navigator.language || "ru"; return String(loc).toLowerCase().indexOf("ru") === 0; }
     catch (e) { return true; }
   }
   function T(r, e) { return ru() ? r : e; }
@@ -705,6 +705,7 @@
   }
 
   function placeCtx() {
+    /* fix6: no 340px cap — full composer width, same as subagents popover. */
     if (ctxPop && !panels.place(ctxPop,ctxAnchor)) closeCtx();
   }
 
@@ -810,7 +811,7 @@
       '</div>' +
       '<div class="agy-ctx-row" style="margin-top:4px;"><span class="agy-ctx-lbl">' + esc(T("Источник:", "Source:")) + '</span><span class="agy-ctx-val" style="font-size:10.5px;opacity:.8;">' + esc(src) + '</span></div>' +
     '</div>' +
-    '<button type="button" class="agy-ctx-btn" data-act="providers">' + esc(T("Настройки провайдеров и моделей →", "Providers & model settings →")) + '</button>';
+    '<button type="button" class="agy-ctx-btn" data-act="providers">' + esc(T("Настройки", "Settings")) + '</button>';
 
     ctxPop.innerHTML = h;
   }
@@ -947,6 +948,47 @@
       if (t && t.closest && t.closest(BOX)) setTimeout(schedule, 0);
     }, true);
   }
+
+  /* --- Public API for the "Расширенные настройки" card (agy_2412_popups.js):
+     the card reads the same sections and writes through the same pick +
+     mirrorPick pipeline as this shield popover. */
+  window.__agyShieldState = function () {
+    try {
+      var secs = sections();
+      if (!secs) return null;
+      return secs.map(function (s) {
+        return {
+          id: s.id,
+          title: s.title,
+          value: s.value,
+          opts: s.opts.map(function (o) { return { v: o.v, label: o.label, desc: o.desc }; })
+        };
+      });
+    } catch (e) { return null; }
+  };
+  window.__agyShieldPick = function (id, v) {
+    try {
+      var secs = sections();
+      if (!secs) return Promise.reject(new Error("settings not ready"));
+      var s = secs.filter(function (q) { return q.id === id; })[0];
+      if (!s) return Promise.reject(new Error("unknown section: " + id));
+      return Promise.resolve(s.pick(v)).then(function () {
+        if (s.id === "preset") {
+          var xx = api(), pp = xx && xx.gEa && xx.gEa[v];
+          if (pp) {
+            mirrorPick("sbx", pp.sandboxMode === true);
+            mirrorPick("term", pp.terminal);
+            mirrorPick("file", pp.fileAccess);
+            if (pp.internetAccess !== undefined) mirrorPick("net", pp.internetAccess);
+            if (pp.browserJs !== undefined) mirrorPick("js", pp.browserJs);
+          }
+        } else {
+          mirrorPick(s.id, v);
+        }
+        return true;
+      });
+    } catch (e) { return Promise.reject(e); }
+  };
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {

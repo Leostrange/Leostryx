@@ -1,0 +1,92 @@
+/* Leostryx fix16 п.1 — colour picker content, defence in depth.
+   Load AFTER agy_2412_adapt.css.
+   The popup element never carries data-agy-color-picker until
+   agy_fix16_picker.js stamps it (GS in generated/main.js drops the
+   prop — see that file), so these rules key off the markers that are
+   really in the DOM: [data-agy-cp-sv] / [data-agy-cp-hue] inside
+   [data-popover-popup]. They restate the fix13/fix14 picker surface
+   and gradients with :has() specificity high enough to beat the
+   adapt.css §17a transparent-clear rule even before tagging/fitting.
+   Geometry (red square) stays inline from agy_ru.js fitColorPicker();
+   no width/height is set here so it cannot fight the fitter. */
+
+[data-popover-popup]:has([data-agy-cp-sv]) {
+  background: var(--agy-glass-surface-dense, var(--card, #ffffff)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #ffffff)) !important;
+  border-radius: 14px !important;
+  padding: 6px !important;
+  box-shadow: var(--agy-glass-shadow-dense, 0 12px 32px rgba(0, 0, 0, 0.22)) !important;
+  overflow: visible !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  touch-action: none !important;
+  box-sizing: border-box !important;
+  isolation: isolate !important;
+}
+
+/* FPe root: fills the square the fitter sizes the popup to. */
+[data-popover-popup]:has([data-agy-cp-sv]) > div {
+  width: 100% !important;
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  box-sizing: border-box !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+/* SV area: base colour is the native inline backgroundColor (pure
+   hue) — deliberately NOT restated here; once tagged, §17a excludes
+   the popup and the inline colour shows. Only layout is pinned. */
+[data-popover-popup]:has([data-agy-cp-sv]) [data-agy-cp-sv] {
+  position: relative !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 60px !important;
+  border-radius: 8px 8px 0 0 !important;
+  overflow: visible !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  touch-action: none !important;
+}
+[data-popover-popup]:has([data-agy-cp-sv]) [data-agy-cp-sv] > div:nth-child(1) {
+  position: absolute !important;
+  inset: 0 !important;
+  background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0)) !important;
+  border-radius: 8px 8px 0 0 !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+[data-popover-popup]:has([data-agy-cp-sv]) [data-agy-cp-sv] > div:nth-child(2) {
+  position: absolute !important;
+  inset: 0 !important;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0), #000000) !important;
+  border-radius: 8px 8px 0 0 !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+/* Thumbs: keep native inline backgroundColor (current colour). */
+[data-popover-popup]:has([data-agy-cp-sv]) [data-agy-cp-sv] > div:nth-child(3),
+[data-popover-popup]:has([data-agy-cp-sv]) [data-agy-cp-hue] > div:nth-child(1) {
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.65) !important;
+  border-radius: 9999px !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: none !important;
+}
+
+[data-popover-popup]:has([data-agy-cp-sv]) [data-agy-cp-hue] {
+  position: relative !important;
+  flex: 0 0 18px !important;
+  width: 100% !important;
+  height: 18px !important;
+  border-radius: 0 0 8px 8px !important;
+  background: linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%) !important;
+  overflow: visible !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  touch-action: none !important;
+}

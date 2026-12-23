@@ -85,7 +85,8 @@ def get_running_pid():
     try:
         with open(PID_FILE, "r") as f:
             pid = int(f.read().strip())
-        os.kill(pid, 0)
+        if not is_our_daemon(pid):
+            return None
         return pid
     except (ValueError, OSError):
         return None
@@ -102,7 +103,7 @@ def daemonize():
         sys.exit(1)
 
     os.setsid()
-    os.umask(0)
+    os.umask(0o077)
 
     try:
         pid = os.fork()
@@ -226,7 +227,7 @@ def cmd_status(args):
 # -----------------------------------------------------------------------------
 def cmd_task_add(args):
     tasks = load_tasks()
-    task_id = f"task_{int(time.time() * 1000) % 1000000}"
+    task_id = f"task_{int(time.time() * 1000) % 1000000}_{secrets.token_hex(2)}"
     trigger = {}
 
     if args.delay:
@@ -333,8 +334,15 @@ def cmd_task_list(args):
     if getattr(args, "active_only", False):
         tasks = [t for t in tasks if t.get("enabled", True)]
 
+    def _mask(t):
+        tc = dict(t)
+        tr = dict(tc.get("trigger") or {})
+        if "token" in tr:
+            tr["token"] = "***"
+        tc["trigger"] = tr
+        return tc
     if getattr(args, "json", False):
-        print(json.dumps(tasks, indent=2))
+        print(json.dumps([_mask(t) for t in tasks], indent=2))
         return
 
     print(f"Total scheduled tasks: {len(tasks)}")
@@ -347,7 +355,8 @@ def cmd_task_list(args):
         elif run == "aborted" and last_st in ("never", "running"):
             last_st = "aborted"
         print(f"- [{t['id']}] {t.get('name')} | Status: {status} | Last: {last_st}")
-        print(f"  Trigger: {t.get('trigger', {}).get('type')} ({t.get('trigger', {})})")
+        _mt = _mask(t)['trigger']
+        print(f"  Trigger: {_mt.get('type')} ({_mt})")
         if t.get("command"):
             print(f"  Command: {t.get('command')}")
         if t.get("prompt"):

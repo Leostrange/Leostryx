@@ -439,13 +439,294 @@
       }, 350);
     }
 
+
+  /* ---- fix28: Android Keystore identity, Biometric/PIN lock, QR pairing & device revocation ---- */
+  const authWaiters = new Map();
+  let lastAuthOkAt = 0;
+  window.__agyRemoteAuthResult = function (res) {
+    try {
+      const p = res && authWaiters.get(res.reqId);
+      if (!p) return;
+      clearTimeout(p.timer);
+      authWaiters.delete(res.reqId);
+      p.resolve(res);
+    } catch (_) {}
+  };
+
+  function readIdentity() {
+    try {
+      const b = window.AgyRemoteAuth;
+      if (!b || typeof b.getDeviceIdentity !== "function") return null;
+      return JSON.parse(b.getDeviceIdentity() || "null");
+    } catch { return null; }
+  }
+
+  function ensureUnlocked(reason) {
+    const b = window.AgyRemoteAuth;
+    if (!b || typeof b.isLockRequired !== "function") return Promise.resolve({ ok: true, skipped: true });
+    let required = false;
+    try { required = !!b.isLockRequired(); } catch { required = false; }
+    if (!required) return Promise.resolve({ ok: true, skipped: true });
+    if (Date.now() - lastAuthOkAt < 5 * 60 * 1000) return Promise.resolve({ ok: true, cached: true });
+    return new Promise(resolve => {
+      const reqId = "ra_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+      const timer = setTimeout(() => {
+        authWaiters.delete(reqId);
+        resolve({ ok: false, code: "TIMEOUT", message: t("Время ожидания подтверждения истекло.", "Verification timed out.") });
+      }, 60000);
+      authWaiters.set(reqId, {
+        timer,
+        resolve: r => {
+          if (r && r.ok) lastAuthOkAt = Date.now();
+          resolve(r || { ok: false, code: "CANCELLED" });
+        }
+      });
+      try {
+        b.authenticate(reqId, t("Подтверждение Remote Control", "Verify Remote Control"), reason || t("Подтвердите личность перед подключением", "Verify your identity before connecting"));
+      } catch (e) {
+        clearTimeout(timer);
+        authWaiters.delete(reqId);
+        resolve({ ok: false, code: "ERROR", message: String(e && e.message || e) });
+      }
+    });
+  }
+  window.__agyRequireRemoteAuth = async function (reason) {
+    const res = await ensureUnlocked(reason);
+    return !!(res && res.ok);
+  };
+
+  function parseRemoteQrPayload(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return null;
+    // 1. JSON SSH config
+    if (s.startsWith("{")) {
+      try {
+        const obj = JSON.parse(s);
+        if (obj && obj.host && obj.user) {
+          const port = Number(obj.port || 22);
+          if (Number.isInteger(port) && port >= 1 && port <= 65535) {
+            return { kind: "ssh", name: String(obj.name || obj.host).slice(0, 60), host: String(obj.host).trim(), port, user: String(obj.user).trim() };
+          }
+        }
+      } catch {}
+      return null;
+    }
+    // 2. leostryx://pair?...
+    if (/^leostryx:\/\/pair\?/i.test(s)) {
+      try {
+        const u = new URL(s);
+        const urlParam = u.searchParams.get("url");
+        if (urlParam && /^https:\/\/.+\/(?:r|remote)\//i.test(urlParam)) {
+          return { kind: "companion", url: urlParam, name: String(u.searchParams.get("name") || "").slice(0, 60) };
+        }
+        const host = u.searchParams.get("host");
+        const user = u.searchParams.get("user");
+        if (host && user) {
+          const port = Number(u.searchParams.get("port") || 22);
+          if (Number.isInteger(port) && port >= 1 && port <= 65535) {
+            return { kind: "ssh", name: String(u.searchParams.get("name") || host).slice(0, 60), host, port, user };
+          }
+        }
+      } catch {}
+      return null;
+    }
+    // 3. ssh://user@host[:port]
+    if (/^ssh:\/\//i.test(s)) {
+      try {
+        const u = new URL(s);
+        if (u.username && u.hostname) {
+          const port = u.port ? Number(u.port) : 22;
+          if (Number.isInteger(port) && port >= 1 && port <= 65535) {
+            return { kind: "ssh", name: String(u.hostname).slice(0, 60), host: u.hostname, port, user: decodeURIComponent(u.username) };
+          }
+        }
+      } catch {}
+      return null;
+    }
+    // 4. Companion HTTPS link (/r/... or /remote/...)
+    try {
+      const u = new URL(s);
+      if (u.protocol === "https:" && /^\/(?:r|remote)\//.test(u.pathname)) {
+        return { kind: "companion", url: u.href, name: "" };
+      }
+    } catch {}
+    return null;
+  }
+  window.__agyParseRemoteQr = parseRemoteQrPayload;
+
+  function loadCompanionList() {
+    try {
+      const arr = JSON.parse(localStorage.getItem("leostryx.companion.v1") || "[]");
+      if (!Array.isArray(arr)) return [];
+      return arr.map((item, idx) => {
+        if (!item || !item.url) return null;
+        return {
+          id: item.id || ("pc_" + idx + "_" + String(item.at || 0)),
+          name: item.name || t("Компьютер", "Computer"),
+          url: item.url,
+          pairedAt: item.pairedAt || item.at || Date.now(),
+          deviceFingerprint: item.deviceFingerprint || "",
+          revoked: !!item.revoked
+        };
+      }).filter(Boolean);
+    } catch { return []; }
+  }
+  function saveCompanionList(list) {
+    try { localStorage.setItem("leostryx.companion.v1", JSON.stringify(list.slice(0, 12))); } catch {}
+  }
+  function addSshProfileFromQr(p) {
+    try {
+      const key = "leostryx.ssh.v1";
+      const cur = JSON.parse(localStorage.getItem(key) || "{}");
+      const profiles = Array.isArray(cur.profiles) ? cur.profiles : [];
+      const pid = "qr_" + Date.now().toString(36);
+      const next = { id: pid, name: p.name || p.host, host: p.host, port: p.port || 22, user: p.user, workspace: "~" };
+      profiles.push(next);
+      localStorage.setItem(key, JSON.stringify({ ...cur, profiles, selected: pid }));
+      return next;
+    } catch { return null; }
+  }
+
+  function openQrScannerModal(onPaired) {
+    const old = document.getElementById("agy-qr-modal-bg");
+    if (old) old.remove();
+    const bg = document.createElement("div");
+    bg.id = "agy-qr-modal-bg";
+    bg.className = "agy-qr-backdrop";
+    const modal = document.createElement("div");
+    modal.className = "agy-qr-modal";
+    const title = node("strong", t("Подключение по QR-коду", "Pair via QR code"));
+    const info = node("p", t("Наведите камеру на QR-код с экрана ПК/VPS, выберите фото с QR или вставьте ссылку вручную.", "Point the camera at the QR code on your PC/VPS, pick a QR photo, or paste the link manually."), "agy-rc-muted");
+    const video = document.createElement("video");
+    video.className = "agy-qr-video";
+    video.playsInline = true;
+    video.muted = true;
+    video.autoplay = true;
+    const status = node("p", "", "agy-rc-muted");
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.accept = "image/*";
+    fileInput.style.display = "none";
+    const pickPhoto = button(t("Выбрать фото с QR", "Pick QR image"), () => fileInput.click());
+    const manual = document.createElement("input");
+    manual.type = "text";
+    manual.className = "agy-qr-input";
+    manual.placeholder = "https://…/r/… · ssh://user@host:22 · leostryx://pair?…";
+    const err = errorBox();
+
+    let stream = null;
+    let scanTimer = 0;
+    let closed = false;
+    function cleanup() {
+      closed = true;
+      if (scanTimer) { clearInterval(scanTimer); scanTimer = 0; }
+      if (stream) { try { stream.getTracks().forEach(tr => tr.stop()); } catch {} stream = null; }
+      bg.remove();
+    }
+
+    function acceptPayload(raw) {
+      const parsed = parseRemoteQrPayload(raw);
+      if (!parsed) {
+        showError(err, t("Не удалось распознать QR-код или ссылку сопряжения.", "Could not recognize QR code or pairing link."));
+        return false;
+      }
+      if (parsed.kind === "companion") {
+        const idObj = readIdentity();
+        const list = loadCompanionList().filter(x => x.url !== parsed.url);
+        const entry = {
+          id: "pc_" + Date.now().toString(36),
+          name: parsed.name || t("Компьютер", "Computer"),
+          url: parsed.url,
+          pairedAt: Date.now(),
+          deviceFingerprint: (idObj && idObj.fingerprint) || "",
+          revoked: false
+        };
+        list.unshift(entry);
+        saveCompanionList(list);
+      } else if (parsed.kind === "ssh") {
+        addSshProfileFromQr(parsed);
+      }
+      cleanup();
+      if (typeof onPaired === "function") onPaired(parsed);
+      return true;
+    }
+
+    const applyManual = button(t("Подключить", "Pair"), () => acceptPayload(manual.value), "agy-rc-primary");
+    const closeBtn = button(t("Закрыть", "Close"), cleanup);
+    const actions = node("div", undefined, "agy-rc-actions");
+    actions.append(applyManual, pickPhoto, closeBtn);
+    modal.append(title, info, video, status, manual, err, fileInput, actions);
+    bg.append(modal);
+    bg.addEventListener("click", ev => { if (ev.target === bg) cleanup(); });
+    document.body.append(bg);
+
+    fileInput.addEventListener("change", async () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (!f) return;
+      if (typeof BarcodeDetector !== "function") {
+        showError(err, t("BarcodeDetector недоступен в этом WebView — вставьте ссылку вручную.", "BarcodeDetector is unavailable in this WebView — paste the link manually."));
+        return;
+      }
+      try {
+        const bmp = await createImageBitmap(f);
+        const det = new BarcodeDetector({ formats: ["qr_code"] });
+        const codes = await det.detect(bmp);
+        if (codes && codes[0] && codes[0].rawValue) acceptPayload(codes[0].rawValue);
+        else showError(err, t("На выбранном изображении QR-код не найден.", "No QR code found in the selected image."));
+      } catch {
+        showError(err, t("Ошибка чтения изображения.", "Failed to scan image."));
+      }
+    });
+
+    (async () => {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+        video.style.display = "none";
+        status.textContent = t("Камера недоступна — выберите фото с QR или вставьте ссылку вручную.", "Camera unavailable — pick a QR image or paste the link manually.");
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } } });
+        if (closed) { stream.getTracks().forEach(tr => tr.stop()); return; }
+        video.srcObject = stream;
+        if (typeof BarcodeDetector !== "function") {
+          status.textContent = t("Автосканирование QR не поддерживается этим WebView — выберите фото или вставьте ссылку.", "Live QR detection is unsupported in this WebView — pick a photo or paste the link.");
+          return;
+        }
+        const det = new BarcodeDetector({ formats: ["qr_code"] });
+        status.textContent = t("Сканирую QR-код…", "Scanning QR code…");
+        scanTimer = setInterval(async () => {
+          if (closed || video.readyState < 2) return;
+          try {
+            const codes = await det.detect(video);
+            if (codes && codes[0] && codes[0].rawValue) acceptPayload(codes[0].rawValue);
+          } catch {}
+        }, 200);
+      } catch {
+        video.style.display = "none";
+        status.textContent = t("Нет доступа к камере — выберите фото с QR или вставьте ссылку вручную.", "Camera permission denied — pick a QR image or paste the link manually.");
+      }
+    })();
+  }
+  window.__agyOpenQrScanner = openQrScannerModal;
+
     function chat() {
       if (demo.open) { demoChat(); return; }
-      const navigation = node("section", undefined, "agy-rc-card agy-rc-remote-navigation");
-      navigation.append(heading(t("Удалённое управление", "Remote Control")),
+      /* fix12 п.9: heading above the block, not inside it. */
+      const navSection = node("section", undefined, "agy-rc-section");
+      const navigation = node("div", undefined, "agy-rc-card agy-rc-remote-navigation");
+      navSection.append(heading(t("Удалённое управление", "Remote Control")), navigation);
+      navigation.append(
         node("p", t("Серверы SSH и подключённые VPS.", "SSH servers and connected VPS."), "agy-rc-muted"));
-      navigation.append(button(t("Открыть настройки серверов", "Open server settings"), () => window.__agyOpenSsh?.("ssh")));
-      root.append(navigation);
+      /* fix11 п.13: status line so the screen does not end in a
+         large empty area with no connection state. */
+      const chosenProfile = state.profiles.find(item => item.id === state.selected);
+      navigation.append(node("p", state.profiles.length
+        ? t(`Серверов: ${state.profiles.length}` + (chosenProfile ? ` · выбран: ${chosenProfile.name}` : " · сервер не выбран"),
+            `Servers: ${state.profiles.length}` + (chosenProfile ? ` · selected: ${chosenProfile.name}` : " · none selected"))
+        : t("Серверы не добавлены. Добавьте VPS в настройках серверов.",
+            "No servers yet. Add a VPS in server settings."), "agy-rc-muted agy-rc-status-line"));
+      navigation.append(button(t("Открыть настройки серверов", "Open server settings"), () => window.__agyOpenSsh?.("ssh")), button(t("Подключить по QR-коду", "Pair via QR code"), () => openQrScannerModal(() => { render(); })));
+      root.append(navSection);
     }
 
     function servers() {
@@ -572,6 +853,142 @@
       root.append(panel);
     }
 
+    function securityCard() {
+      const sec = node("section", undefined, "agy-rc-section");
+      const card = node("div", undefined, "agy-rc-card");
+      const error = errorBox();
+      const ident = readIdentity();
+      const lockRow = node("div", undefined, "agy-rc-sec-row");
+      const lockLabel = node("span", t("Запрашивать биометрию / PIN перед подключением", "Require biometric / PIN before connecting"));
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.checked = !!(ident && ident.lockRequired);
+      const secSettingsBtn = button(t("Открыть настройки безопасности", "Open security settings"), () => {
+        try { window.AgyRemoteAuth?.openSecuritySettings?.(); } catch {}
+      });
+      secSettingsBtn.hidden = !!(ident && ident.isDeviceSecure !== false);
+      toggle.addEventListener("change", () => {
+        const b = window.AgyRemoteAuth;
+        if (!b || typeof b.setLockRequired !== "function") {
+          toggle.checked = false;
+          showError(error, t("Модуль блокировки недоступен.", "Security bridge unavailable."));
+          return;
+        }
+        try {
+          const res = JSON.parse(b.setLockRequired(toggle.checked) || "{}");
+          if (!res.ok) {
+            toggle.checked = false;
+            showError(error, res.message || t("Сначала настройте PIN, пароль или биометрию на устройстве.", "Set up a screen lock or biometric first."));
+            secSettingsBtn.hidden = false;
+          } else {
+            error.hidden = true;
+          }
+        } catch { toggle.checked = false; }
+      });
+      lockRow.append(lockLabel, toggle);
+      card.append(
+        node("p", t("Ключ устройства хранится в Android Keystore (EC P-256).", "Device key is stored in Android Keystore (EC P-256)."), "agy-rc-muted"),
+        node("div", ident && ident.ok ? `ID: ${ident.deviceId}\nSHA-256: ${ident.fingerprint}` : t("Android Keystore недоступен в этом окружении.", "Android Keystore unavailable in this environment."), "agy-rc-fp"),
+        lockRow, secSettingsBtn, error,
+        button(t("Сбросить ключ и отозвать это устройство", "Reset key & revoke this device"), () => {
+          if (!window.confirm(t("Сбросить ключ устройства? Все сопряжения будут помечены как отозванные и потребуют повторного QR-пейринга.", "Reset device key? All pairings will be marked revoked and require re-pairing via QR."))) return;
+          try { window.AgyRemoteAuth?.revokeDeviceIdentity?.(); } catch {}
+          const revoked = loadCompanionList().map(x => ({ ...x, revoked: true }));
+          saveCompanionList(revoked);
+          lastAuthOkAt = 0;
+          render();
+        }, "agy-rc-danger")
+      );
+      sec.append(heading(t("Безопасность и ключ устройства", "Security & device key")), card);
+      root.append(sec);
+    }
+
+    function companion() {
+      const compSection = node("section", undefined, "agy-rc-section");
+      const panel = node("div", undefined, "agy-rc-card");
+      panel.dataset.testid = "leostryx-companion-pc";
+      const saved = loadCompanionList();
+      const input = document.createElement("input");
+      input.type = "url";
+      input.placeholder = t("Ссылка с ПК: https://…/r/…", "Link from PC: https://…/r/…");
+      input.className = "agy-rc-companion-input";
+      const error = errorBox();
+      const openLink = async (url, entry) => {
+        if (entry && entry.revoked) {
+          showError(error, t("Это устройство отозвано — отсканируйте новый QR-код на ПК.", "This device was revoked — scan a new QR code on PC."));
+          return;
+        }
+        let u;
+        try { u = new URL(url.trim()); } catch { showError(error, t("Некорректная ссылка.", "Invalid link.")); return; }
+        if (u.protocol !== "https:" || !/^\/(?:r|remote)\//.test(u.pathname)) {
+          showError(error, t("Нужна companion-ссылка вида https://…/r/{instanceId} с ПК.", "A companion link like https://…/r/{instanceId} from the PC is required."));
+          return;
+        }
+        const gate = await ensureUnlocked(t("Подключение к компьютеру", "Connect to computer"));
+        if (!gate.ok) {
+          showError(error, gate.message || t("Подключение отменено: требуется подтверждение.", "Connection cancelled: verification required."));
+          return;
+        }
+        const ident = readIdentity();
+        const nextItem = {
+          id: (entry && entry.id) || ("pc_" + Date.now().toString(36)),
+          name: (entry && entry.name) || t("Компьютер", "Computer"),
+          url: u.href,
+          pairedAt: Date.now(),
+          deviceFingerprint: (ident && ident.fingerprint) || "",
+          revoked: false
+        };
+        saveCompanionList([nextItem, ...saved.filter(x => x.url !== u.href)]);
+        if (window.AgyTools && typeof window.AgyTools.openPath === "function") {
+          try { window.AgyTools.openPath(u.href); render(); return; } catch {}
+        }
+        window.open(u.href, "_blank");
+        render();
+      };
+      const actions = node("div", undefined, "agy-rc-actions");
+      actions.append(
+        button(t("Подключить по QR-коду", "Pair via QR code"), () => openQrScannerModal(() => render()), "agy-rc-primary"),
+        button(t("Подключиться по ссылке", "Connect by link"), () => openLink(input.value, null))
+      );
+      compSection.append(heading(t("Antigravity на ПК", "Antigravity on PC")), panel);
+      panel.append(
+        node("p", t("На ПК откройте Remote Control и отсканируйте QR-код или вставьте ссылку. После отзыва устройства потребуется повторный QR-пейринг.", "On your PC, open Remote Control and scan the QR code or paste the link. After revoking, re-pairing via QR is required."), "agy-rc-muted"),
+        input, error, actions);
+      if (!saved.length) {
+        panel.append(node("p", t("Статус: подключение к ПК не активно, сохранённых устройств нет.",
+          "Status: no PC connection active, no paired devices."), "agy-rc-muted agy-rc-status-line"));
+      }
+      saved.forEach(item => {
+        const box = node("div", undefined, "agy-rc-dev-item" + (item.revoked ? " revoked" : ""));
+        const top = node("div", undefined, "agy-rc-sec-row");
+        top.append(
+          node("strong", item.name || t("Компьютер", "Computer")),
+          node("span", item.revoked ? t("Отозвано", "Revoked") : t("Готово к подключению", "Ready"), "agy-rc-badge " + (item.revoked ? "revoked" : "ok"))
+        );
+        const sub = node("small", item.url, "agy-rc-muted");
+        sub.style.wordBreak = "break-all";
+        const row = node("div", undefined, "agy-rc-actions");
+        row.append(
+          button(t("Подключиться", "Connect"), () => openLink(item.url, item), "agy-rc-primary"),
+          button(t("Переименовать", "Rename"), () => {
+            const nm = window.prompt(t("Новое имя компьютера:", "New computer name:"), item.name || "");
+            if (nm && nm.trim()) {
+              saveCompanionList(saved.map(x => x.id === item.id ? { ...x, name: nm.trim().slice(0, 48) } : x));
+              render();
+            }
+          }),
+          button(item.revoked ? t("Удалить", "Remove") : t("Отозвать", "Revoke"), () => {
+            if (item.revoked) saveCompanionList(saved.filter(x => x.id !== item.id));
+            else saveCompanionList(saved.map(x => x.id === item.id ? { ...x, revoked: true } : x));
+            render();
+          }, "agy-rc-danger")
+        );
+        box.append(top, sub, row);
+        panel.append(box);
+      });
+      root.append(compSection);
+    }
+
     function render() {
       clearInterval(demo.timer);
       root.classList.remove("agy-rc-demo");
@@ -579,7 +996,7 @@
       if (page === "form") form();
       else if (page === "servers") servers();
       else if (page === "delete") deleteProfile();
-      else chat();
+      else { chat(); companion(); securityCard(); }
       root.querySelector(`[data-rc-focus="${focusAfterRender || "none"}"]`)?.focus();
       focusAfterRender = undefined;
     }

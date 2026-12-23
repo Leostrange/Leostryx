@@ -57,8 +57,12 @@
       const below = limit - rect.bottom - 8;
       const above = rect.top - (viewport?.offsetTop || 0) - 8;
       const upwards = below < Math.min(230, options.length * 42) && above > below;
-      menu.style.left = rect.left + "px";
-      menu.style.width = rect.width + "px";
+      const viewWidth = viewport?.width || window.innerWidth;
+      const viewLeft = viewport?.offsetLeft || 0;
+      const menuWidth = Math.min(rect.width, Math.max(0, viewWidth - 16));
+      const menuLeft = Math.min(Math.max(rect.left, viewLeft + 8), viewLeft + viewWidth - menuWidth - 8);
+      menu.style.left = menuLeft + "px";
+      menu.style.width = menuWidth + "px";
       menu.style.top = upwards ? rect.top - 4 + "px" : rect.bottom + 4 + "px";
       menu.style.transform = upwards ? "translateY(-100%)" : "none";
       menu.style.maxHeight = Math.max(40, upwards ? above : below) + "px";

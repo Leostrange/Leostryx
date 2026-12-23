@@ -16,7 +16,7 @@ var state = { signalled: false, inputSeenAt: 0 };
 /* ---- Diagnostics ---------------------------------------------------------
  * Native diagnostics redact URLs, so a failing resource URL never reaches the
  * error screen. diag() rewrites it into a URL-shaped-free token that survives
- * the redactor: "127_0_0_1_48155_generated_main_js_v_3_1_11". */
+ * the redactor: "127_0_0_1_48175_generated_main_js_v_3_1_11". */
 function diag(value) {
   try {
     return String(value == null ? '' : value)

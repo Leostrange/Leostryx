@@ -108,10 +108,13 @@ def main():
     existing_assets = {a["name"]: a["id"] for a in data.get("assets", [])}
 
     # Assets to upload
+    source_zip = DIST_SIGNED / f"Leostryx-{version}-source.zip"
+    if not source_zip.exists():
+        source_zip = DIST_SIGNED / "Leostryx-repo.zip"
     files_to_upload = [
         DIST_SIGNED / f"Leostryx-{version}-standard.apk",
         DIST_SIGNED / f"Leostryx-{version}-bypass.apk",
-        DIST_SIGNED / "Leostryx-repo.zip",
+        source_zip,
         DIST_SIGNED / f"SHA256SUMS-{version}.txt",
     ]
 

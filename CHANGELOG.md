@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.2.6)
-# Changelog — Leostryx (3.2.6)
+# Список изменений — Leostryx (3.2.8)
+# Changelog — Leostryx (3.2.8)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,108 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.2.8 — 2026-12-23 (встроенный браузер агента, быстрый селектор моделей, холодный старт окружения, CMake 3.22.1, фикс `npx`/PATH, гифки/звуки ошибок и русские метки времени)
+
+<!-- RU -->
+### Добавлено
+- **Встроенный агентский браузер (`agy-browser`) и веб-действия** (`AgentBrowserActivity`, `AgentBrowserServer`, `agy-browser-mcp.js`, `agy_web_action.js`): MCP-инструменты `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_eval_js`, `browser_screenshot`, `browser_back`, `browser_reload`, `browser_close` и быстрое действие `/web` в чате. `bin/agy-browser-mcp.js` включён в `assets/runtime/manifest.json`.
+- **Голосовая запись сообщений** (`agy_voice_recorder.js`): запись голосовых заметок прямо из поля ввода чата.
+- **Настоящий CMake 3.22.1 (ARM64)** (`agy_tools.sh`, `agy_tools.js`): добавлена установка официального Kitware `CMake 3.22.1` ARM64 (через `ld-linux-aarch64.so.1`), карточка и кнопка установки с зелёным бейджем статуса `Установлено 3.22.1` в разделе «Инструменты», поддержка пина `cmake=<ver>` в `.agy-toolchain` и явная пометка моста при замене.
+- **Видимые карточки диагностики ошибок (`agy_fix18.js`)**: информативные карточки с действиями («Повторить», «Сменить модель» и др.) для `empty_model_output`, `search_web` 404, остановки субагентов при рестарте сервера, конфликтов расписания и бинарных вложений.
+
+### Исправлено
+- **Гифка и звук при ошибке вместо уведомления о завершении** (`generated/main.js`, `agy_fun_notify.js`):
+  - добавлены авторитативные события ядра UI `agy:turn-finished` (из перехода `RUNNING → IDLE` в `wEd` с учётом `ExecutorTerminationReason.ERROR` / `USER_CANCELED` и последнего шага `errorMessage`) и `agy:cascade-finished` (из `Bmb` для фона и других чатов);
+  - отключён встроенный звук завершения `antigravityCascadeDone.mp3` в `Bmb`, когда каскад завершился с `ExecutorTerminationReason.ERROR`;
+  - на карточку ошибки над композером (`input-box-notification-card`) добавлена явная метка `data-agy-error-card="1"`, а `detectTurnError()` расширен на `.text-error` (bubble-режим `TCd`), `agy:empty-model-output`, видимый `#agy-empty-output-banner` и реальные RU/EN тексты ошибок ядра (`Agent execution terminated due to error`, «Выполнение агента завершилось с ошибкой», «Что-то пошло не так», квоты, `Error ID` / «Идентификатор ошибки»);
+  - добавлен снимок предсуществующих ошибок при отправке сообщения (старый баннер не отравляет следующий успешный ход), корректный сброс триггера при отмене пользователем (`USER_CANCELED`) и срабатывание при мгновенной ошибке без индикатора занятости.
+- **Настройки гифок и звука возвращены в «Оформление»** (`agy_fix14_settings.js`): после переезда системных уведомлений в «Общие» блок выбора гифок и звуков снова доступен в разделе «Оформление».
+- **Полный русский перевод относительных меток времени сообщений** (`generated/main.js`): под отправленным и завершённым сообщением вместо английских `just now` / `2 minutes ago` выводятся русские формы со склонениями («только что», «1 минуту назад», «2 минуты назад», «5 минут назад», часы/дни/недели/месяцы/годы); для английской локали сохранён оригинальный формат.
+- **Холодный старт окружения Android** (`assets/env/overlay/bin/bash`, `assets/env/overlay/etc/profile.d/60-agy-android.sh`, `assets/env/overlay/lib/daemon/executor.py`, `classes.dex`): все 10 переменных (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`, `ANDROID_CMAKE_HOME`, `JAVA_HOME`, `GRADLE_USER_HOME`, `LD_LIBRARY_PATH`, `BASH_ENV`, `ENV`) доступны с первого вызова `run_command` и в фоновых задачах `agy-daemon` без ручного `source`.
+- **Потеря `PATH` в дочернем `bash` (фикс `npx` / `modern-web-guidance` / `npm run` / `.venv`)** (`assets/env/overlay/bin/bash`, `assets/env/overlay/bin/agy-fix-paths`): обёртка `$PREFIX/bin/bash` больше не затирает унаследованный `PATH`, сохраняя добавленные родителем каталоги (`~/.npm/_npx/.../node_modules/.bin`, `.venv/bin`) перед базовыми `runtime/bin → usr/bin → /system/bin`; `agy-fix-paths` также прописывает `script-shell=$PREFIX/bin/bash` в `~/.npmrc`.
+- **Задержка открытия селектора моделей и выбора мышления** (`agy_providers.js`, `generated/patches/provider_model_groups.js`): введён единый кэш по ревизии (чтения моста `310 → 1`, `JSON.parse` `310 → 1`, `JSON.stringify` `187 → 0`) и защита `tick()` от лишних сканов DOM.
+- **Диагностика Shizuku** (`agy_tools.sh`): корректная классификация состояний (`OK` / `INACTIVE` / `PERMISSION_REQUIRED` / `UNAVAILABLE` / `TIMEOUT` / `FAIL`) и исправление маскирования кода возврата `timeout` (`124`), чтобы выключенный необязательный Shizuku не считался поломкой среды.
+- **Стабильность `empty_model_output` и ложные плашки над полем ввода** (`agy_fix18.js`): добавлен ограниченный автоповтор (`MAX_AUTO_RETRIES = 2`), а `scan()` теперь проверяет только реальные элементы ошибок/алертов/тостов, не реагируя на упоминания терминов в обычном тексте чата.
+- **Верстка и скролл в «Инструментах»** (`agy_tools.js`, `agy_ru.css`): компактные кнопки «Удалить» в OpenJDK и NDK всегда прижаты к низу карточки (над ними появляется «Выбрать»), для плавной прокрутки добавлены `content-visibility: auto` и `contain: layout style`.
+- **Чистый `bypass`-патч ядра `liblanguage_server.so`**: убраны 2 побочных байтовых патча из ранних тестовых сборок (отличие от `standard` — строго 15 байт проверки авторизации).
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.2.8-standard.apk`: `a607eefd1d928df5b96023b6fecbb167c3a99d30f463f93aadc5a26ec5523373`
+- `Leostryx-3.2.8-bypass.apk`: `aee36f00cf0a3928f1ca338915a04b105dafbe150316f58f3f831142e6378553`
+- Полный список (включая `Leostryx-3.2.8-source.zip`) — в `SHA256SUMS-3.2.8.txt`.
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+- **Built-in agent browser (`agy-browser`) and `/web` quick action** (`AgentBrowserActivity`, `AgentBrowserServer`, `agy-browser-mcp.js`, `agy_web_action.js`): MCP tools `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_eval_js`, `browser_screenshot`, `browser_back`, `browser_reload`, `browser_close` plus `/web` composer action. `bin/agy-browser-mcp.js` is tracked in `assets/runtime/manifest.json`.
+- **Voice message recording** (`agy_voice_recorder.js`): record voice notes directly from the chat composer.
+- **Real CMake 3.22.1 (ARM64)** (`agy_tools.sh`, `agy_tools.js`): official Kitware `CMake 3.22.1` ARM64 installation (via `ld-linux-aarch64.so.1`), dedicated UI card and green status badge (`Установлено 3.22.1` / `Installed 3.22.1`) in Tools, `.agy-toolchain` `cmake=<ver>` pinning, and explicit bridge labeling.
+- **Actionable error diagnostic cards (`agy_fix18.js`)**: visible cards with quick actions (Retry, Switch model, etc.) for `empty_model_output`, `search_web` 404, server-restart subagent stops, schedule early-termination conflicts, and unsupported binary attachments.
+
+### Fixed
+- **Error GIF & sound playing completion media instead** (`generated/main.js`, `agy_fun_notify.js`):
+  - added authoritative UI-engine events `agy:turn-finished` (from `wEd` `RUNNING → IDLE` transition with `ExecutorTerminationReason.ERROR` / `USER_CANCELED` and trailing `errorMessage` inspection) and `agy:cascade-finished` (from `Bmb` for background/other-chat cascades);
+  - muted built-in `antigravityCascadeDone.mp3` playback in `Bmb` when a cascade ends with `ExecutorTerminationReason.ERROR`;
+  - tagged `input-box-notification-card` with `data-agy-error-card="1"` when displaying errors and expanded `detectTurnError()` to cover `.text-error` (`TCd` chat bubbles), `agy:empty-model-output`, visible `#agy-empty-output-banner`, and real RU/EN core error strings (`Agent execution terminated due to error`, `Something went wrong`, quota messages, `Error ID`, etc.);
+  - snapshotted pre-existing errors on send so stale error banners never poison a subsequent successful turn, disarmed on `USER_CANCELED`, and handled instant errors before busy indicators appear.
+- **GIF & sound settings restored to Appearance** (`agy_fix14_settings.js`): after general notifications moved to General, the GIF/sound configuration panel is back inside Appearance.
+- **Full Russian localization of relative message timestamps** (`generated/main.js`): localized `just now` and all relative intervals (minutes, hours, days, weeks, months, years) with proper Russian plural forms while keeping English untouched for EN locale.
+- **Android environment cold start** (`assets/env/overlay/bin/bash`, `assets/env/overlay/etc/profile.d/60-agy-android.sh`, `assets/env/overlay/lib/daemon/executor.py`, `classes.dex`): all 10 Android/Java/Gradle/NDK/CMake environment variables are present on the very first `run_command` call after restart and in `agy-daemon` background tasks.
+- **Child `bash` wiping inherited `PATH` (`npx` / `modern-web-guidance` / `npm run` / `.venv`)** (`assets/env/overlay/bin/bash`, `assets/env/overlay/bin/agy-fix-paths`): `$PREFIX/bin/bash` now preserves extra caller `PATH` segments (`~/.npm/_npx/.../node_modules/.bin`, `.venv/bin`) ahead of `runtime/bin → usr/bin → /system/bin`; `agy-fix-paths` also configures `script-shell=$PREFIX/bin/bash` in `~/.npmrc`.
+- **Model selector & thinking-effort picker lag** (`agy_providers.js`, `generated/patches/provider_model_groups.js`): unified revision-based cache (`310 → 1` bridge reads, `310 → 1` `JSON.parse`, `187 → 0` `JSON.stringify`) and guarded `tick()` against redundant DOM scans.
+- **Shizuku diagnostics** (`agy_tools.sh`): proper status classification (`OK` / `INACTIVE` / `PERMISSION_REQUIRED` / `UNAVAILABLE` / `TIMEOUT` / `FAIL`) and fixed exit-code `124` timeout masking so disabled optional Shizuku is not treated as a broken environment.
+- **`empty_model_output` stability & false error cards over the composer** (`agy_fix18.js`): bounded auto-retry (`MAX_AUTO_RETRIES = 2`) and restricted `scan()` to actual error/alert/toast elements instead of chat prose.
+- **Tools screen layout & scroll smoothness** (`agy_tools.js`, `agy_ru.css`): compact bottom-aligned Delete buttons in OpenJDK/NDK cards (with Select stacked above) and `content-visibility: auto` + `contain: layout style` for smoother scrolling.
+- **Clean `bypass` core patch (`liblanguage_server.so`)**: removed 2 unintended byte patches from early test builds (diff vs `standard` is strictly the 15-byte auth check patch).
+
+### Build checksums (SHA-256)
+- `Leostryx-3.2.8-standard.apk`: `a607eefd1d928df5b96023b6fecbb167c3a99d30f463f93aadc5a26ec5523373`
+- `Leostryx-3.2.8-bypass.apk`: `aee36f00cf0a3928f1ca338915a04b105dafbe150316f58f3f831142e6378553`
+- Full checksum list (including `Leostryx-3.2.8-source.zip`) is in `SHA256SUMS-3.2.8.txt`.
+<!-- /EN -->
+
+## v3.2.7 — 2026-12-22 (ядро 2.41.2, Swarm, Remote Control, безопасность, превью localhost и уменьшение APK)
+
+<!-- RU -->
+### Обновлено ядро
+- **Обновлено ядро `liblanguage_server.so` и база веб-клиента до `2.41.2`** (сборка ядра от `2026-12-19`, `main.js` 9,9 → 15,0 МБ, `compiled_tailwind.css` 236 → 442 КБ, новые переводы `i18n/*`, `prism/components/*`, иконки, голоса и адаптация `agy_2412_adapt.css` / `agy_2412_popups.js`). В обоих вариантах снята проверка `enable-developer-mode` в `SetMendelFlagOverrides` для работы Swarm.
+
+### Добавлено
+- **Поддержка Swarm**: Mendel overrides (`enable-native-swarm`, `enable-sidecars`, `enable-swarm-overview`, `enable-swarm-graph-tab`, `enable-swarm-monitor`, `enable-remote-swarm-pill`, `enable-swarm-raw-tab`).
+- **Изолированное превью localhost**: `LoopbackPreviewProxy`, `SandboxPreviewActivity`, `PreviewBridge` (`window.AgyPreview`), `agy_preview.js`.
+- **Плоский селектор «модель + усилие»**, главный экран и доставка Queue/Steer (`agy_home_ux.js`), Remote Control (`RemoteAuthBridge` с EC P-256 в Keystore, биометрия/PIN, QR-сканер), меню `+` / `hub` / полноэкранный режим в Артефактах, отладочная сводка `op_debuginfo`, фильтр 152 рабочих плагинов.
+
+### Исправлено и усилено
+- Задвоение кнопки в Артефактах, CSP для вкладки `🐝 Swarm` (`AppHtmlInjector`), выбор мышления в селекторе, название приложения `Leostryx` без версии, правки `agy_paths.js` / `agy_code_editor.js` / `agy_customizations.js` / `agy_plugins_ru.js`.
+- **Безопасность (fix27)**: пиннинг сертификата ядра (`CoreReadyProbe`, `CorePinnedTrustManager`), блок служебных портов для iframe, усиление `SystemGatewayServer`, `AgyGateway`, `AgyShade`, `LocalAssetServer`, `agy-clean-shizuku`, `agy-daemon`, `agy-upgrade`.
+- **Размер APK**: уменьшен с 382 МБ до 192 МБ (`liblanguage_server.so` в DEFLATE, удалены `armeabi-v7a` и лишние ресурсы).
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.2.7-standard.apk`: `0c59e0454e186e8fa81325f53ab74a535b1ba754111d78dd5b372e7599935c7b`
+- `Leostryx-3.2.7-bypass.apk`: `44591ef3a8ca7664ed36299552e74e8eaba66a200e0f668b3d8abf0cb26bf1d3`
+- Полный список (включая `Leostryx-3.2.7-source.zip`) — в `SHA256SUMS-3.2.7.txt`.
+<!-- /RU -->
+
+<!-- EN -->
+### Core update
+- **Updated `liblanguage_server.so` and web client base to `2.41.2`** (`2026-12-19` core build, `main.js` 9.9 → 15.0 MB, `compiled_tailwind.css` 236 → 442 KB, new `i18n/*`, `prism/components/*`, icons, voices, and `agy_2412_adapt.css` / `agy_2412_popups.js`). Both variants bypass `enable-developer-mode` in `SetMendelFlagOverrides` for Swarm.
+
+### Added
+- **Swarm support**: Mendel overrides (`enable-native-swarm`, `enable-sidecars`, `enable-swarm-overview`, `enable-swarm-graph-tab`, `enable-swarm-monitor`, `enable-remote-swarm-pill`, `enable-swarm-raw-tab`).
+- **Isolated localhost preview**: `LoopbackPreviewProxy`, `SandboxPreviewActivity`, `PreviewBridge` (`window.AgyPreview`), `agy_preview.js`.
+- **Flat model + thinking selector**, Home "Waiting for your reply" & Queue/Steer delivery (`agy_home_ux.js`), Remote Control (`RemoteAuthBridge` EC P-256 Keystore, biometric/PIN, QR scanner), Artifacts `+` / `hub` / fullscreen, `op_debuginfo`, and 152 mobile-ready plugins.
+
+### Fixed & Hardened
+- Duplicate Artifacts button, Swarm tab CSP (`AppHtmlInjector`), model-selector thinking-effort clicks, version-free `Leostryx` app label, and `agy_paths.js` / `agy_code_editor.js` / `agy_customizations.js` / `agy_plugins_ru.js` fixes.
+- **Security (fix27)**: core cert SHA-256 pinning (`CoreReadyProbe`, `CorePinnedTrustManager`), loopback iframe service-port blocking, `SystemGatewayServer`/`AgyGateway`/`AgyShade`/`LocalAssetServer` and CLI hardening (`agy-clean-shizuku`, `agy-daemon`, `agy-upgrade`).
+- **APK size**: reduced from 382 MB to 192 MB (DEFLATE `liblanguage_server.so`, dropped `armeabi-v7a` and unused assets).
+
+### Build checksums (SHA-256)
+- `Leostryx-3.2.7-standard.apk`: `0c59e0454e186e8fa81325f53ab74a535b1ba754111d78dd5b372e7599935c7b`
+- `Leostryx-3.2.7-bypass.apk`: `44591ef3a8ca7664ed36299552e74e8eaba66a200e0f668b3d8abf0cb26bf1d3`
+- Full checksum list (including `Leostryx-3.2.7-source.zip`) is in `SHA256SUMS-3.2.7.txt`.
+<!-- /EN -->
 
 ## v3.2.6 — 2026-12-14 (build 106: сохранение AGENTS.md при смене ядра, быстрый редактор в Артефактах, загрузка из документа и фикс ленивых экранов настроек)
 

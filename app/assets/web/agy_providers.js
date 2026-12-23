@@ -47,9 +47,12 @@
     if (!state.compactThreshold) state.compactThreshold = 16;
     if (!state.compactKeepRecent) state.compactKeepRecent = 8;
   }
-  function save() {
+  function save() { /*agy-save-dyn*/
+    __agySelectorCache = null;
     var json = JSON.stringify(state);
-    try { if (bridge) bridge.save(json); else localStorage.setItem("agyProviders", json); } catch (e) {}
+    var b = (window.AgyProviders && typeof window.AgyProviders.save === "function") ? window.AgyProviders : bridge;
+    try { if (b) b.save(json); } catch (e) {}
+    try { localStorage.setItem("agyProviders", json); } catch (e) {}
   }
 
   /* Restart the core so it re-reads the provider env (switch standard<->providers
@@ -145,16 +148,19 @@
      that into a selectable option, and the request resolves "gemini-api:/models/<id>"
      through the local gateway. Cached; the page calls __agyRefreshProviderModels
      on any change to invalidate the cache and re-render the selector. */
-  function readPersisted() {
-    var raw = "";
-    try { raw = bridge ? bridge.load() : (localStorage.getItem("agyProviders") || ""); } catch (e) {}
-    if (!raw) return null;
-    try { return JSON.parse(raw); } catch (e) { return null; }
+  function readPersisted(strict) {
+    try {
+      var raw = bridge ? bridge.load() : (localStorage.getItem("agyProviders") || "");
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      if (strict) throw e;
+      return null;
+    }
   }
   // Specs for the selector: one per selected model, carrying the per-connection
   // capabilities and token budget set on the Providers page. main.js turns each
   // into a full BYOM ModelInfo. Capabilities live here, NOT in the selector.
-  var __agySpecCache = null;
+  var __agySelectorCache = null;
   var accountModelsKey = "leostryx.chatgpt.hidden-models.v1";
   var providerModelListeners = new Set();
   var providerModelRevision = 0;
@@ -345,9 +351,14 @@
     return true;
   };
 
-  function buildSpecs() {
-    var cfg = readPersisted(), out = [], seen = new Set(), labels = new Set();
-    if (!cfg?.useProviders) return out;
+  function buildSpecs(force, cfgArg) {
+    var cfg = arguments.length >= 2 ? cfgArg : readPersisted(), out = [], seen = new Set(), labels = new Set();
+    /* fix12 п.10: force = effort lookup only. In Gemini mode
+       (useProviders=false) provider rows still show in the selector
+       as core group options, but specs were empty, so the reasoning
+       submenu vanished and the setter was a no-op. Core-mode model
+       registration still uses the gated buildSpecs(). */
+    if (!cfg || (!cfg.useProviders && !force)) return out;
     selectedLocalModels().forEach(function (model) {
       var effort = accountEffort(model.id);
       out.push({
@@ -390,40 +401,53 @@
     });
     return out;
   }
-  window.__agyProviderSpecs = function () {
-    if (__agySpecCache !== null) return __agySpecCache;
-    var s;
+  function providerDisplayName(c) {
+    var t = (c && c.type) || "openai";
+    return (c && c.name) || (t === "openai" ? "OpenAI-compatible" : t === "responses" ? "OpenAI Responses API" : t === "anthropic" ? "Claude (Anthropic)" : t === "mimo" ? "Xiaomi MiMo" : "Gemini-compatible");
+  }
+  function providerSelectorData() {
+    if (__agySelectorCache !== null) return __agySelectorCache;
+    var cfg, specs = [], effortSpecs = [], names = new Map();
     try {
-      s = buildSpecs();
+      cfg = readPersisted(true);
+      specs = buildSpecs(false, cfg);
+      effortSpecs = cfg && cfg.useProviders ? specs : buildSpecs(true, cfg);
     } catch (e) {
-      // Битый сохранённый конфиг провайдеров не должен ронять рендер React
-      // (пустой экран только в режиме пользовательских моделей): лучше
-      // пустой список моделей, чем нет чата.
-      try { console.warn("[AGY providers] buildSpecs failed", e); } catch (_) {}
-      return [];
+      // Transient bridge/parse failure must not lock the selector empty.
+      try { console.warn("[AGY providers] selector snapshot failed", e); } catch (_) {}
+      return { specs: [], effortSpecs: [], names: names };
     }
-    // Cache only a non-empty result, so the selector self-heals on its next
-    // render once a provider is configured.
-    if (s.length) __agySpecCache = s;
-    return s;
-  };
-  window.__agyGetProviderName = function (label) {
-    if (!label) return "";
-    var specs = window.__agyProviderSpecs ? window.__agyProviderSpecs() : [];
     for (var i = 0; i < specs.length; i++) {
-      if (specs[i].label === label) return specs[i].provider || specs[i].providerName || "";
+      var sp = specs[i];
+      if (sp.label && !names.has(sp.label)) names.set(sp.label, sp.provider || sp.providerName || "");
     }
-    var cfg = readPersisted();
-    if (cfg && cfg.connections) {
-      for (var ci = 0; ci < cfg.connections.length; ci++) {
-        var conn = cfg.connections[ci];
-        if (conn.selected && conn.selected.indexOf(label) >= 0) {
-          var t = conn.type || "openai";
-          return conn.name || (t === "openai" ? "OpenAI-compatible" : t === "responses" ? "OpenAI Responses API" : t === "anthropic" ? "Claude (Anthropic)" : t === "mimo" ? "Xiaomi MiMo" : "Gemini-compatible");
-        }
+    for (var j = 0; j < effortSpecs.length; j++) {
+      var esp = effortSpecs[j];
+      if (esp.label && !names.has(esp.label)) names.set(esp.label, esp.provider || esp.providerName || "");
+    }
+    (Array.isArray(cfg && cfg.connections) ? cfg.connections : []).forEach(function (conn) {
+      if (!conn || !Array.isArray(conn.selected)) return;
+      var pn = providerDisplayName(conn);
+      for (var k = 0; k < conn.selected.length; k++) {
+        var lbl = conn.selected[k];
+        if (typeof lbl === "string" && lbl && !names.has(lbl)) names.set(lbl, pn);
       }
-    }
-    return "Custom";
+    });
+    // Cache even a valid empty config; saves and refreshes invalidate it.
+    __agySelectorCache = { specs: specs, effortSpecs: effortSpecs, names: names };
+    return __agySelectorCache;
+  }
+  window.__agyProviderSpecs = function () {
+    return providerSelectorData().specs;
+  };
+  window.__agyProviderSpecsForEffort = function () {
+    return providerSelectorData().effortSpecs;
+  };
+  window.__agyGetProviderName = function (label, fallback) {
+    if (!label) return "";
+    var fb = arguments.length >= 2 ? fallback : "Custom";
+    var found = providerSelectorData().names.get(label);
+    return found !== undefined ? found : fb;
   };
   // The core's gateway discovery returns the same provider models as native
   // options. Suppress exact duplicates only in this selector; keep all other
@@ -442,7 +466,7 @@
   window.__agySetCustomEffort = function (modelId, effort) {
     var cfg = readPersisted();
     if (!cfg || !cfg.connections) return;
-    var spec = buildSpecs().find(function (it) { return it.label === modelId || it.modelName === modelId; });
+    var spec = buildSpecs(true, cfg).find(function (it) { return it.label === modelId || it.modelName === modelId || it.rawModelId === modelId; });
     if (!spec) return;
     if (spec.connectionId === "leostryx-chatgpt-account") {
       saveAccountEffort(spec.rawModelId, effort);
@@ -453,13 +477,22 @@
     modelId = spec.rawModelId;
     conn.modelMeta = Object.assign(Object.create(null), conn.modelMeta);
     conn.modelMeta[modelId] = conn.modelMeta[modelId] || {};
-    if (effort) conn.modelMeta[modelId].effort = effort;
-    else delete conn.modelMeta[modelId].effort;
+    if (effort) {
+      conn.modelMeta[modelId].effort = effort;
+      if (effort === "none") {
+        conn.modelMeta[modelId].thinking = false;
+      } else {
+        conn.modelMeta[modelId].thinking = true;
+        conn.modelMeta[modelId].overrides = Object.assign({}, conn.modelMeta[modelId].overrides, { thinking: true });
+      }
+    } else {
+      delete conn.modelMeta[modelId].effort;
+    }
     try { if (bridge) bridge.save(JSON.stringify(cfg)); else localStorage.setItem("agyProviders", JSON.stringify(cfg)); } catch (e) {}
     window.__agyRefreshProviderModels();
   };
   window.__agyRefreshProviderModels = function () {
-    __agySpecCache = null;
+    __agySelectorCache = null;
     providerModelRevision++;
     providerModelListeners.forEach(function (listener) { listener(); });
   };
@@ -1209,7 +1242,7 @@
       '<div class="agy-pv-row"><button type="button" class="agy-pv-btn" data-act="loadmodels">' + esc(T("Загрузить модели", "Load models")) + "</button>" +
       '<button type="button" class="agy-pv-btn sec" data-act="save">' + esc(T("Сохранить", "Save")) + "</button>" +
       '<button type="button" class="agy-pv-btn sec" data-act="cancel">' + esc(T("Отмена", "Cancel")) + "</button></div>";
-    if (fetchMsg) h += '<div class="agy-pv-status">' + esc(fetchMsg) + "</div>";
+    if (fetchMsg) h += '<div class="agy-pv-status" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span>' + esc(fetchMsg) + '</span>' + (/пуст|No models|Ошибка|Error/i.test(fetchMsg) ? '<button type="button" class="agy-pv-btn sec" data-act="loadmodels" style="padding:4px 10px;font-size:12px;">' + esc(T("Повторить запрос", "Retry request")) + "</button>" : "") + "</div>";
     if ((c.models || []).length) {
       h += '<div class="agy-pv-models">';
       c.models.forEach(function (m) {
@@ -1290,6 +1323,7 @@
   function onInput(e) {
     var el = e.target;
     if (el.matches && el.matches("select[data-f='type']")) { readForm(); render(); return; }
+    if (editing && el.matches && el.matches("[data-f]")) { var __fk = el.getAttribute("data-f"); if (__fk) editing[__fk] = el.value; return; } /*agy-live-input*/
     if (el.matches && (el.matches("input[data-limit-ctx]") || el.matches("input[data-limit-out]"))) {
       if (!editing) return;
       var cm = el.getAttribute("data-limit-ctx");
@@ -1578,9 +1612,10 @@
       });
       var i = state.connections.map(function (c) { return c.id; }).indexOf(editing.id);
       if (i >= 0) state.connections[i] = editing; else state.connections.push(editing);
-      save(); syncModels(); editing = null; fetchMsg = "";
-      if (state.useProviders) applyRestart(T("ваши модели", "your models"));
-      render();
+      save(); editing = null; fetchMsg = "";
+      try { syncModels(); } catch (_e) {}
+      try { if (state.useProviders) applyRestart(T("ваши модели", "your models")); } catch (_e) {}
+      render(); /*agy-save-guard*/
     } else if (act === "delete") {
       state.connections = state.connections.filter(function (c) { return c.id !== editing.id; });
       save(); syncModels(); editing = null; fetchMsg = "";
@@ -1682,7 +1717,7 @@
   window.__agyRenderProviders = render;
   window.__agyProvidersMount = function (el) {
     if (!el) return;
-    if (root && root.parentElement === el && el.children.length === 1) { render(); return; }
+    if (root && root.parentElement === el && el.children.length === 1) { return; } /*agy-mount-keep*/
     el.innerHTML = "";
     root = document.createElement("div");
     root.className = "agy-providers";

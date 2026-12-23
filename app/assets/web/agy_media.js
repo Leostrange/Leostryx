@@ -116,7 +116,7 @@
     var tip = (el.getAttribute && el.getAttribute("data-tooltip-id")) || "";
     var text = el.textContent || "";
     var combined = (label + " " + imgAlt + " " + imgSrc.slice(0, 150) + " " + tip + " " + text).toLowerCase();
-    if (combined.indexOf("video") !== -1) return true;
+    if (/(?:^|[^a-z])video(?:[^a-z]|$)|video\//i.test(combined)) return true;
     return VIDEO_EXT_RE.test(combined);
   }
 
@@ -169,7 +169,7 @@
   }
 
   function decorateButton(btn) {
-    if (!btn || !isVideoElement(btn)) return;
+    if (!btn || !btn.closest('[data-testid="conversation-view"]') || !isVideoElement(btn)) return;
     if (btn.closest(SEL_CHIP)) return;
     if (btn.querySelector(".agy-media-badge")) return;
 

@@ -31,6 +31,7 @@
       { id: "lld", kind: "pkg", ru: "LLD", en: "LLD", dru: "Линкер LLVM.", den: "LLVM linker." },
       { id: "make", kind: "pkg", ru: "Make", en: "Make", dru: "Классическая система сборки по Makefile.", den: "Classic Makefile-based build system." },
       { id: "cmake", kind: "pkg", ru: "CMake", en: "CMake", dru: "Кроссплатформенная система сборки для C/C++.", den: "Cross-platform build system generator for C/C++.", verify: "cmake" },
+      { id: "cmake3221", kind: "op", op: "cmake3221", ru: "CMake 3.22.1 (ARM64)", en: "CMake 3.22.1 (ARM64)", dru: "Официальный Kitware 3.22.1 для проектов Android/AGP.", den: "Official Kitware 3.22.1 for Android/AGP projects." },
       { id: "ninja", kind: "pkg", ru: "Ninja", en: "Ninja", dru: "Быстрая система сборки, используется CMake и NDK.", den: "Fast build system used by CMake and NDK." },
       { id: "pkg-config", kind: "pkg", ru: "pkg-config", en: "pkg-config", dru: "Получение флагов компилятора для системных библиотек.", den: "Retrieves compiler flags for installed system libraries." },
       { id: "binutils", kind: "pkg", ru: "Binutils", en: "Binutils", dru: "objdump, readelf, strip…", den: "objdump, readelf, strip…" },
@@ -38,8 +39,8 @@
       { id: "python-pip", kind: "pkg", ru: "pip", en: "pip", dru: "Менеджер пакетов Python.", den: "Python package manager." }
     ] },
     { id: "java", ru: "Java и Kotlin", en: "Java and Kotlin", items: [
-      { id: "openjdk-17", kind: "pkg", ru: "OpenJDK 17", en: "OpenJDK 17", dru: "Для Gradle и Android Gradle Plugin 8.x.", den: "For Gradle and Android Gradle Plugin 8.x.", verify: "java17,javac17" },
-      { id: "openjdk-21", kind: "pkg", ru: "OpenJDK 21", en: "OpenJDK 21", dru: "Новее; AGP 8.x работает и с 17.", den: "Newer; AGP 8.x works with 17 as well.", verify: "java21,javac21" },
+      { id: "openjdk-17", kind: "pkg", ru: "OpenJDK 17", en: "OpenJDK 17", dru: "Для Gradle и AGP 8.x. Активная версия переключается кнопкой; для проекта — java=17 в .agy-toolchain.", den: "For Gradle and AGP 8.x. Switch the active JDK with the button; per project use java=17 in .agy-toolchain.", verify: "java17,javac17" },
+      { id: "openjdk-21", kind: "pkg", ru: "OpenJDK 21", en: "OpenJDK 21", dru: "Новее; для AGP 9.x и современных проектов. Переключается кнопкой, пин проекта — java=21.", den: "Newer; for AGP 9.x and modern projects. Switch with the button, pin per project with java=21.", verify: "java21,javac21" },
       { id: "kotlin", kind: "pkg", ru: "Kotlin (kotlinc)", en: "Kotlin (kotlinc)", dru: "Компилятор языка Kotlin.", den: "Kotlin language compiler.", verify: "kotlin" },
       { id: "maven", kind: "pkg", ru: "Maven", en: "Maven", dru: "Система сборки и управления зависимостями для Java.", den: "Build and dependency management system for Java." }
     ] },
@@ -77,10 +78,12 @@
       { id: "build-tools;35.0.0", kind: "sdk", ru: "Build-tools 35.0.0", en: "Build-tools 35.0.0", dru: "Нужны Gradle (d8, lib). Рекомендуется.", den: "Required by Gradle (d8, lib). Recommended." },
       { id: "build-tools;34.0.0", kind: "sdk", ru: "Build-tools 34.0.0", en: "Build-tools 34.0.0", dru: "Инструменты сборки для Android 14.", den: "Build tools for Android 14." }
     ] },
-    { id: "ndk", ru: "Android NDK", en: "Android NDK", items: [
+    { id: "ndk", ru: "Android NDK", en: "Android NDK", note: { ru: "Версии NDK сосуществуют: r29 (29.0.14206865) и r27c LTS (27.2.12479018). Установленная версия переключается мгновенно, без повторной загрузки; оба имени (android-ndk-r29 и 29.0.14206865) ведут в один каталог.", en: "NDK versions coexist: r29 (29.0.14206865) and r27c LTS (27.2.12479018). An installed version switches instantly with no re-download; both names (android-ndk-r29 and 29.0.14206865) resolve to the same directory." }, items: [
       { id: "ndk-sysroot", kind: "pkg", ru: "NDK sysroot", en: "NDK sysroot", dru: "Заголовки и библиотеки Android для clang.", den: "Android headers and libraries for clang." },
       { id: "ndk-multilib", kind: "pkg", ru: "NDK multilib", en: "NDK multilib", dru: "Библиотеки для arm, x86, x86_64.", den: "Libraries for arm, x86, x86_64." },
-      { id: "ndk-full", kind: "ndk", ru: "Полный NDK (сборка Termux)", en: "Full NDK (Termux build)", dru: "Инструменты для нативных Android-сборок.", den: "ndk-build and CMake toolchain for Gradle. ~1 GB, from github.com/lzhiyong/termux-ndk.", verify: "ndk" }
+      { id: "ndk-r29", kind: "ndk", ndkVer: "r29", ru: "NDK r29 (29.0.14206865)", en: "NDK r29 (29.0.14206865)", dru: "Актуальный NDK для нативных Android-сборок (~1 ГБ, сборка Termux).", den: "Current NDK for native Android builds (~1 GB, Termux build).", verify: "ndk" },
+      { id: "ndk-r27c", kind: "ndk", ndkVer: "r27c", ru: "NDK r27c LTS (27.2.12479018)", en: "NDK r27c LTS (27.2.12479018)", dru: "LTS-ветка: стабильнее для старых проектов и AGP 8.x (~1 ГБ).", den: "LTS line: steadier for older projects and AGP 8.x (~1 GB).", verify: "ndk" },
+      { id: "ndk-full", kind: "ndk", ndkVer: "latest", ru: "Полный NDK (последний релиз)", en: "Full NDK (latest release)", dru: "Самый новый релиз сборки Termux, какая бы версия ни была.", den: "Newest Termux-build release, whatever version that is.", verify: "ndk" }
     ] },
     { id: "flutter", ru: "Flutter & Dart", en: "Flutter & Dart", note: { ru: "Кроссплатформенный SDK для создания Android/Web-приложений. Автоматически настраивается для Android bionic через agy-fix-flutter.", en: "Cross-platform SDK for Android/Web apps. Automatically patched for Android bionic userspace via agy-fix-flutter." }, items: [
       { id: "flutter-sdk", kind: "flutter", ru: "Flutter SDK (stable)", en: "Flutter SDK (stable)", dru: "SDK для Flutter-приложений.", den: "Flutter SDK + Dart + bionic libc autopatch.", verify: "flutter,dart" }
@@ -133,6 +136,7 @@
       { id: "gh", kind: "pkg", ru: "GitHub CLI", en: "GitHub CLI", dru: "Управление репозиториями и релизами GitHub из терминала.", den: "Manage GitHub repositories and releases from the terminal." },
       { id: "openssh", kind: "pkg", ru: "OpenSSH", en: "OpenSSH", dru: "SSH-клиент и агент ключей для git и удалённых серверов.", den: "SSH client and key agent for git and remote servers." },
       { id: "openssl-tool", kind: "pkg", ru: "OpenSSL (openssl)", en: "OpenSSL (openssl)", dru: "Сертификаты, ключи подписи PKCS#12/PEM и криптография.", den: "Certificates, PKCS#12/PEM signing keys and cryptography.", verify: "openssl" },
+      { id: "gnupg", kind: "pkg", ru: "GnuPG (gpg)", en: "GnuPG (gpg)", dru: "Рекомендуется: подпись коммитов и релизов, проверка подписей, шифрование бэкапов ключей.", den: "Recommended: commit/release signing, signature checks, encrypting key backups.", verify: "gnupg" },
       { id: "curl", kind: "pkg", ru: "curl", en: "curl", dru: "Загрузка файлов и HTTP-запросы из терминала.", den: "File downloads and HTTP requests from the terminal." },
       { id: "wget", kind: "pkg", ru: "wget", en: "wget", dru: "Рекурсивная загрузка файлов по HTTP/FTP.", den: "Recursive file downloads over HTTP/FTP." },
       { id: "jq", kind: "pkg", ru: "jq", en: "jq", dru: "Обработка и фильтрация JSON в терминале.", den: "JSON processing and filtering in the terminal." },
@@ -166,10 +170,10 @@
       dru: "Локальное рисование PNG и GIF через Python. Для работы из чата установите навык «Иллюстрации в чате» из каталога плагинов.",
       den: "Draw PNG and GIF locally with Python. For use in chat, install the Chat Illustrations skill from the plugin catalog.",
       items: ["python", "python-pillow"] },
-    { id: "plugins", ru: "Плагины приложения", en: "App plugins", dru: "Node.js LTS, Python, clang, make, openssl", den: "Node.js LTS, Python, clang, make, openssl",
-      items: ["nodejs-lts", "python", "clang", "make", "pkg-config", "openssl-tool"] },
-    { id: "apk", ru: "Android-приложение (Gradle)", en: "Android app (Gradle)", dru: "OpenJDK 17, Gradle, Kotlin, aapt2, d8, apksigner, apktool, jadx, openssl, SDK 35", den: "OpenJDK 17, Gradle, Kotlin, aapt2, d8, apksigner, apktool, jadx, openssl, SDK 35",
-      items: ["openjdk-17", "gradle-auto", "kotlin", "aapt", "aapt2", "d8", "apksigner", "apktool", "jadx", "openssl-tool", "zip", "unzip", "android-tools", "platforms;android-35", "build-tools;35.0.0"] },
+    { id: "plugins", ru: "Плагины приложения", en: "App plugins", dru: "Node.js LTS, Python, clang, make, openssl, gnupg", den: "Node.js LTS, Python, clang, make, openssl, gnupg",
+      items: ["nodejs-lts", "python", "clang", "make", "pkg-config", "openssl-tool", "gnupg"] },
+    { id: "apk", ru: "Android-приложение (Gradle)", en: "Android app (Gradle)", dru: "OpenJDK 17, Gradle, Kotlin, aapt2, d8, apksigner, apktool, jadx, openssl, gnupg, SDK 35", den: "OpenJDK 17, Gradle, Kotlin, aapt2, d8, apksigner, apktool, jadx, openssl, gnupg, SDK 35",
+      items: ["openjdk-17", "gradle-auto", "kotlin", "aapt", "aapt2", "d8", "apksigner", "apktool", "jadx", "openssl-tool", "gnupg", "zip", "unzip", "android-tools", "platforms;android-35", "build-tools;35.0.0"] },
     { id: "native", ru: "Нативный код (NDK)", en: "Native code (NDK)", dru: "clang, CMake, Ninja, NDK sysroot/multilib", den: "clang, CMake, Ninja, NDK sysroot/multilib",
       items: ["clang", "lld", "cmake", "ninja", "make", "ndk-sysroot", "ndk-multilib"] },
     { id: "media", ru: "Медиа и распознавание", en: "Media and OCR", dru: "FFmpeg, Tesseract, ImageMagick, NumPy", den: "FFmpeg, Tesseract, ImageMagick, NumPy",
@@ -184,7 +188,7 @@
   /* ------------------------------------------------------------ state */
   var host = null, root = null;
   var status = {};          // id -> {avail, inst}
-  var special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false };
+  var special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false, ndkVersions: [], ndkActive: "", javaActive: "", javaInstalled: [], cmakeBridge: "" };
   var checks = {};          // verify name -> {ok, text}
   var selected = {};
   var versionOpen = {};
@@ -290,7 +294,7 @@
     var ov = document.createElement("div");
     ov.setAttribute("data-update-sheet", "");
     ov.setAttribute("data-agy-no-translate", "");
-    ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:transparent;backdrop-filter:none;display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box";
+    ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:transparent;backdrop-filter:none;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box";
     ov.onclick = function (e) { if (e.target === ov) closeUpdateSheet(); };
 
     var sheet = document.createElement("div");
@@ -375,14 +379,21 @@
 
   function installed(it) {
     if (it.kind === "pkg") { var s = status[it.id]; return !!(s && s.inst && s.inst !== "-"); }
+    if (it.kind === "op" && installed(it)) return '<span class="agy-t-badge ok">' + esc(T("Установлено", "Installed")) + " 3.22.1</span>";
     if (it.kind === "sdk") { var p = it.id.split(";"); return (p[0] === "platforms" ? special.platforms[p[1]] : special.buildtools[p[1]]) === true; }
-    if (it.kind === "ndk") return special.ndk.length > 0;
+    if (it.kind === "ndk") {
+      var vers = special.ndkVersions || [];
+      if (it.ndkVer === "r29") return vers.some(function (v) { return /^29\./.test(v); });
+      if (it.ndkVer === "r27c") return vers.some(function (v) { return /^27\.2\./.test(v); });
+      return special.ndk.length > 0 || vers.length > 0;
+    }
     if (it.kind === "flutter") return !!special.flutter;
     if (it.kind === "npm") { var n = status["npm:" + it.id]; return !!(n && n.inst); }
     if (it.kind === "gradle") return it.id === "gradle-auto" ? !!special.gradle :
       special.gradle === it.id.slice(7) || (special.gradlecached || []).indexOf(it.id.slice(7)) >= 0;
     if (it.kind === "agp") return special.agp === it.id.slice(4) || (special.agpcached || []).indexOf(it.id.slice(4)) >= 0;
     if (it.kind === "pip") { var q = status["pip:" + it.id]; return !!(q && q.inst); }
+    if (it.kind === "op") return it.id === "cmake3221" ? !!special.cmake3221 : false;
     return false;
   }
   function availability(it) {
@@ -503,7 +514,7 @@
   var lastDone = null, hiddenJob = null;
 
   function parse(j) {
-    if (j.op === "status") special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false, sdkhome: null, stubs: [], gradle: "", agp: "", gradlecached: [], agpcached: [] };
+    if (j.op === "status") special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false, sdkhome: null, stubs: [], gradle: "", agp: "", gradlecached: [], agpcached: [], ndkVersions: [], ndkActive: "", javaActive: "", javaInstalled: [], cmakeBridge: "" };
     (j.log || "").split("\n").forEach(function (line) {
       var m;
       if ((m = /^@@pkg (\S+) (\S+) (\S+)/.exec(line))) status[m[1]] = { avail: m[2], inst: m[3] };
@@ -518,6 +529,11 @@
       else if ((m = /^@@gradle-cached (\S+)/.exec(line))) { special.gradlecached = special.gradlecached || []; special.gradlecached.push(m[1]); }
       else if ((m = /^@@agp-active (\S+)/.exec(line))) special.agp = m[1];
       else if ((m = /^@@agp-cached (\S+)/.exec(line))) { special.agpcached = special.agpcached || []; if (special.agpcached.indexOf(m[1]) < 0) special.agpcached.push(m[1]); }
+      else if ((m = /^@@ndk (\S+) (\S+) ([01])$/.exec(line))) { special.ndkVersions = special.ndkVersions || []; if (special.ndkVersions.indexOf(m[1]) < 0) special.ndkVersions.push(m[1]); if (m[3] === "1") special.ndkActive = m[1]; }
+      else if ((m = /^@@ndk-active (\S+)/.exec(line))) special.ndkActive = m[1];
+      else if ((m = /^@@java-active (\S+)/.exec(line))) special.javaActive = m[1];
+      else if ((m = /^@@java-installed (\S+)/.exec(line))) { special.javaInstalled = special.javaInstalled || []; if (special.javaInstalled.indexOf(m[1]) < 0) special.javaInstalled.push(m[1]); }
+      else if ((m = /^@@cmake-bridge (\S+) (\S+)/.exec(line))) special.cmakeBridge = m[2] === "ok" ? m[1] : "";
       else if ((m = /^@@(ok|fail) (\S+) ?(.*)$/.exec(line))) checks[m[2]] = { ok: m[1] === "ok", text: m[3] };
       else if ((m = /^@@npm (\S+) (\S+)/.exec(line))) status["npm:" + m[1]] = { inst: m[2] !== "-" };
       else if ((m = /^@@pip (\S+) (\S+)/.exec(line))) status["pip:" + m[1]] = { inst: m[2] !== "-" };
@@ -536,7 +552,7 @@
     saveCache();
   }
   var hasIndex = true;
-  var CACHE_VER = 2;
+  var CACHE_VER = 3;
   function saveCache() {
     store("agyToolsCache", JSON.stringify({ v: CACHE_VER, t: Date.now(), status: status, special: special, checks: checks, hasIndex: hasIndex }));
   }
@@ -588,7 +604,7 @@
   function installIds(ids) {
     var conflict = nodeConflict(ids); if (conflict) { alert(conflict); return; }
     batchLog = T("Выбрано компонентов: ", "Selected components: ") + ids.length + "\n"; logOpen = true;
-    var pk = [], sdk = [], npm = [], pip = [], ndk = false, flutter = false, gradles = [], agps = [];
+    var pk = [], sdk = [], npm = [], pip = [], ndks = [], flutter = false, gradles = [], agps = [], ops = [];
     var failures = [];
     function recordFailure(j) {
       if (!j) return;
@@ -606,10 +622,11 @@
       else if (it.kind === "sdk") sdk.push(id);
       else if (it.kind === "npm") npm.push(id);
       else if (it.kind === "pip") pip.push(id);
-      else if (it.kind === "ndk") ndk = true;
+      else if (it.kind === "ndk") ndks.push(it.ndkVer || "latest");
       else if (it.kind === "flutter") flutter = true;
       else if (it.kind === "gradle") gradles.push(it.id.slice(7));
       else if (it.kind === "agp") agps.push(it.id.slice(4));
+      else if (it.kind === "op") ops.push(it);
     });
     // Install Node.js first (if selected), then batch the remaining pkg packages
     // in a single `pkg install` invocation (avoids re-parsing the index and
@@ -625,17 +642,18 @@
     npm.forEach(function (id) { run("npm", id, "npm -g " + id, recordFailure, true); });
     pip.forEach(function (id) { run("pip", id, "pip " + id, recordFailure, true); });
     sdk.forEach(function (id) { run("sdk", id, "sdkmanager " + id, recordFailure, true); });
-    if (ndk) run("ndk", "", T("Полный NDK", "Full NDK"), recordFailure, true);
+    ndks.forEach(function (v) { run("ndk", v, T("NDK: ", "NDK: ") + v, recordFailure, true); });
     if (flutter) run("flutter", "", T("Flutter SDK", "Flutter SDK"), recordFailure, true);
     gradles.forEach(function (id) { run("gradle", id, "Gradle: " + id, recordFailure, true); });
     agps.forEach(function (id) { run("agp", id, "AGP: " + id, recordFailure, true); });
+    ops.forEach(function (it) { run("install", it.id, T("Установка: ", "Install: ") + (it.ru || it.id), recordFailure, true); });
     var finalizeInstall = function (check) {
       if (String(check.rc) !== "0") {
         failures.push(T("Итоговая проверка пакетов не завершилась. Повторите «Проверить».", "Final package check did not finish. Run Check again."));
       } else {
         ids.forEach(function (id) {
           var it = ITEMS[id];
-          if (it && !installed(it)) failures.push(T("Не установлено: ", "Not installed: ") + id);
+          if (it && it.kind !== "op" && !installed(it)) failures.push(T("Не установлено: ", "Not installed: ") + id);
           else if (it && it.verify && it.kind !== "agp" && !verified(it)) failures.push(T("Не прошёл проверку: ", "Verification failed: ") + id);
         });
       }
@@ -655,7 +673,7 @@
     var it = ITEMS[id]; if (!it) return;
     if (it.kind === "pkg") run("remove", id, T("Удаление: ", "Remove: ") + id);
     else if (it.kind === "sdk") run("sdkremove", id, T("Удаление: ", "Remove: ") + id);
-    else if (it.kind === "ndk") run("ndkremove", "", T("Удаление NDK", "Remove NDK"));
+    else if (it.kind === "ndk") run("ndkremove", it.ndkVer && it.ndkVer !== "latest" ? it.ndkVer : "", T("Удаление NDK", "Remove NDK"));
     else if (it.kind === "flutter") run("flutterremove", "", T("Удаление Flutter SDK", "Remove Flutter SDK"));
     else if (it.kind === "gradle") run("gradleremove", "", T("Возврат пакетного Gradle", "Restore packaged Gradle"));
     else if (it.kind === "pip") run("pipremove", id, T("Удаление: ", "Remove: ") + id);
@@ -678,6 +696,9 @@
   function badge(it) {
     if (job && job.arg && (" " + job.arg.replace(/,/g, " ") + " ").indexOf(" " + it.id + " ") >= 0 && /install|sdk|npm|pip/.test(job.op))
       return '<span class="agy-t-badge run">' + esc(T("Устанавливается…", "Installing…")) + "</span>";
+    if ((it.id === "openjdk-17" || it.id === "openjdk-21") && installed(it) && special.javaActive === it.id.slice(8) &&
+        !(it.verify && it.verify.split(",").some(function (v) { return checks[v] && !checks[v].ok; })))
+      return '<span class="agy-t-badge ok">' + esc(T("Активна", "Active")) + "</span>";
     if (it.kind === "pkg") {
       var s = status[it.id];
       if (!loaded || !s) return '<span class="agy-t-badge">' + esc(T("Не проверено", "Unchecked")) + "</span>";
@@ -700,6 +721,14 @@
       if ((special.agpcached || []).indexOf(it.id.slice(4)) >= 0) return '<span class="agy-t-badge ok">' + esc(T("Скачано — переключение мгновенное", "Cached — instant switch")) + '</span>';
       return '<span class="agy-t-badge">' + esc(T("Не выбрано", "Not selected")) + '</span>';
     }
+    if (it.kind === "ndk" && installed(it)) {
+      var isActiveNdk = (it.ndkVer === "r29" && /^29\./.test(special.ndkActive || "")) ||
+        (it.ndkVer === "r27c" && /^27\.2\./.test(special.ndkActive || "")) ||
+        (it.ndkVer === "latest" && !!special.ndkActive);
+      if (it.verify && checks[it.verify] && !checks[it.verify].ok) return '<span class="agy-t-badge off">' + esc(T("Ошибка проверки", "Check failed")) + "</span>";
+      return isActiveNdk ? '<span class="agy-t-badge ok">' + esc(T("Активна: ", "Active: ") + special.ndkActive) + "</span>"
+                         : '<span class="agy-t-badge ok">' + esc(T("Установлена", "Installed")) + "</span>";
+    }
     if (it.kind === "sdk") { var p = it.id.split(";"); if ((p[0] === "platforms" ? special.platforms[p[1]] : special.buildtools[p[1]]) === "incomplete") return '<span class="agy-t-badge off">' + esc(T("Не хватает файлов", "Missing files")) + '</span>'; }
     if (installed(it) && it.verify && it.verify.split(",").some(function (v) { return checks[v] && !checks[v].ok; }))
       return '<span class="agy-t-badge off">' + esc(T("Ошибка проверки", "Check failed")) + "</span>";
@@ -716,6 +745,7 @@
     java: [{title: ["OpenJDK", "OpenJDK"], ids: ["openjdk-17", "openjdk-21"]}],
     sdk: [{title: ["Платформа Android", "Android platform"], ids: ["platforms;android-37.1", "platforms;android-37.0", "platforms;android-36", "platforms;android-35", "platforms;android-34"]},
           {title: ["Android Build-tools", "Android Build-tools"], ids: ["build-tools;37.0.0", "build-tools;36.0.0", "build-tools;35.0.0", "build-tools;34.0.0"]}],
+    ndk: [{title: ["NDK", "NDK"], ids: ["ndk-r29", "ndk-r27c", "ndk-full"]}],
     gradle: [{title: ["Gradle", "Gradle"], ids: ["gradle-auto", "gradle-9.9.1", "gradle-9.1.0", "gradle-8.14.7", "gradle-8.9"]},
              {title: ["Android Gradle Plugin", "Android Gradle Plugin"], ids: ["agp-9.1.1", "agp-9.0.0", "agp-8.7.3"]}]
   };
@@ -985,6 +1015,7 @@
       '<div class="agy-t-actions">' +
       '<button type="button" data-act="selfheal"' + (busy ? " disabled" : "") + ">" + esc(T("Починить окружение", "Repair environment")) + "</button>" +
       '<button type="button" data-act="upgrade"' + (busy ? " disabled" : "") + ">" + esc(T("Обновить всё", "Upgrade all")) + "</button>" +
+      '<button type="button" data-act="verify-android"' + (busy ? " disabled" : "") + ">" + esc(T("Проверка Android", "Verify Android")) + "</button>" +
       '<button type="button" data-act="selftest-save"' + (busy ? " disabled" : "") + ">" + esc(T("Тест сохранения", "Save test")) + "</button></div></div>"; /* AGY-P1-5-SELFTEST */
 
     h += '<div class="agy-t-job" hidden>' +
@@ -1025,7 +1056,11 @@
           '<div class="agy-t-main"><div class="agy-t-name">' + esc(T(it.ru, it.en)) + " " + badge(it) + "</div>" +
           (T(it.dru, it.den) ? '<div class="agy-t-desc">' + esc(T(it.dru, it.den)) + "</div>" : "") + checkLine(it) + "</div>" +
           (inst
-            ? ((it.verify && it.verify.split(",").some(function(v) { return checks[v] && !checks[v].ok; })) ? '<button type="button" class="agy-t-btn" data-in="' + esc(it.id) + '"' + (busy ? " disabled" : "") + ">" + esc(T("Починить", "Repair")) + "</button>" : (it.kind !== "npm" ? '<button type="button" class="agy-t-btn sec" data-rm="' + esc(it.id) + '"' + (busy ? " disabled" : "") + ">" + esc(T("Удалить", "Remove")) + "</button>" : ""))
+            ? ((it.id === "openjdk-17" || it.id === "openjdk-21") && special.javaActive !== it.id.slice(8)
+                ? '<div class="agy-t-btns"><button type="button" class="agy-t-btn" data-java-switch="' + esc(it.id.slice(8)) + '"' + (busy ? " disabled" : "") + ">" + esc(T("Выбрать", "Use")) + '</button><button type="button" class="agy-t-btn sec" data-rm="' + esc(it.id) + '"' + (busy ? " disabled" : "") + ">" + esc(T("Удалить", "Remove")) + "</button></div>"
+                : it.kind === "ndk" && it.ndkVer !== "latest" && !((it.ndkVer === "r29" && /^29\./.test(special.ndkActive || "")) || (it.ndkVer === "r27c" && /^27\.2\./.test(special.ndkActive || "")))
+                ? '<div class="agy-t-btns"><button type="button" class="agy-t-btn" data-in="' + esc(it.id) + '"' + (busy ? " disabled" : "") + ">" + esc(T("Выбрать", "Use")) + '</button><button type="button" class="agy-t-btn sec" data-rm="' + esc(it.id) + '"' + (busy ? " disabled" : "") + ">" + esc(T("Удалить", "Remove")) + "</button></div>"
+                : ((it.verify && it.verify.split(",").some(function(v) { return checks[v] && !checks[v].ok; })) ? '<button type="button" class="agy-t-btn" data-in="' + esc(it.id) + '"' + (busy ? " disabled" : "") + ">" + esc(T("Починить", "Repair")) + "</button>" : (it.kind !== "npm" ? '<button type="button" class="agy-t-btn sec" data-rm="' + esc(it.id) + '"' + (busy ? " disabled" : "") + ">" + esc(T("Удалить", "Remove")) + "</button>" : "")))
             : (!inst && av
               ? (it.kind === "gradle" && it.id !== "gradle-auto" && special.gradlecached && special.gradlecached.indexOf(it.id.slice(7)) >= 0
                 ? '<button type="button" class="agy-t-btn sec" data-in="' + esc(it.id) + '"' + (busy ? " disabled" : "") + ">" + esc(T("Переключить", "Switch")) + "</button>"
@@ -1319,6 +1354,13 @@
       if (typeof window.__agyConfirm === "function") window.__agyConfirm(msgClean, doClean);
       else if (confirm(msgClean)) doClean();
     }
+    else if (b.getAttribute("data-java-switch") && !job && !queue.length) {
+      var jv = b.getAttribute("data-java-switch");
+      run("java", jv, T("JDK: переключение на ", "JDK: switching to ") + jv, function () { refreshStatus(); });
+    }
+    else if (act === "verify-android" && !job && !queue.length) {
+      run("verify", "android", T("Проверка Android-цепочки", "Verifying the Android chain"), function () { refreshStatus(); });
+    }
     else if (act === "repairbt") { run("repairbt", "", T("Починка build-tools", "Repairing build-tools")); refreshStatus(); }
     else if (act === "selfheal") { run("selfheal", "", T("Починка окружения", "Repairing environment")); refreshStatus(function (res) { if (String(res.rc) === "0") { checks = {}; saveCache(); run("verify", "all", T("Проверка инструментов", "Verifying tools")); } }); }
     /* AGY-P2-11: предпоказ объёма и подтверждение перед pkg upgrade */
@@ -1401,8 +1443,8 @@
   function modalBox(title, body) {
     closeToolsModal();
     modal = document.createElement("div");
-    modal.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:transparent;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;";
-    modal.innerHTML = '<div data-card style="box-sizing:border-box;background:var(--card, #1c1c1e);color:var(--foreground, #eee);border:1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3)));border-radius:18px;padding:18px;width:min(100%,680px);max-height:88vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--agy-glass-shadow, 0 16px 40px rgba(0,0,0,.5))"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border, rgba(127,127,127,.2))"><strong style="font-size:15px;color:var(--foreground,#eee)">' + esc(title) + '</strong><button type="button" data-modal="close" style="background:transparent;border:none;color:var(--muted-foreground,#888);font-size:18px;line-height:1;cursor:pointer;padding:4px 8px;border-radius:6px">✕</button></div>' + body + '</div>';
+    modal.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:transparent;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;";
+    modal.innerHTML = '<div data-card style="box-sizing:border-box;background:var(--card, #1c1c1e);color:var(--foreground, #eee);border:1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3)));border-radius:18px;padding:18px;width:min(100%,560px);max-height:88vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--agy-glass-shadow, 0 16px 40px rgba(0,0,0,.5))"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border, rgba(127,127,127,.2))"><strong style="font-size:15px;color:var(--foreground,#eee)">' + esc(title) + '</strong><button type="button" data-modal="close" style="background:transparent;border:none;color:var(--muted-foreground,#888);font-size:18px;line-height:1;cursor:pointer;padding:4px 8px;border-radius:6px">✕</button></div>' + body + '</div>';
     document.body.appendChild(modal);
     modal.addEventListener("click", function(e) { if (e.target===modal || e.target.getAttribute("data-modal")==="close") closeToolsModal(); });
     /* AGY-P2-22: пока окно открыто, чат позади не листается вообще */
@@ -2360,7 +2402,7 @@
     var coffee = document.createElement("button");
     coffee.type = "button";
     coffee.textContent = "☕ " + T("Купить кофе", "Buy me a coffee");
-    coffee.style.cssText = "display:inline-flex;align-items:center;justify-content:center;padding:9px 16px;margin:0 0 14px;border:0;border-radius:10px;background:" + ACCENT + ";color:#fff;font-size:13px;font-weight:600;cursor:pointer";
+    coffee.style.cssText = "display:flex;width:100%;box-sizing:border-box;align-items:center;justify-content:center;padding:9px 16px;margin:0 0 14px;border:0;border-radius:10px;background:" + ACCENT + ";color:#fff;font-size:13px;font-weight:600;cursor:pointer";
     coffee.onclick = function () {
       var m = modalBox(T("Поддержать разработку", "Support development"),
         '<p style="color:var(--foreground);line-height:1.45">' +
@@ -2539,7 +2581,7 @@
       var ov = document.createElement("div");
       ov.setAttribute("data-changelog-modal", "");
       ov.setAttribute("data-agy-no-translate", "");
-      ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:transparent;backdrop-filter:none;display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box";
+      ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:transparent;backdrop-filter:none;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box";
       ov.onclick = function (e) { if (e.target === ov) closeChangelog(); };
 
       var sheet = document.createElement("div");
@@ -2869,6 +2911,105 @@
     };
 
     wrap.appendChild(c3);
+
+    /* ── Card 4 (fix28): Диагностика / Debug info ── */
+    var c4 = makeCard();
+    var dbgTitle = document.createElement("div");
+    dbgTitle.style.cssText = "font-size:15px;font-weight:600;color:var(--foreground,#eee);margin-bottom:6px";
+    dbgTitle.textContent = T("Диагностика (Debug info)", "Diagnostics (Debug info)");
+    c4.appendChild(dbgTitle);
+    var dbgDesc = document.createElement("div");
+    dbgDesc.style.cssText = "font-size:12.5px;line-height:1.45;color:#999;margin-bottom:10px";
+    dbgDesc.textContent = T(
+      "Версия сборки, ядро, хэши, плагины и свободное место — без токенов и ключей.",
+      "Build version, core, hashes, plugins and free space — no tokens or keys."
+    );
+    c4.appendChild(dbgDesc);
+    var dbgPre = document.createElement("pre");
+    dbgPre.style.cssText = "display:none;max-height:180px;overflow:auto;padding:10px;border-radius:10px;background:rgba(0,0,0,.28);font-size:11px;line-height:1.4;white-space:pre-wrap;word-break:break-all;margin:0 0 10px";
+    c4.appendChild(dbgPre);
+    var dbgBtn = document.createElement("button");
+    dbgBtn.type = "button";
+    dbgBtn.style.cssText = "width:100%;padding:10px 14px;border-radius:10px;border:none;background:" + ACCENT + ";color:#fff;font-size:13px;font-weight:600;cursor:pointer";
+    dbgBtn.textContent = T("Скопировать debug-сводку", "Copy debug summary");
+    function redactDebugText(s) {
+      return String(s || "")
+        .replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***")
+        .replace(/(token|api[_-]?key|secret|password)=([^&\s"']+)/gi, "$1=***");
+    }
+    function buildClientDebug(serverInfo) {
+      var mode = "gemini";
+      try { mode = localStorage.getItem("agy_core_mode") || (window.__APP_CONFIG__ && window.__APP_CONFIG__.coreMode) || "gemini"; } catch (_) {}
+      var devId = "";
+      try {
+        var rid = window.AgyRemoteAuth && JSON.parse(window.AgyRemoteAuth.getDeviceIdentity() || "{}");
+        if (rid && rid.deviceId) devId = rid.deviceId;
+      } catch (_) {}
+      var ep = "";
+      try { ep = String((window.__AG_ENDPOINTS__ && window.__AG_ENDPOINTS__.enginePort) || ""); } catch (_) {}
+      var obj = Object.assign({
+        appVersion: "3.2.8",
+        locale: (window.__APP_CONFIG__ && window.__APP_CONFIG__.locale) || navigator.language || "",
+        coreMode: mode,
+        enginePort: ep,
+        online: navigator.onLine !== false,
+        deviceId: devId,
+        userAgent: navigator.userAgent || ""
+      }, serverInfo || {});
+      return redactDebugText(JSON.stringify(obj, null, 2));
+    }
+    function finishDebugCopy(text) {
+      dbgPre.textContent = text;
+      dbgPre.style.display = "block";
+      var done = function () {
+        dbgBtn.disabled = false;
+        dbgBtn.textContent = T("Debug-сводка скопирована", "Debug summary copied");
+        setTimeout(function () { dbgBtn.textContent = T("Скопировать debug-сводку", "Copy debug summary"); }, 2400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(function () {
+          try {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            ta.remove();
+          } catch (_) {}
+          done();
+        });
+      } else {
+        done();
+      }
+    }
+    dbgBtn.onclick = function () {
+      dbgBtn.disabled = true;
+      dbgBtn.textContent = T("Собираю…", "Collecting…");
+      var st = window.AgyTools;
+      if (!st || typeof st.start !== "function" || typeof st.read !== "function") {
+        finishDebugCopy(buildClientDebug({}));
+        return;
+      }
+      var id = "";
+      try { id = String(st.start("debuginfo", "") || ""); } catch (_) { id = ""; }
+      if (!id || /^ERR/.test(id)) { finishDebugCopy(buildClientDebug({})); return; }
+      var tries = 0;
+      (function pollDbg() {
+        var r = {};
+        try { r = JSON.parse(st.read(id) || "{}"); } catch (_) {}
+        if (r.rc !== undefined && r.rc !== "") {
+          var sInfo = {};
+          var m = /^@@debuginfo (.+)$/m.exec(String(r.log || ""));
+          if (m) { try { sInfo = JSON.parse(m[1]); } catch (_) {} }
+          finishDebugCopy(buildClientDebug(sInfo));
+          return;
+        }
+        if (++tries > 40) { finishDebugCopy(buildClientDebug({ note: "debuginfo timeout" })); return; }
+        setTimeout(pollDbg, 120);
+      })();
+    };
+    c4.appendChild(dbgBtn);
+    wrap.appendChild(c4);
     hostEl.appendChild(wrap);
   }
   window.__agyAboutMount = openAboutSection;

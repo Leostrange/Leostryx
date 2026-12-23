@@ -285,6 +285,14 @@ def _run_task_worker(task):
         env = os.environ.copy()
         env["PATH"] = f"{PREFIX}/bin:{env.get('PATH', '')}"
         env["HOME"] = HOME
+        env["PREFIX"] = PREFIX
+        env["LD_LIBRARY_PATH"] = f"{PREFIX}/lib"
+        env.setdefault("GRADLE_USER_HOME", os.path.join(HOME, ".gradle"))
+        env.setdefault("ANDROID_HOME", os.path.join(HOME, "android-sdk"))
+        env.setdefault("ANDROID_SDK_ROOT", os.path.join(HOME, "android-sdk"))
+        _env_loader = os.path.join(PREFIX, "etc", "profile.d", "60-agy-android.sh")
+        env["BASH_ENV"] = _env_loader
+        env["ENV"] = _env_loader
         if convo_id:
             env["AGY_CONVERSATION_ID"] = convo_id
         if project:

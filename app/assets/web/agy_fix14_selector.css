@@ -1,0 +1,302 @@
+/* =====================================================================
+   fix14 п.10/11 — model selector (linked from index.html AFTER
+   agy_2412_adapt.css; do not move above it).
+
+   п.10: no model count next to providers; sheet height must not grow
+   when a provider group expands.
+   Root cause of the growth: the mobile menu host div gets an inline
+   height = active panel scrollHeight (ResizeObserver in the bundle),
+   and fix8 in agy_2412_adapt.css set the sheet height:auto (undoing
+   the fixed 58dvh of section 16/17e), so expanding a group grew the
+   whole sheet. Restore a fixed sheet height and let the host/panel
+   flex inside it; the list scrolls in model-selector-scroll-container.
+   ===================================================================== */
+
+/* п.10: hide the "N models" pill in provider group headers
+   (both group renderers in the bundle use this class). */
+.agy-provider-group-count {
+  display: none !important;
+}
+
+/* п.10: fixed sheet height (same 58dvh/460px budget as adapt 17e),
+   independent of how many provider groups are expanded. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"]) {
+  height: min(58dvh, 460px) !important;
+  min-height: min(58dvh, 460px) !important;
+  max-height: min(72dvh, calc(100dvh - 56px)) !important;
+  overflow: hidden !important;
+}
+
+/* Menu host (direct child div of the sheet, not the grabber wrapper):
+   ignore the inline height=scrollHeight the bundle sets on it and
+   flex-fill the fixed sheet instead. Submenu panels are absolutely
+   positioned inside this host, so they inherit the same height. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  > div:not(:has(> [data-testid="bottom-sheet-grabber"])) {
+  height: auto !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+
+/* Panel fills the host; scrolling stays in the inner scroll container,
+   not on the panel/sheet (adapt capped the panel at 460px + overflow
+   auto, which double-scrolls once the sheet height is fixed).
+   fix16 п.3 — ONE scroller, the VNb one. That comment was wrong on
+   the phone: the panel height:100% resolves against the VNb children
+   wrapper (height:auto), so the panel and the inner
+   model-selector-scroll-container both grow to full list height and
+   never scroll internally — but the inner container still has
+   overflow-y:auto + overscroll-behavior:contain, so the WebView
+   claims the touch gesture for it and, at its limit with contain,
+   never chains it to the VNb scroller around it: the custom-model
+   list simply did not scroll. Make the panel/container plain
+   content (overflow visible, natural height) inside the sheet and
+   let the VNb panel scroller (flex-1 overflow-y-auto
+   overscroll-contain, the only such div in the sheet; inactive VNb
+   panels use overflow-hidden) be the single scroller. Desktop
+   popups have no VNb/bottom-sheet: the unscoped rule below keeps
+   their inner container scrolling as before. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  [data-testid="model-selector-panel"] {
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+[data-testid="model-selector-scroll-container"] {
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  [data-testid="model-selector-scroll-container"] {
+  overflow: visible !important;
+  flex: 0 0 auto !important;
+  min-height: 0 !important;
+  overscroll-behavior: auto !important;
+}
+/* GZd wrapper around the scroll container: stop flex-growing it to
+   the host height, it is plain content in the VNb scroller now. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  div:has(> [data-testid="model-selector-scroll-container"]) {
+  flex: 0 0 auto !important;
+  min-height: 0 !important;
+}
+/* Scroll fades were positioned for the inner container; with the
+   whole list as VNb content they would paint a gradient strip at
+   the list top/bottom. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  [data-testid="model-selector-scroll-fade"] {
+  display: none !important;
+}
+/* The single scroller: active VNb panel body. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  div.overflow-y-auto.overscroll-contain {
+  overflow-y: auto !important;
+  overscroll-behavior: contain !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+/* =====================================================================
+   п.11 / fix16 п.3: thinking-mode submenu header.
+   The mobile submenu view renders a sticky header (back chevron +
+   TK title = model name) and the effort list below repeats its own
+   "Режим мышления" header. provider_model_groups.js retitles the
+   sticky header to the thinking label and tags both elements; the
+   duplicate inner header is hidden, leaving only "‹ Режим мышления".
+   fix16: the fix14 transparent rule never painted — adapt.css 18f
+   ([data-testid="bottom-sheet"] div.sticky.top-0.z-10, specificity
+   0-4-1) and 19e set background:var(--background) !important on
+   every sticky stack header, beating the lone
+   [data-agy-thinking-header="1"] attribute (0-1-0), so the strip
+   stayed the theme background — black in the dark theme. The rule
+   below out-specifies 18f/19e (sheet + :has(panel) + sticky classes
+   + tag) and, per the user, paints the header the sheet surface
+   colour slightly darkened via color-mix — theme-adaptive, not
+   black, and opaque so rows do not ghost under the sticky header
+   while scrolling. Scoped to the selector sheet (:has(panel); the
+   panel stays mounted behind the submenu), so the settings stack
+   header keeps its 18f/19e background. The untagged variant covers
+   the frames before the JS retitle/tag runs. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  div.sticky.top-0.z-10[data-agy-thinking-header="1"],
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  div.sticky.top-0.z-10:has(> button[aria-label]) {
+  background: color-mix(in srgb, var(--agy-glass-surface-dense, var(--card, #24273a)) 92%, #000000) !important;
+  background-color: color-mix(in srgb, var(--agy-glass-surface-dense, var(--card, #24273a)) 92%, #000000) !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+[data-agy-thinking-inner="1"] {
+  display: none !important;
+}
+/* CSS-only fallback for the Gemini effort header if the JS tag has
+   not run yet. fix16: the effort header is NOT a direct child of the
+   div after the sticky header (it sits in a flex-col wrapper inside
+   the VNb children wrapper), so the old + div > selector never
+   matched — descendant combinator instead. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  div.sticky.top-0.z-10 + div [data-testid="model-selector-effort-header"] {
+  display: none !important;
+}
+
+/* fix28: flat model + inline effort selector, cache banner & retry */
+.agy-provider-flat-hdr {
+  padding: 8px 10px 3px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+  color: var(--muted-foreground, #94a3b8) !important;
+  user-select: none !important;
+}
+.agy-flat-model-row {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  padding: 4px 6px !important;
+  border-radius: 10px !important;
+}
+.agy-flat-model-row.is-selected {
+  background: color-mix(in srgb, var(--primary, #0b84ff) 12%, transparent) !important;
+}
+.agy-flat-model-main {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+}
+.agy-flat-model-btn {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 32px !important;
+  padding: 4px 6px !important;
+  border: none !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: var(--foreground, #f1f5f9) !important;
+  font-size: 13.5px !important;
+  text-align: left !important;
+  cursor: pointer !important;
+}
+.agy-flat-model-title {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+.agy-flat-check {
+  flex: none !important;
+  color: var(--primary, #0b84ff) !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+}
+.agy-effort-pill-btn {
+  flex: none !important;
+  min-height: 28px !important;
+  padding: 0 9px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.28)) !important;
+  background: rgba(148, 163, 184, 0.12) !important;
+  color: var(--foreground, #e2e8f0) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+}
+.agy-effort-bar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 4px !important;
+  padding: 0 4px 4px 28px !important;
+}
+.agy-effort-chip {
+  min-height: 30px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.28)) !important;
+  background: transparent !important;
+  color: var(--foreground, #e2e8f0) !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+}
+.agy-effort-chip.active {
+  background: var(--primary, #0b84ff) !important;
+  border-color: var(--primary, #0b84ff) !important;
+  color: #ffffff !important;
+}
+.agy-model-cache-banner {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin: 4px 6px 6px !important;
+  padding: 6px 10px !important;
+  border-radius: 9px !important;
+  background: rgba(245, 158, 11, 0.14) !important;
+  border: 1px solid rgba(245, 158, 11, 0.3) !important;
+  font-size: 11.5px !important;
+  color: var(--foreground, #f1f5f9) !important;
+}
+html.light .agy-effort-pill-btn,
+body.light .agy-effort-pill-btn,
+body.theme-light .agy-effort-pill-btn,
+html.light .agy-effort-chip:not(.active),
+body.light .agy-effort-chip:not(.active),
+body.theme-light .agy-effort-chip:not(.active) {
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.2) !important;
+}
+
+/* fix29: compact flat model row override & clearer thinking-effort pill */
+[data-testid="model-selector-panel"] .agy-flat-model-row,
+[data-testid="model-selector-panel"] [data-testid="model-selector-effort-group-row"].agy-flat-model-row,
+[data-testid="model-selector-panel"] [data-testid="model-selector-custom-item"].agy-flat-model-row {
+  padding: 3px 6px !important;
+  min-height: 0 !important;
+  height: auto !important;
+}
+[data-testid="model-selector-panel"] .agy-effort-pill.agy-effort-pill-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  min-height: 28px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  border: 1px solid color-mix(in srgb, var(--primary, #0b84ff) 42%, var(--border, rgba(148, 163, 184, 0.3))) !important;
+  background: color-mix(in srgb, var(--primary, #0b84ff) 14%, transparent) !important;
+  background-color: color-mix(in srgb, var(--primary, #0b84ff) 14%, transparent) !important;
+  color: var(--foreground, #f1f5f9) !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  pointer-events: auto !important;
+  cursor: pointer !important;
+}
+[data-testid="model-selector-panel"] .agy-effort-pill.agy-effort-pill-btn[aria-expanded="true"] {
+  border-color: var(--primary, #0b84ff) !important;
+  background: color-mix(in srgb, var(--primary, #0b84ff) 24%, transparent) !important;
+  background-color: color-mix(in srgb, var(--primary, #0b84ff) 24%, transparent) !important;
+}
+[data-testid="model-selector-panel"] .agy-effort-bar {
+  padding: 4px 6px 6px 28px !important;
+  align-items: center !important;
+}
+.agy-effort-lbl {
+  font-size: 11px !important;
+  color: var(--muted-foreground, #94a3b8) !important;
+  margin-right: 2px !important;
+  align-self: center !important;
+  user-select: none !important;
+}
+html.light [data-testid="model-selector-panel"] .agy-effort-pill.agy-effort-pill-btn,
+body.light [data-testid="model-selector-panel"] .agy-effort-pill.agy-effort-pill-btn,
+body.theme-light [data-testid="model-selector-panel"] .agy-effort-pill.agy-effort-pill-btn {
+  color: #0f172a !important;
+}

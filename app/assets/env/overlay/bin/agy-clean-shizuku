@@ -54,31 +54,21 @@ procs = get_processes()
 if not procs:
     exit(0)
 
-# Check main apps
+# Check main app
+PKG = 'com.agyru.t2'
 main_apps = {}
 for p in procs:
-    if p['name'] in ('dsh.android.client', 'dsh.android.client.SunsetDev'):
-        if p['uid'] not in ('2000', 'shell'):
-            main_apps[p['name']] = p['elapsed']
+    if p['name'] == PKG and p['uid'] not in ('2000', 'shell'):
+        main_apps[PKG] = p['elapsed']
 
 pids_to_kill = []
 
 for p in procs:
-    if p['name'] == 'dsh.android.client:shizuku':
-        if 'dsh.android.client' not in main_apps:
+    if p['name'] == PKG + ':shizuku':
+        if PKG not in main_apps:
             pids_to_kill.append(p['pid'])
-        else:
-            # If main app is running, kill any shizuku started earlier than the app
-            if p['elapsed'] > main_apps['dsh.android.client'] + 60:
-                pids_to_kill.append(p['pid'])
-
-    elif p['name'] == 'dsh.android.client.SunsetDev:shizuku':
-        if 'dsh.android.client.SunsetDev' not in main_apps:
+        elif p['elapsed'] > main_apps[PKG] + 60:
             pids_to_kill.append(p['pid'])
-        else:
-            # If SunsetDev is running, kill any shizuku started earlier than the app
-            if p['elapsed'] > main_apps['dsh.android.client.SunsetDev'] + 60:
-                pids_to_kill.append(p['pid'])
 
 if pids_to_kill:
     pid_str = " ".join(str(p) for p in pids_to_kill)

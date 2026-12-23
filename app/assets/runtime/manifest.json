@@ -5,7 +5,7 @@
     "bin/gnome-open": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
     "bin/google-chrome": "460ddf0ca85b8f80dfd2f68d93952200942005ff47bf1207cf45ca070f8429db",
     "bin/ld-linux-aarch64.so.1": "ca4af7c4022222bb405b0b601d818506ea608a2242f3cce43bd0b56b71f94530",
-    "bin/liblanguage_server.so": "5c3fcdb6c0a155f586385fbd3de72e99de0ef7820a478544b90042286d2af5fd",
+    "bin/liblanguage_server.so": "2639dc5071dbced32ab0cc1bad5c1266dab283ccd7d98c84d4cc766df21b8ce3",
     "bin/libloader.so": "ca4af7c4022222bb405b0b601d818506ea608a2242f3cce43bd0b56b71f94530",
     "bin/open": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
     "bin/open_helper": "c606fed337afc16bd11047acf0aa8d0183e73a83c0bbd79f6f81cc7258537b8d",
@@ -32,8 +32,9 @@
     "seed/AGENTS.md": "b50595fd0b9607c54bda14b7f7d363f564a8b9a5fb784a3d25bcefff626aae7e",
     "seed/antigravity_state.gemini.pbtxt": "2c32aa7eeb7ef52f434dcf89304941099772e4fadcbcbb345d820342fc290183",
     "seed/antigravity_state.pbtxt": "60473fc7675b596375a39e9657ac7304edc1ec645dcb2c7689262922c3d48297",
-    "seed/jetski_state.pbtxt": "60473fc7675b596375a39e9657ac7304edc1ec645dcb2c7689262922c3d48297"
+    "seed/jetski_state.pbtxt": "60473fc7675b596375a39e9657ac7304edc1ec645dcb2c7689262922c3d48297",
+    "bin/agy-browser-mcp.js": "2c0aeac6f176b94fb6d6565328055b2f8f262c41a2e804c5a19614cd41b6a57b"
   },
-  "generated_at": "2026-11-17T06:24:49Z",
+  "generated_at": "2026-12-22T13:44:52Z",
   "schema": 1
 }

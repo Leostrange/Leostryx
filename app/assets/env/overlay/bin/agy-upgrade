@@ -41,19 +41,24 @@ EOF
 }
 
 cmd_backup() {
-    local dest="${1:-$BACKUP_ROOT/backup_$(date +%Y%m%d_%H%M%S).tar.gz}"
+    local include_secrets=0 dest=""
+    for a in "$@"; do
+        if [ "$a" = "--include-secrets" ]; then include_secrets=1; else dest="$a"; fi
+    done
+    [ -n "$dest" ] || dest="$BACKUP_ROOT/backup_$(date +%Y%m%d_%H%M%S).tar.gz"
     echo "============================================================"
     echo "  AGY SAFE BACKUP: Preserving Agent Brain, Skills & Packages"
     echo "============================================================"
     echo "[*] Destination: $dest"
     
-    "$PYTHON_BIN" - << PYEOF
+    "$PYTHON_BIN" - "$dest" "$BACKUP_ROOT" "$include_secrets" <<'PYEOF'
 import os, sys, json, tarfile, time, subprocess, shutil
 
 home = os.environ.get("HOME", "")
 prefix = os.environ.get("PREFIX", "")
-backup_path = "$dest"
-backup_root = "$BACKUP_ROOT"
+backup_path = sys.argv[1]
+backup_root = sys.argv[2]
+include_secrets = (sys.argv[3] == "1")
 os.makedirs(backup_root, exist_ok=True)
 
 print(f"[*] Scanning Home: {home}")
@@ -108,7 +113,14 @@ with tarfile.open(backup_path, "w:gz") as tar:
     gemini_dir = os.path.join(home, ".gemini")
     if os.path.isdir(gemini_dir):
         print("  + Adding ~/.gemini (conversations, brain, skills, rules, config)")
-        tar.add(gemini_dir, arcname=".gemini")
+        def _secret_filter(ti):
+            if include_secrets:
+                return ti
+            bn = os.path.basename(ti.name)
+            if bn in ("mcp_config.json", "plugin-secrets.json") or bn.endswith((".p12", ".key", ".pem", ".bak")):
+                return None
+            return ti
+        tar.add(gemini_dir, arcname=".gemini", filter=_secret_filter)
     
     # 2. User shell configs
     for conf in [".bashrc", ".profile", ".gitconfig", ".bash_history"]:
@@ -148,12 +160,12 @@ cmd_restore() {
     echo "============================================================"
     echo "[*] Source: $src"
 
-    "$PYTHON_BIN" - << PYEOF
+    "$PYTHON_BIN" - "$src" <<'PYEOF'
 import os, sys, json, tarfile, subprocess
 
 home = os.environ.get("HOME", "")
 prefix = os.environ.get("PREFIX", "")
-backup_path = "$src"
+backup_path = sys.argv[1]
 
 print(f"[*] Restoring to: {home}")
 
@@ -235,10 +247,14 @@ cmd_apply() {
 
     if [ "$rish_ok" -eq 1 ]; then
         echo "[*] Shizuku is active! Performing silent in-place upgrade via pm install -r..."
-        if rish -c "pm install -r \"$apk\""; then
+        local _pm_out="" _pm_rc=0
+        _pm_out="$(rish -c "pm install -r $(printf '%q' "$apk")" 2>&1)" || _pm_rc=$?
+        echo "$_pm_out"
+        if [ "$_pm_rc" -eq 0 ] && printf '%s' "$_pm_out" | grep -q "Success"; then
             echo "[OK] APK installed successfully via Shizuku!"
         else
-            echo "[WARN] Shizuku pm install returned non-zero code."
+            echo "[ERROR] Shizuku pm install failed (rc=$_pm_rc)." >&2
+            exit 1
         fi
     else
         echo "[*] Shizuku is not available or server is not running."

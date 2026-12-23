@@ -239,6 +239,13 @@
     },
   ];
 
+  catalog.push({
+    name: "instabox", title: "InstaBox", category: "cloud",
+    tags: ["android", "cloud", "облако", "машины"],
+    desc: T("Официальный MCP для удалённых машин InstaBox. Требуется ключ API; команды выполняются на выбранной машине.", "Official MCP for remote InstaBox machines. Requires an API key."),
+    isBuiltin: true, comp: "remote", keys: { INSTABOX_API_KEY: "" }
+  });
+
   // Active state dictionary populated from config
   var activeServers = {};
 
@@ -544,7 +551,10 @@
       if (filtered.length === 0) {
         html += '<div style="text-align:center; padding: 24px 12px; color: var(--muted-foreground, #888); font-size: 12px;">';
         html += esc(T("Серверы не найдены. Попробуйте изменить поисковый запрос.", "No servers found matching query."));
-        html += '</div>';
+        html += '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;">';
+        if (searchQuery) html += '<button type="button" data-act="clear-search" style="min-height:32px;padding:0 12px;border-radius:8px;border:1px solid rgba(148,163,184,.35);background:transparent;color:inherit;font-size:12px;font-weight:600;cursor:pointer;">' + esc(T("Сбросить поиск", "Clear search")) + '</button>';
+        html += '<button type="button" data-act="refresh-mcp" style="min-height:32px;padding:0 12px;border-radius:8px;border:none;background:#0b84ff;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">' + esc(T("Обновить", "Refresh")) + '</button>';
+        html += '</div></div>';
       } else {
         html += '<div class="agy-mcp-group">';
         filtered.forEach(function (s) {
@@ -576,7 +586,8 @@
               var val = s.keys[k] || "";
               var isSec = /key|token|secret|auth|password/i.test(k);
               var linkInfo = KEY_LINKS[k] || null;
-              if (s.name === "StitchMCP") linkInfo = { url: "https://stitch.withgoogle.com/", label: "stitch.withgoogle.com" };
+              if (s.name === "instabox") linkInfo = { url: "https://dashboard.instabox.sh/", label: "InstaBox API keys" };
+              else if (s.name === "StitchMCP") linkInfo = { url: "https://stitch.withgoogle.com/", label: "stitch.withgoogle.com" };
               else if (!linkInfo && s.name === "exa") linkInfo = KEY_LINKS["EXA_API_KEY"];
               else if (!linkInfo && s.name === "github-mcp-server") linkInfo = KEY_LINKS["GITHUB_PERSONAL_ACCESS_TOKEN"];
               else if (!linkInfo && s.name === "brave-search") linkInfo = KEY_LINKS["BRAVE_API_KEY"];
@@ -600,6 +611,9 @@
             html += '</div>';
           }
 
+          if (s.name === "instabox") {
+            html += '<button class="agy-mcp-btn secondary" data-act="test-instabox" ' + (isBusy ? "disabled" : "") + '>' + esc(T("Проверить подключение", "Test connection")) + '</button>';
+          }
           // Footer for custom servers
           if (!s.isBuiltin) {
             html += '<div class="agy-mcp-card-footer">';
@@ -955,6 +969,8 @@
       return;
     }
 
+    if (act === "clear-search") { searchQuery = ""; render(); return; }
+    if (act === "refresh-mcp") { refreshStatus(); return; }
     if (act === "clear-log") {
       logText = "";
       render();
@@ -1032,6 +1048,13 @@
           refreshStatus();
         });
       }
+      return;
+    }
+
+    if (act === "test-instabox") {
+      logText = T("Проверяю подключение InstaBox...", "Checking InstaBox connection...") + "\n";
+      renderLog();
+      runOp("test-instabox", "", function () { render(); });
       return;
     }
 

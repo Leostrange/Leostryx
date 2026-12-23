@@ -15,6 +15,11 @@ var CONFIG = {
   trigger: '[data-testid="model-selector-trigger"]',
   panel: '[data-testid="model-selector-panel"]',
   effortGroup: '[data-testid="model-selector-effort-group"]',
+  // 2.41.2: the row itself carries this testid; the effort-group span
+  // above is just the label inside it. The picker variant
+  // (model-selector-picker-row + inline model-selector-picker-effort-pill)
+  // already expands on tap natively and must NOT be intercepted.
+  effortGroupRow: '[data-testid="model-selector-effort-group-row"]',
   effortOption: '[data-testid="model-selector-effort-option"]',
   modelItem: '[data-testid="model-selector-item"]',
   menuItemRole: '[role="menuitem"]',
@@ -135,9 +140,25 @@ function openSubmenu(row) {
 /**
  * patches/touch_model_menu/register.js - capture-phase row handlers.
  */
+function rowDisabled(row) {
+  try {
+    return row.getAttribute('aria-disabled') === 'true' ||
+      row.hasAttribute('data-disabled') || row.disabled === true;
+  } catch (_) { return false; }
+}
+
+function isFlatModelRow(row) {
+  if (!row) return false;
+  if (row.classList && row.classList.contains('agy-flat-model-row')) return true;
+  if (row.closest && row.closest('.agy-flat-model-row')) return true;
+  return false;
+}
+
 function makeHandler(row) {
   return function (event) {
     if (event.__agTouchSynthetic) return;
+    if (isFlatModelRow(row)) return;
+    if (rowDisabled(row)) return;
     if (typeof event.button === 'number' && event.button !== 0) return;
     // Cancel the select-default in the capture phase, before React sees it.
     event.preventDefault();
@@ -148,7 +169,7 @@ function makeHandler(row) {
 }
 
 function registerRow(row) {
-  if (!row || row.__agTouchManaged) return false;
+  if (!row || row.__agTouchManaged || isFlatModelRow(row)) return false;
   row.__agTouchManaged = true;
   var handler = makeHandler(row);
   row.addEventListener('pointerdown', handler, true);
@@ -167,17 +188,31 @@ function registerRow(row) {
 var SCAN_DEBOUNCE_MS = 180;
 
 function scan() {
-  var groups = [];
+  var rows = [];
   try {
-    groups = document.querySelectorAll(CONFIG.effortGroup);
+    rows = document.querySelectorAll(CONFIG.effortGroupRow);
   } catch (_) {
-    groups = [];
+    rows = [];
   }
-  state.groups = groups.length;
-  for (var i = 0; i < groups.length; i++) {
-    var group = groups[i];
-    var row = (group.closest && group.closest(CONFIG.menuItemRole)) || group.parentElement || group;
-    registerRow(row);
+  if (!rows.length) {
+    // Older bundle shape: label span inside a [role="menuitem"] row.
+    var groups = [];
+    try {
+      groups = document.querySelectorAll(CONFIG.effortGroup);
+    } catch (_) {
+      groups = [];
+    }
+    state.groups = groups.length;
+    for (var i = 0; i < groups.length; i++) {
+      var group = groups[i];
+      var row = (group.closest && group.closest(CONFIG.menuItemRole)) || group.parentElement || group;
+      if (!isFlatModelRow(group) && !isFlatModelRow(row)) registerRow(row);
+    }
+    return;
+  }
+  state.groups = rows.length;
+  for (var j = 0; j < rows.length; j++) {
+    if (!isFlatModelRow(rows[j])) registerRow(rows[j]);
   }
 }
 
@@ -225,6 +260,7 @@ window.__agTouchModelMenu = {
     try { options = document.querySelectorAll(CONFIG.effortOption).length; } catch (_) {}
     return {
       installed: state.installed,
+      effortGroupRows: document.querySelectorAll(CONFIG.effortGroupRow).length,
       hasTouch: state.hasTouch,
       rows: state.rows,
       groups: groups,

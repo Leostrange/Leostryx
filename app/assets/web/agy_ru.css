@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Geist:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700&family=PT+Root+UI:wght@400;500;700&family=Roboto:wght@400;500;700&family=Ubuntu:wght@400;500;700&display=swap');
 
 /* Antigravity RU — targeted fixes on top of the original 2.4.1 bundle.
    Every rule is scoped to one concrete component; no global containers. */
@@ -64,8 +63,8 @@ html[data-agy-language="ru"] .capitalize {
 
 /* ---- Unified Glass & Theme Variables (Release 3.1.0) -------------------- */
 /* Fallback values. Exact RGBA is set by updateGlassTheme() in agy_ru.js.
-   Dark: theme background at 88%, no accent in the fill.
-   Light: theme background at 82% with a slight accent wash — never mixed
+   Dark: theme background at 96% (fix4 C10; was 88%, text read through menus), no accent in the fill.
+   Light: theme background at 95% (fix4 C10; was 82%) with a slight accent wash — never mixed
    toward black (that reads as a grey film on every light theme). */
 :root,
 html.light,
@@ -73,10 +72,10 @@ html:not(.dark),
 body.theme-light,
 body:not(.dark) {
   --agy-glass-surface: color-mix(in srgb,
-    color-mix(in srgb, var(--background, #ffffff) 94%, var(--primary, #0b84ff)) 82%,
+    color-mix(in srgb, var(--background, #ffffff) 94%, var(--primary, #0b84ff)) 95%,
     transparent);
   --agy-glass-border: color-mix(in srgb, var(--primary, #0b84ff) 25%, rgba(0, 0, 0, 0.14));
-  --agy-glass-shadow: 0 14px 38px -4px rgba(0, 0, 0, 0.14), 0 0 0 1px color-mix(in srgb, var(--primary, #0b84ff) 14%, transparent);
+  --agy-glass-shadow: 0 14px 38px -4px rgba(0, 0, 0, 0.14);
   --agy-glass-item-hover: color-mix(in srgb, var(--primary, #0b84ff) 14%, transparent);
   --agy-glass-item-active: color-mix(in srgb, var(--primary, #0b84ff) 24%, transparent);
   /* Плотная 100% непрозрачная поверхность для выпадающих списков */
@@ -85,27 +84,25 @@ body:not(.dark) {
      дальний — глубину. Базовая --agy-glass-shadow для светлой темы слишком
      мягкая (0.14), из-за неё список визуально сливался со страницей. */
   --agy-glass-shadow-dense: 0 2px 8px rgba(0, 0, 0, 0.16),
-    0 8px 32px rgba(0, 0, 0, 0.12),
-    0 0 0 1px color-mix(in srgb, var(--primary, #0b84ff) 16%, transparent);
+    0 8px 32px rgba(0, 0, 0, 0.12);
   --popover: var(--card, var(--background, #ffffff));
 }
 
-/* Dark theme: ровно фон темы, плотность 88% — чистая прозрачность без blur.
+/* Dark theme: ровно фон темы, плотность 96% (fix4 C10) — чистая прозрачность без blur.
    Акцент в поверхность НЕ подмешивается: оттенок стекла обязан совпадать
    с фоном темы, --primary остаётся в рамке/ховере/тени. */
 .dark,
 html.dark:not(:has(body.theme-light)),
 body.dark,
 body.theme-dark {
-  --agy-glass-surface: color-mix(in srgb, var(--background, #18181c) 88%, transparent);
+  --agy-glass-surface: color-mix(in srgb, color-mix(in srgb, var(--background, #18181c) 84%, #ffffff) 93%, transparent);
   --agy-glass-border: color-mix(in srgb, var(--primary, #a3e635) 26%, rgba(255, 255, 255, 0.14));
-  --agy-glass-shadow: 0 18px 46px -6px rgba(0, 0, 0, 0.52), 0 0 0 1px color-mix(in srgb, var(--primary, #a3e635) 18%, transparent);
+  --agy-glass-shadow: 0 18px 46px -6px rgba(0, 0, 0, 0.52);
   --agy-glass-item-hover: color-mix(in srgb, var(--primary, #a3e635) 15%, transparent);
   --agy-glass-item-active: color-mix(in srgb, var(--primary, #a3e635) 26%, transparent);
-  --agy-glass-surface-dense: var(--card, #18181c);
+  --agy-glass-surface-dense: color-mix(in srgb, color-mix(in srgb, var(--background, #18181c) 78%, #ffffff) 97%, transparent);
   --agy-glass-shadow-dense: 0 2px 10px rgba(0, 0, 0, 0.6),
-    0 10px 36px rgba(0, 0, 0, 0.45),
-    0 0 0 1px color-mix(in srgb, var(--primary, #a3e635) 20%, transparent);
+    0 10px 36px rgba(0, 0, 0, 0.45);
   --popover: var(--card, var(--background, #18181c));
 }
 
@@ -115,16 +112,15 @@ html.light,
 body.light,
 body.theme-light {
   --agy-glass-surface: color-mix(in srgb,
-    color-mix(in srgb, var(--background, #ffffff) 94%, var(--primary, #0b84ff)) 82%,
+    color-mix(in srgb, var(--background, #ffffff) 94%, var(--primary, #0b84ff)) 95%,
     transparent);
   --agy-glass-border: color-mix(in srgb, var(--primary, #0b84ff) 25%, rgba(0, 0, 0, 0.14));
-  --agy-glass-shadow: 0 14px 38px -4px rgba(0, 0, 0, 0.14), 0 0 0 1px color-mix(in srgb, var(--primary, #0b84ff) 14%, transparent);
+  --agy-glass-shadow: 0 14px 38px -4px rgba(0, 0, 0, 0.14);
   --agy-glass-item-hover: color-mix(in srgb, var(--primary, #0b84ff) 14%, transparent);
   --agy-glass-item-active: color-mix(in srgb, var(--primary, #0b84ff) 24%, transparent);
   --agy-glass-surface-dense: #ffffff;
   --agy-glass-shadow-dense: 0 2px 8px rgba(0, 0, 0, 0.16),
-    0 8px 32px rgba(0, 0, 0, 0.12),
-    0 0 0 1px color-mix(in srgb, var(--primary, #0b84ff) 16%, transparent);
+    0 8px 32px rgba(0, 0, 0, 0.12);
   --popover: var(--card, var(--background, #ffffff));
 }
 
@@ -136,7 +132,7 @@ body.theme-light {
 [data-testid="bottom-sheet"] {
   background: var(--agy-glass-surface) !important;
   background-color: var(--agy-glass-surface) !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -226,7 +222,7 @@ html[data-base-ui-scroll-locked] body {
   max-width: min(340px, calc(100vw - 16px)) !important;
   min-width: 0 !important;
   padding: 6px !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   border-radius: 14px !important;
   background: var(--agy-glass-surface) !important;
   background-color: var(--agy-glass-surface) !important;
@@ -289,7 +285,7 @@ html[data-base-ui-scroll-locked] body {
   background: var(--agy-glass-surface) !important;
   background-color: var(--agy-glass-surface) !important;
   border-radius: 12px !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -368,7 +364,7 @@ html[data-base-ui-scroll-locked] body {
   background: var(--agy-glass-surface) !important;
   background-color: var(--agy-glass-surface) !important;
   border-radius: 12px !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -403,7 +399,7 @@ html[data-base-ui-scroll-locked] body {
   background: var(--agy-glass-surface) !important;
   background-color: var(--agy-glass-surface) !important;
   border-radius: 16px !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -416,7 +412,7 @@ html[data-base-ui-scroll-locked] body {
   background: var(--agy-glass-surface) !important;
   background-color: var(--agy-glass-surface) !important;
   border-radius: 8px !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -437,7 +433,7 @@ html[data-base-ui-scroll-locked] body {
 }
 .agy-providers .agy-pv-card {
   background: var(--agy-glass-surface) !important;
-  border: 1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3))) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -445,7 +441,7 @@ html[data-base-ui-scroll-locked] body {
 .agy-providers .agy-pv-ddlist {
   background: var(--agy-glass-surface) !important;
   background-color: var(--agy-glass-surface) !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -477,7 +473,7 @@ html[data-base-ui-scroll-locked] body {
   #agy-subagents-popover,
   #typeahead-menu,
   #agy-font-dropdown
-) :is(div, ul, section, header, nav, main, footer, span, td):not([data-testid="in-tab-sidebar-overlay"]):not([role="menu"]):not([role="menuitem"]):not([role="option"]):not([role="menuitemradio"]):not([role="menuitemcheckbox"]):not([data-testid="model-selector-item"]):not([class*="badge"]):not([class*="tag"]):not([data-active="true"]):not(.agy-pv-opt):not(.agy-pv-ddlist):not(.agy-compact-ddlist):not(.agy-themed-menu):not(.agy-t-bar):not([class*="bg-"] > button):not(button):not([style*="background"]):not([style*="background-color"]):not([data-color]):not([data-color-value]):not(.color-swatch):not([class*="swatch"]):not([class*="picker"]) {
+) :is(div, ul, section, header, nav, main, footer, span, td):not([data-testid="in-tab-sidebar-overlay"]):not([role="menu"]):not([role="menuitem"]):not([role="option"]):not([role="menuitemradio"]):not([role="menuitemcheckbox"]):not([data-testid="model-selector-item"]):not([class*="badge"]):not([class*="tag"]):not([data-active="true"]):not(.agy-pv-opt):not(.agy-pv-ddlist):not(.agy-compact-ddlist):not(.agy-themed-menu):not(.agy-t-bar):not([class*="bg-"] > button):not(button):not([style*="background"]):not([style*="background-color"]):not([data-color]):not([data-color-value]):not(.color-swatch):not([class*="swatch"]):not([class*="picker"]):not([data-agy-color-picker]):not([data-agy-color-picker] *):not([data-agy-cp-sv]):not([data-agy-cp-sv] *):not([data-agy-cp-hue]):not([data-agy-cp-hue] *) {
   background-color: transparent !important;
   background: transparent !important;
   backdrop-filter: none !important;
@@ -551,9 +547,9 @@ html[data-base-ui-scroll-locked] body {
 
 /* Native Model Selector Bottom Sheet Glass Style */
 [data-testid="bottom-sheet"]:has([data-testid*="model-selector"]) {
-  background: var(--agy-glass-surface) !important;
-  background-color: var(--agy-glass-surface) !important;
-  border-top: 1px solid var(--agy-glass-border) !important;
+  background: var(--background, #18181c) !important;
+  background-color: var(--background, #18181c) !important;
+  border-top: none !important;
   border-radius: 18px 18px 0 0 !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -570,7 +566,7 @@ html[data-base-ui-scroll-locked] body {
 
 [data-testid="model-selector-panel"] [data-testid="model-selector-item"] {
   border-radius: 8px !important;
-  padding: 8px 10px !important;
+  padding: 7px 10px !important;
   transition: background-color 100ms ease !important;
 }
 
@@ -587,7 +583,7 @@ html[data-base-ui-scroll-locked] body {
 .z-\[6000\] .agy-narrow-menu {
   min-width: 148px !important;
   width: max-content !important;
-  max-width: 210px !important;
+  max-width: min(210px, calc(100vw - 16px)) !important;
 }
 
 /* Attachments: горизонтальная лента с прокруткой (до 10 файлов) строго в панели вложений */
@@ -768,7 +764,7 @@ html[data-base-ui-scroll-locked] body {
   background: var(--agy-glass-surface, rgba(25, 25, 25, 0.94)) !important;
   backdrop-filter: blur(20px) !important;
   -webkit-backdrop-filter: blur(20px) !important;
-  border: 1px solid var(--agy-glass-border, rgba(255, 255, 255, 0.12)) !important;
+  border: none !important;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45) !important;
   padding: 4px !important;
   overflow: hidden !important;
@@ -840,7 +836,7 @@ div[data-radix-popper-content-wrapper] .border-border.w-max {
   background-color: var(--agy-glass-surface) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow) !important;
   padding: 4px !important;
 }
@@ -877,8 +873,9 @@ div[data-radix-popper-content-wrapper] .border-border.w-max button:hover {
 #agy-shield {
   position: fixed; z-index: 6100; overflow-y: auto; overscroll-behavior: contain;
   padding: 4px; border-radius: 14px;
-  border: 1px solid var(--agy-glass-border) !important;
-  background: var(--agy-glass-surface) !important;
+  border: none !important;
+  background: color-mix(in srgb, var(--background, #18181c) 95%, transparent) !important;
+  background-color: color-mix(in srgb, var(--background, #18181c) 95%, transparent) !important;
   color: var(--foreground);
   box-shadow: var(--agy-glass-shadow) !important;
   font-size: 13px; line-height: 1.25;
@@ -924,7 +921,7 @@ div[data-radix-popper-content-wrapper] .border-border.w-max button:hover {
 #agy-ctx-popup {
   position: fixed; z-index: 6100; overflow-y: auto; overscroll-behavior: contain;
   padding: 10px 12px; border-radius: 14px;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   background: var(--agy-menu-bg, var(--agy-glass-surface-opaque, var(--card, #1e1e22))) !important;
   background-color: var(--agy-menu-bg, var(--agy-glass-surface-opaque, var(--card, #1e1e22))) !important;
   opacity: 1 !important;
@@ -936,8 +933,8 @@ div[data-radix-popper-content-wrapper] .border-border.w-max button:hover {
 html.light #agy-ctx-popup,
 body.theme-light #agy-ctx-popup,
 body.light #agy-ctx-popup {
-  background: var(--agy-glass-surface, color-mix(in srgb, #ffffff 88%, transparent)) !important;
-  background-color: var(--agy-glass-surface, color-mix(in srgb, #ffffff 88%, transparent)) !important;
+  background: rgba(250, 249, 245, 0.96) !important;
+  background-color: rgba(250, 249, 245, 0.96) !important;
 }
 .agy-ctx-card {
   display: flex; flex-direction: column; gap: 10px; width: 100%;
@@ -1201,10 +1198,13 @@ body.light #agy-ctx-popup {
 .agy-tools button:disabled { opacity: .45; cursor: default; }
 .agy-tools .agy-t-btn { background: var(--primary, #0b84ff); color: var(--primary-foreground, #fff); white-space: nowrap; flex-shrink: 0; }
 .agy-tools .agy-t-btn.sec { background: color-mix(in srgb, var(--foreground, #888) 10%, transparent); color: inherit; }
+.agy-tools .agy-t-btns { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; flex-shrink: 0; align-items: stretch; }
+.agy-tools .agy-t-btns .agy-t-btn { text-align: center; padding: 5px 10px; }
+.agy-tools .agy-t-row > .agy-t-btn { align-self: flex-end; padding: 5px 10px; }
 .agy-tools .agy-t-sec { margin: 20px 0 10px; font-weight: 600; font-size: 14px; }
-.agy-tools .agy-t-group, .agy-tools .agy-t-card { border: 1px solid var(--border, rgba(127,127,127,.3)); border-radius: 12px; }
+.agy-tools .agy-t-group, .agy-tools .agy-t-card { border: 1px solid var(--border, rgba(127,127,127,.3)); border-radius: 12px; content-visibility: auto; contain-intrinsic-size: auto 72px; }
 .agy-tools .agy-t-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; }
-.agy-tools .agy-t-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; }
+.agy-tools .agy-t-row { display: flex; align-items: stretch; gap: 10px; padding: 10px 12px; contain: layout style; }
 .agy-tools .agy-t-row + .agy-t-row { border-top: 1px solid var(--border, rgba(127,127,127,.3)); }
 .agy-tools .agy-t-chk { padding-top: 2px; }
 .agy-tools .agy-t-main { flex: 1 1 auto; min-width: 0; }
@@ -1217,22 +1217,13 @@ body.light #agy-ctx-popup {
 .agy-tools .agy-t-check { font-size: 11.5px; margin-top: 3px; font-family: ui-monospace, monospace; word-break: break-all; }
 .agy-tools .agy-t-check.ok { color: #1f9d55; } .agy-tools .agy-t-check.bad { color: #d64545; }
 .agy-tools .agy-t-warn { margin: 10px 0; padding: 8px 10px; border-radius: 8px; background: rgba(214,69,69,.14); color: #d64545; }
-.agy-tools .agy-t-bar { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 0 6px; margin-top: 12px; background: var(--background); }
-.agy-tools .agy-t-bar {
-  z-index: 5;
-  padding: 10px 8px 8px;
-  border: 1px solid var(--agy-glass-border, var(--border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--agy-glass-surface-opaque, #24273a) 96%, transparent) !important;
-  box-shadow: var(--agy-glass-shadow);
-  isolation: isolate;
-}
+.agy-tools .agy-t-bar { display: flex; gap: 8px; padding: 12px 0 6px; margin-top: 12px; background: transparent; border: 0; box-shadow: none; }
 .agy-tools .agy-t-bar button[data-act="install-sel"]:disabled {
-  opacity: 1 !important;
+  opacity: .5 !important;
   cursor: default;
   color: var(--muted-foreground, #888) !important;
-  background: color-mix(in srgb, var(--agy-glass-surface-opaque, #24273a) 96%, transparent) !important;
-  border: 1px solid var(--agy-glass-border, var(--border)) !important;
+  background: color-mix(in srgb, var(--foreground, #888) 12%, transparent) !important;
+  border: 0 !important;
 }
 .agy-tools .agy-t-status { font-size: 12.5px; margin: 4px 0; }
 .agy-tools .agy-t-log { max-height: 40vh; overflow: auto; margin: 6px 0 0; padding: 8px; border-radius: 8px; font-size: 11px; line-height: 1.35;
@@ -1298,7 +1289,7 @@ body.light #agy-ctx-popup {
   color: var(--foreground); cursor: pointer; box-sizing: border-box; text-align: left; }
 .agy-providers .agy-pv-ddcar { opacity: .6; font-size: 11px; transition: transform .15s; }
 .agy-providers .agy-pv-dd.open .agy-pv-ddcar { transform: rotate(180deg); }
-.agy-providers .agy-pv-ddlist { margin-top: 4px; border: 1px solid var(--border, rgba(127,127,127,.3)); border-radius: 10px;
+.agy-providers .agy-pv-ddlist { margin-top: 4px; border: none; border-radius: 10px;
   overflow: hidden; background: var(--popover, var(--background, #1b1b1d)); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
 .agy-providers .agy-pv-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 10px 12px; font-size: 13px; cursor: pointer; color: var(--foreground); }
@@ -1412,7 +1403,7 @@ body.light #agy-ctx-popup {
   min-width: 100% !important;
   max-width: 100% !important;
   box-sizing: border-box !important;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.22)) !important;
+  border: none !important;
   border-radius: 10px !important;
   overflow: hidden !important;
   background: #18181b !important;
@@ -1422,7 +1413,7 @@ body.light #agy-ctx-popup {
 html.light .agy-providers .agy-compact-ddlist {
   background: #f4f4f5 !important;
   background-color: #f4f4f5 !important;
-  border-color: rgba(0, 0, 0, 0.18) !important;
+  border: none !important;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.25) !important;
 }
 .agy-providers .agy-compact-ddlist-title {
@@ -1734,7 +1725,7 @@ html.light .agy-providers .agy-compact-ddlist {
   background: var(--card, var(--background, #24273a));
   background: var(--card, var(--background, #24273a)) !important;
   color: var(--foreground);
-  border: 1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3))); padding: 18px; box-sizing: border-box;
+  border: none; padding: 18px; box-sizing: border-box;
   box-shadow: var(--agy-glass-shadow, 0 16px 36px rgba(0,0,0,.5)); display: flex; flex-direction: column; gap: 12px;
 }
 .agy-mcp-modal-title { font-size: 15px; font-weight: 600; color: var(--foreground); }
@@ -1925,7 +1916,7 @@ html.light .agy-providers .agy-compact-ddlist {
   background: var(--card, var(--background, #24273a));
   background: var(--card, var(--background, #24273a)) !important;
   color: var(--foreground);
-  border: 1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3)));
+  border: none;
   padding: 18px; box-sizing: border-box;
   box-shadow: var(--agy-glass-shadow, 0 16px 36px rgba(0,0,0,.5));
   backdrop-filter: none;
@@ -2047,16 +2038,16 @@ html.light .agy-providers .agy-compact-ddlist {
 [data-radix-popper-content-wrapper]:has(.h-32) > * {
   background: var(--card, var(--background, #1e1e20)) !important;
   background-color: var(--card, var(--background, #1e1e20)) !important;
-  border: 1px solid var(--border, rgba(128, 128, 128, 0.25)) !important;
+  border: none !important;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45) !important;
   border-radius: 12px !important;
 }
-.h-32 > div:nth-child(1) {
+[data-radix-popper-content-wrapper] .h-32 > div:nth-child(1) {
   background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0)) !important;
   opacity: 1 !important;
   pointer-events: none !important;
 }
-.h-32 > div:nth-child(2) {
+[data-radix-popper-content-wrapper] .h-32 > div:nth-child(2) {
   background: linear-gradient(to bottom, transparent, #000000) !important;
   opacity: 1 !important;
   pointer-events: none !important;
@@ -2080,11 +2071,11 @@ html.light .agy-providers .agy-compact-ddlist {
 
 /* F2: 100% Opaque Preset Dropdown */
 :is([data-select-popup], .z-\[6000\] > div, [class*="animate-slideIn"]) {
-  background: var(--card, #18181c) !important;
-  background-color: var(--card, #18181c) !important;
+  background: var(--agy-glass-surface-dense, rgba(38, 40, 52, 0.97)) !important;
+  background-color: var(--agy-glass-surface-dense, rgba(38, 40, 52, 0.97)) !important;
   opacity: 1 !important;
   isolation: isolate !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow-dense) !important;
 }
 
@@ -2100,17 +2091,17 @@ html.light .agy-providers .agy-compact-ddlist {
 html.light :is([data-select-popup], .z-\[6000\] > div, [class*="animate-slideIn"]),
 body.theme-light :is([data-select-popup], .z-\[6000\] > div, [class*="animate-slideIn"]),
 body.light :is([data-select-popup], .z-\[6000\] > div, [class*="animate-slideIn"]) {
-  background: #ffffff !important;
-  background-color: #ffffff !important;
+  background: var(--agy-glass-surface-dense, rgba(255, 255, 255, 0.97)) !important;
+  background-color: var(--agy-glass-surface-dense, rgba(255, 255, 255, 0.97)) !important;
   opacity: 1 !important;
   isolation: isolate !important;
 }
 
-/* OLED Theme: 100% Opaque Pure Black */
+/* OLED Theme: near-black, slightly transparent (fix5 F6) */
 html.theme-oled :is([data-select-popup], .z-\[6000\] > div, [class*="animate-slideIn"]),
 body.theme-oled :is([data-select-popup], .z-\[6000\] > div, [class*="animate-slideIn"]) {
-  background: #000000 !important;
-  background-color: #000000 !important;
+  background: rgba(10, 10, 12, 0.97) !important;
+  background-color: rgba(10, 10, 12, 0.97) !important;
   opacity: 1 !important;
   isolation: isolate !important;
 }
@@ -2121,7 +2112,7 @@ body.theme-oled :is([data-select-popup], .z-\[6000\] > div, [class*="animate-sli
      Ширина по содержимому, чтобы иконки и текст не обрезались. */
   background: var(--agy-glass-surface) !important;
   background-color: var(--agy-glass-surface) !important;
-  border: 1px solid var(--agy-glass-border) !important;
+  border: none !important;
   box-shadow: var(--agy-glass-shadow) !important;
   border-radius: 14px !important;
   backdrop-filter: none !important;
@@ -2138,8 +2129,8 @@ body.theme-oled :is([data-select-popup], .z-\[6000\] > div, [class*="animate-sli
   display: flex !important;
   align-items: center !important;
   gap: 10px !important;
-  min-height: 40px !important;
-  padding: 8px 12px !important;
+  min-height: 36px !important;
+  padding: 6px 10px !important;
   border-radius: 10px !important;
   font-size: 14px !important;
   line-height: 1.2 !important;
@@ -2379,7 +2370,7 @@ html.light .agy-providers .agy-pv-row .agy-pv-btn {
   max-height: 80vh;
   overflow-y: auto;
   padding: 16px;
-  border: 1px solid var(--border, rgba(127,127,127,.35));
+  border: none;
   border-radius: 16px;
   background: var(--card, var(--background, #24273a));
   color: var(--foreground);
@@ -2390,7 +2381,7 @@ html.light .agy-providers .agy-pv-row .agy-pv-btn {
   width: 100%;
   margin: 4px 0;
   padding: 10px 12px;
-  border: 1px solid var(--border, rgba(127,127,127,.35));
+  border: none;
   border-radius: 8px;
   background: color-mix(in srgb, var(--foreground) 8%, var(--background));
   color: var(--foreground);
@@ -2432,7 +2423,7 @@ html.light .agy-providers .agy-pv-row .agy-pv-btn {
     padding: 4px;
     background: var(--leostryx-select-surface);
     color: var(--foreground);
-    border: 1px solid var(--agy-glass-border, var(--border));
+    border: none;
     border-radius: 10px;
     box-shadow: var(--agy-glass-shadow);
   }

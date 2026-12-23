@@ -1,0 +1,3088 @@
+/* Leostryx 2.41.2 UI adaptation: 3.2.8-style popups & dropdowns
+   Only the model selector and the Settings window stay as bottom sheets.
+   Every other menu, select dropdown, popover and action panel renders as an
+   anchored compact glass popup, matching Leostryx 3.2.8. */
+
+/* 0. 3.2.6 rule: clean transparency, NO blur — with ONE exception, the
+      slash typeahead (#typeahead-menu.agy-typeahead, blur 20px, section 2d).
+      The old global `* { backdrop-filter:none }` also killed that exception,
+      so blur is now removed target-by-target: every popup surface below sets
+      backdrop-filter:none itself, and the known frosted-glass classes from
+      compiled_tailwind.css are re-killed here with matching specificity
+      (this file loads last, equal-specificity ties resolve in our favour). */
+body[data-agy-theme] .surface-glass,
+body[data-agy-theme] .agy-fastpick.surface-glass,
+body[data-agy-theme] .quick-input-widget.surface-glass,
+body[data-agy-theme] .surface-composer > .surface-composer-card,
+.home-greeting-title.home-greeting-frosted {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* 1. No dimming, no blur: every overlay scrim stays fully transparent
+      (3.2.8 "чистая прозрачность") - the page behind an open overlay is
+      never darkened or frosted. Covers Base UI backdrops plus the
+      scrim divs main.js renders with plain utility classes:
+      - mobile layer-jump (bg-black/45), sidebar popover (bg-black/40)
+      - in-tab sidebar (data-testid=in-tab-sidebar-scrim, bg-black/30)
+      - side-panel popover scrim (bg-black/25 z-[5999])
+      - nav-drawer scrim (bg-black/45 z-40) */
+[data-testid="bottom-sheet-backdrop"],
+[data-testid="modal-backdrop"],
+[data-testid="mobile-layer-jump-backdrop"],
+[data-testid="sidebar-popover-backdrop"],
+[data-testid="overview-panel-overlay-backdrop"],
+[data-testid$="-backdrop"],
+[data-testid$="-scrim"],
+.aux-drawer-backdrop,
+[data-base-ui-backdrop],
+div[class~="bg-black/25"][class~="z-[5999]"],
+div[class~="bg-black/45"][class~="z-40"],
+div[class~="bg-overlay-default"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 2. 3.2.8 compact surface for anchored popups, menus and dropdowns:
+      clean theme transparency (88% dark / 82% light), NEVER blurred or
+      darkened. Never applies inside sheets. */
+:is(
+  .agy-overlay,
+  [role="menu"],
+  [data-select-popup],
+  [data-popover-popup]:not([data-agy-color-picker]):not(:has([data-agy-color-picker])),
+  [data-chat-mention-menu],
+  [data-testid="chat-mention-menu"],
+  [data-mention-menu],
+  [data-testid="browser-autocomplete-dropdown"]
+):not([data-testid="bottom-sheet"] *) {
+  background: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  background-color: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: none !important;
+  border-radius: 12px !important;
+  box-shadow: var(--agy-glass-shadow, 0 18px 48px rgba(0, 0, 0, 0.55)) !important;
+  animation: none !important;
+  transform: none !important;
+  transition: opacity 120ms ease-out !important;
+}
+
+/* 2b. Menus & select lists: 3.2.8 compact padding, widths and scroll bounds */
+:is(
+  .agy-overlay[role="menu"],
+  [role="menu"],
+  [data-select-popup],
+  [data-testid="context-menu-popup"],
+  [data-testid="context-menu-submenu-popup"]
+):not([data-testid="bottom-sheet"] *) {
+  padding: 6px !important;
+  /* 3.2.6: width follows content (native !w-56/w-72 classes must not widen
+     the menu), capped at 340px. Select lists keep anchor width (below). */
+  width: max-content !important;
+  min-width: 0 !important;
+  max-width: min(340px, calc(100vw - 16px)) !important;
+  max-height: min(75dvh, calc(100dvh - 24px)) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  animation: none !important;
+  transition: none !important;
+}
+:is(
+  .agy-overlay[role="menu"],
+  [role="menu"],
+  [data-select-popup],
+  [data-testid="context-menu-popup"],
+  [data-testid="context-menu-submenu-popup"]
+):not([data-testid="bottom-sheet"] *)::-webkit-scrollbar {
+  display: none;
+}
+
+/* Select list: no outline — theme surface + shadow only. Width always matches
+   the trigger button/block (--anchor-width). Described ("wide") lists are
+   upgraded to block width and kept on-screen by tagSelectPopups() in
+   agy_2412_popups.js. */
+:is([data-select-popup]):not([data-testid="bottom-sheet"] *) {
+  border: none !important;
+}
+[data-select-popup] {
+  background: var(--agy-glass-surface-dense, rgba(38, 40, 52, 0.97)) !important;
+  background-color: var(--agy-glass-surface-dense, rgba(38, 40, 52, 0.97)) !important;
+  border: none !important;
+  border-radius: 12px !important;
+  padding: 4px !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
+  box-sizing: border-box !important;
+}
+html.light [data-select-popup],
+body.theme-light [data-select-popup],
+body.light [data-select-popup] {
+  background: var(--agy-glass-surface-dense, rgba(255, 255, 255, 0.97)) !important;
+  background-color: var(--agy-glass-surface-dense, rgba(255, 255, 255, 0.97)) !important;
+  border: none !important;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14) !important;
+}
+[data-select-popup]:not([data-agy-wide="1"]),
+[data-select-popup][data-agy-wide="1"] {
+  /* Width = trigger/block width; described lists are widened to the settings
+     block by inline !important width from tagSelectPopups() (inline wins). */
+  width: var(--anchor-width) !important;
+  min-width: var(--anchor-width) !important;
+  max-width: min(var(--anchor-width), calc(100vw - 16px)) !important;
+}
+/* Described options wrap instead of truncating once the list is widened. */
+[data-select-popup][data-agy-wide="1"] [role="option"] * {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}
+[data-select-popup] [role="listbox"],
+[data-select-popup] > div {
+  padding: 0 !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  max-height: min(320px, 60dvh) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+
+/* Popovers: keep their own content padding/width classes, just bound to viewport */
+[data-popover-popup]:not([data-testid="bottom-sheet"] *) {
+  max-width: calc(100vw - 16px) !important;
+  max-height: min(82dvh, calc(100dvh - 24px)) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+
+/* 3. 3.2.8 compact touch-friendly rows inside menus / selects / popovers */
+:is(
+  .agy-overlay,
+  [role="menu"],
+  [data-select-popup],
+  [data-popover-popup],
+  [data-chat-mention-menu],
+  [data-testid="chat-mention-menu"],
+  [data-mention-menu],
+  [data-testid="browser-autocomplete-dropdown"]
+):not([data-testid="bottom-sheet"] *) :is(
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="option"],
+  .agy-overlay-item
+) {
+  min-height: 0 !important;
+  height: auto !important;
+  padding: 7px 10px !important;
+  border-radius: 8px !important;
+  font-size: 13.5px !important;
+  line-height: 1.25 !important;
+  gap: 10px !important;
+  border-bottom: none !important;
+}
+:is(
+  .agy-overlay,
+  [role="menu"],
+  [data-select-popup],
+  [data-popover-popup],
+  [data-chat-mention-menu],
+  [data-testid="chat-mention-menu"],
+  [data-mention-menu],
+  [data-testid="browser-autocomplete-dropdown"]
+):not([data-testid="bottom-sheet"] *) :is(
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="option"],
+  .agy-overlay-item
+) svg {
+  width: 16px !important;
+  height: 16px !important;
+  flex-shrink: 0;
+}
+
+/* 3b. 3.2.8 tight menus: short labels get compact 13px / 6px rows and narrow width */
+.agy-2412-tight:not([data-testid="bottom-sheet"] *) {
+  width: max-content !important;
+  min-width: 124px !important;
+  max-width: min(200px, calc(100vw - 16px)) !important;
+}
+.agy-2412-tight:not([data-testid="bottom-sheet"] *) :is(
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"]
+) {
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+}
+
+/* 2c. Settings & model-selector bottom sheets keep their native sheet geometry.
+      Surface is the dense settings card (3.2.6: 0.96; sheet taken fully
+      opaque, at 0.96 page text still ghosted through), NOT the 88%/82%
+      popup glass — at 88% the page text behind the sheet stays readable
+      and fights the settings text (visual check 2026-12-20). Anchored
+      popups/menus above keep the 88%/82% glass. */
+[data-testid="bottom-sheet"] {
+  background: var(--background, #181a22) !important;
+  background-color: var(--background, #181a22) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: var(--agy-glass-shadow, 0 18px 48px rgba(0, 0, 0, 0.55)) !important;
+}
+
+/* Light theme surface overrides */
+html.light :is(.agy-overlay, [role="menu"], [data-select-popup], [data-popover-popup], [data-chat-mention-menu], [data-testid="chat-mention-menu"], [data-mention-menu], [data-testid="browser-autocomplete-dropdown"]):not([data-testid="bottom-sheet"] *),
+body.theme-light :is(.agy-overlay, [role="menu"], [data-select-popup], [data-popover-popup], [data-chat-mention-menu], [data-testid="chat-mention-menu"], [data-mention-menu], [data-testid="browser-autocomplete-dropdown"]):not([data-testid="bottom-sheet"] *),
+body.light :is(.agy-overlay, [role="menu"], [data-select-popup], [data-popover-popup], [data-chat-mention-menu], [data-testid="chat-mention-menu"], [data-mention-menu], [data-testid="browser-autocomplete-dropdown"]):not([data-testid="bottom-sheet"] *) {
+  background: var(--agy-glass-surface, var(--background, #ffffff)) !important;
+  background-color: var(--agy-glass-surface, var(--background, #ffffff)) !important;
+  border: none !important;
+  box-shadow: var(--agy-glass-shadow, 0 16px 40px rgba(0, 0, 0, 0.18)) !important;
+}
+html.light [data-testid="bottom-sheet"],
+body.theme-light [data-testid="bottom-sheet"],
+body.light [data-testid="bottom-sheet"] {
+  background: var(--background, #ffffff) !important;
+  background-color: var(--background, #ffffff) !important;
+  border: none !important;
+  box-shadow: var(--agy-glass-shadow, 0 16px 40px rgba(0, 0, 0, 0.18)) !important;
+}
+
+/* 2d. Slash / mention typeahead: the ONLY blurred surface in 3.2.6
+      (agy_ru.css:764-830) — blur 20px, max 440px, radius 14, padding 4. */
+#typeahead-menu.agy-typeahead,
+#typeahead-menu {
+  background: var(--agy-glass-surface, rgba(25, 25, 25, 0.94)) !important;
+  background-color: var(--agy-glass-surface, rgba(25, 25, 25, 0.94)) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  backdrop-filter: blur(20px) !important;
+  border: none !important;
+  border-radius: 14px !important;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45) !important;
+  padding: 4px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: min(440px, calc(100vw - 16px)) !important;
+  overflow: hidden !important;
+}
+#typeahead-menu.agy-typeahead ul {
+  padding: 0 !important;
+  margin: 0 !important;
+  list-style: none !important;
+  max-height: min(42vh, 320px) !important;
+  overflow-y: auto !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+#typeahead-menu.agy-typeahead li,
+#typeahead-menu.agy-typeahead [role="option"] {
+  min-height: 0 !important;
+  padding: 5px 10px !important;
+  font-size: 12.5px !important;
+  line-height: 1.35 !important;
+  border-radius: 8px !important;
+}
+#typeahead-menu [data-testid="menu-option-trailing-label"] {
+  display: none !important;
+}
+#typeahead-menu [data-testid="menu-option-description"] {
+  font-size: 11.5px !important;
+  line-height: 1.3 !important;
+  opacity: 0.75 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* 4. Ensure titlebar buttons are always clickable on Android WebView */
+[data-testid="mobile-title-bar"] button,
+[data-testid="pane-titlebar-toolbar"] button,
+[data-testid="sidebar-toggle"],
+[data-testid="toggle-aux-sidebar"],
+[data-testid="sidebar-search-button"] {
+  -webkit-app-region: no-drag !important;
+  app-region: no-drag !important;
+  pointer-events: auto !important;
+  position: relative;
+  z-index: 20;
+}
+
+/* 5. Completely hide Google's built-in font family & font size controls (replaced by agy_brand.js + agy_scale.js) */
+#appearance-font,
+#appearance-font-size {
+  display: none !important;
+}
+
+/* 6. Full-screen Artifacts window on mobile (matching 3.2.8 UX, leaving model-selector untouched) */
+[data-testid="bottom-sheet"]:has([data-testid="aux-pane-floating-composer-status"]),
+[data-testid="bottom-sheet"]:has(.xterm),
+[data-testid="bottom-sheet"]:has([data-testid="aux-pane"]) {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  border-radius: 0 !important;
+  border: none !important;
+  margin: 0 !important;
+}
+
+/* 7. 3.2.8-style switch & language selector in Appearance */
+.agy-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
+  padding: 2px;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+  flex-shrink: 0;
+}
+.agy-switch[aria-checked="true"] {
+  background: var(--primary, #7c5cff);
+  border-color: var(--primary, #7c5cff);
+}
+.agy-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transform: translateX(0);
+  transition: transform 0.18s ease;
+}
+.agy-switch[aria-checked="true"] .agy-switch-thumb {
+  transform: translateX(20px);
+}
+/* 7b. Interface language: the anchored xU dropdown trigger matched to the card. */
+.agy-desktop-lang-host .agy-select-trigger {
+  background: color-mix(in srgb, var(--card, #1e2029) 96%, transparent);
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-size: 13.5px;
+  text-transform: none;
+  cursor: pointer;
+}
+/* 7c. Compact anchored dropdown used instead of native <select> system dialogs. */
+.agy-sel {
+  position: relative;
+}
+.agy-sel-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card, #1e2029) 96%, transparent);
+  color: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.agy-sel-cur {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agy-sel-chev {
+  opacity: 0.7;
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.agy-sel-list {
+  display: none;
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: rgba(22, 24, 34, 0.98);
+  border: none;
+  border-radius: 12px;
+  padding: 4px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  max-height: 46vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.agy-sel.open .agy-sel-list {
+  display: block;
+}
+.agy-sel-opt {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.agy-sel-opt:hover,
+.agy-sel-opt:active {
+  background: rgba(255, 255, 255, 0.07);
+}
+.agy-sel-opt.sel {
+  background: rgba(124, 92, 255, 0.18);
+}
+html.light .agy-sel-list,
+body.theme-light .agy-sel-list,
+body.light .agy-sel-list {
+  background: rgba(250, 249, 245, 0.98);
+}
+html.light .agy-sel-btn,
+body.theme-light .agy-sel-btn,
+body.light .agy-sel-btn {
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+/* 8. Chat composer: the native context-usage ring next to the mic is redundant
+      (usage is shown in the model selector, as in 3.2.8). */
+[data-testid="context-usage-indicator"] {
+  display: none !important;
+}
+
+/* 9. Filter/sort menus: current-value hints stay visible (3.2.6: label may
+      wrap, value at the right never squeezes to zero). "Сортировка проектов"
+      and "Автозакрепление" are native and wired — nothing is hidden here. */
+[role="menu"] [role="menuitem"] > span:first-child,
+[role="menu"] [role="menuitemradio"] > span:first-child,
+[role="menu"] [role="option"] > span:first-child {
+  min-width: 0 !important;
+  overflow-wrap: break-word !important;
+}
+[role="menu"] [role="menuitem"] .ml-auto,
+[role="menu"] [role="menuitemradio"] .ml-auto {
+  flex: 0 0 auto !important;
+  max-width: 46% !important;
+}
+[data-testid="group-by-submenu-trigger"],
+[data-testid="sort-by-submenu-trigger"],
+[data-testid="sort-folders-submenu-trigger"],
+[data-testid="filter-submenu-trigger"],
+[data-testid="display-submenu-trigger"] {
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+  text-overflow: clip !important;
+}
+
+/* 10. Artifacts window: full-window, opaque, flush under the title bar.
+       Covers both side-panel-popover (2.41.2 mobile aux pane) and any sheet.
+       Overrides .z-[6000] > * glass rule from agy_ru.css with higher specificity. */
+[data-testid="side-panel-popover"] > div.z-\[6000\],
+[data-testid="side-panel-popover"] > div.surface-opaque {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  background: var(--background, #0f1014) !important;
+  background-color: var(--background, #0f1014) !important;
+}
+[data-testid="side-panel-popover"] > div.z-\[6000\] > *,
+[data-testid="side-panel-popover"] [data-testid="side-panel-popover-content"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  background: var(--background, #0f1014) !important;
+  background-color: var(--background, #0f1014) !important;
+}
+[data-testid="bottom-sheet"][data-agy-artifacts="1"] {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  top: var(--agy-titlebar-h, 56px) !important;
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: auto !important;
+  max-height: none !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  background: var(--background, #0f1014) !important;
+  background-color: var(--background, #0f1014) !important;
+}
+[data-testid="bottom-sheet"][data-agy-artifacts="1"] [data-testid="bottom-sheet-grabber"] {
+  display: none !important;
+}
+
+/* 11. Long-press on a chat/project row: no text selection / callout.
+      Rows live in the sidebar, the mobile history list and inside projects. */
+[data-testid="conversation-list-sidebar"],
+[data-testid^="conversation-row-"][data-cascade-id],
+[data-testid="project-header"],
+[data-testid="project-header-container"],
+[data-sidebar-agent-id],
+[data-sidebar-agent-thread-id] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 12. Full-screen Artifacts pane (Wpe) — 3.2.8 layout: opaque from top:0, compact tab strip,
+       clean 3.2.8 typography on Overview while keeping all 2.41.2 sections & controls. */
+[data-testid="leostryx-artifacts-fullscreen"] {
+  background: var(--background, #0f1014) !important;
+  background-color: var(--background, #0f1014) !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"]:has([data-side-panel-body] > div:not(.hidden) [data-testid="terminal-active"]) {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"]:has([data-side-panel-body] > div:not(.hidden) [data-testid="terminal-active"]) > div:nth-child(2),
+[data-testid="leostryx-artifacts-fullscreen"] [data-side-panel-body] > div:not(.hidden):has([data-testid="terminal-active"]) {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="terminal-active"] {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="terminal-active"]:not([data-agy-tbg]) {
+  background: rgba(15, 16, 20, 0.90) !important;
+  background-color: rgba(15, 16, 20, 0.90) !important;
+}
+html.light [data-testid="leostryx-artifacts-fullscreen"] [data-testid="terminal-active"]:not([data-agy-tbg]),
+body.theme-light [data-testid="leostryx-artifacts-fullscreen"] [data-testid="terminal-active"]:not([data-agy-tbg]) {
+  background: rgba(248, 249, 252, 0.90) !important;
+  background-color: rgba(248, 249, 252, 0.90) !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="terminal-active"] .xterm,
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="terminal-active"] .xterm-viewport,
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="terminal-active"] .xterm-screen {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+html body [data-testid="leostryx-artifacts-header"] {
+  background: var(--background, #0f1014) !important;
+  background-color: var(--background, #0f1014) !important;
+  opacity: 1 !important;
+  position: relative;
+  z-index: 2;
+}
+html body [data-testid="leostryx-artifacts-fullscreen"] [data-side-panel-strip] {
+  min-height: 42px !important;
+  height: 42px !important;
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+  gap: 2px !important;
+  background: var(--background, #0f1014) !important;
+  background-color: var(--background, #0f1014) !important;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08)) !important;
+  opacity: 1 !important;
+  position: relative;
+  z-index: 2;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-agy-agents-btn] {
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 8px !important;
+  order: 8 !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-agy-code-editor-btn] {
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 8px !important;
+  order: 9 !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-agy-plus-wrap] {
+  order: 10 !important;
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+  height: 32px !important;
+  flex-shrink: 0 !important;
+}
+html body [data-testid="agy-aux-plus-menu"],
+html body [data-testid="agy-overview-customize-menu"] {
+  top: calc(100% + 4px) !important;
+  right: 0 !important;
+  margin-top: 0 !important;
+  padding: 4px !important;
+  border-radius: 10px !important;
+  background: rgba(20, 22, 30, 0.97) !important;
+  background-color: rgba(20, 22, 30, 0.97) !important;
+  opacity: 1 !important;
+  isolation: isolate;
+  z-index: 6600 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6) !important;
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+}
+html body [data-testid="agy-aux-plus-menu"] {
+  min-width: 148px !important;
+}
+html body [data-testid="agy-overview-customize-menu"] {
+  min-width: 172px !important;
+}
+html body [data-testid="agy-aux-plus-menu"] button,
+html body [data-testid="agy-overview-customize-menu"] button {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+}
+html.light body [data-testid="agy-aux-plus-menu"],
+html.light body [data-testid="agy-overview-customize-menu"],
+body.light [data-testid="agy-aux-plus-menu"],
+body.light [data-testid="agy-overview-customize-menu"],
+body.theme-light [data-testid="agy-aux-plus-menu"],
+body.theme-light [data-testid="agy-overview-customize-menu"] {
+  background: rgba(248, 249, 252, 0.97) !important;
+  background-color: rgba(248, 249, 252, 0.97) !important;
+  border: none !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="side-panel-new-tab-view"] {
+  padding: 10px 12px 16px !important;
+  align-items: stretch !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="side-panel-new-tab-view"] > div {
+  max-width: 100% !important;
+  gap: 10px !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="side-panel-new-tab-view"] > div > div:first-child {
+  position: relative !important;
+  z-index: 40 !important;
+}
+
+/* 13. Terminal: hide permanent background xD spinner once xterm is mounted
+       (it showed through semi-transparent terminal themes and looked stuck). */
+[data-testid="terminal-active"]:has(.xterm) > .pointer-events-none {
+  display: none !important;
+}
+
+/* 14. Ensure all dropdowns/menus/popovers/confirm dialogs from Artifacts open ABOVE the pane, never behind it. */
+[data-base-ui-portal],
+[data-radix-popper-content-wrapper],
+[role="dialog"],
+[role="alertdialog"] {
+  z-index: 6600 !important;
+}
+
+/* 15. Composer input collapse/expand heights (matching 3.2.8: 76px collapsed, 300px expanded). */
+.agy-input-collapsed {
+  max-height: 76px !important;
+  overflow-y: auto !important;
+}
+.agy-input-expanded {
+  max-height: 300px !important;
+  overflow-y: auto !important;
+}
+
+/* 16. Model selector: clean minimal collapsible provider groups + fixed sheet height (no height jump on expand) */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-header"]) {
+  height: 58dvh !important;
+  max-height: 58dvh !important;
+  min-height: 58dvh !important;
+}
+.agy-provider-group-wrap {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+}
+.agy-provider-group-wrap:last-child {
+  border-bottom: none;
+}
+.agy-provider-group-hdr {
+  color: #e4e7f2 !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 8px !important;
+  padding: 9px 10px !important;
+}
+.agy-provider-group-hdr[data-open="1"] {
+  background: rgba(255, 255, 255, 0.045) !important;
+}
+.agy-provider-group-hdr:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+.agy-provider-group-name {
+  color: #eceff8 !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.005em;
+}
+.agy-prov-chev {
+  color: #8b95b2 !important;
+  opacity: 0.85;
+}
+.agy-provider-group-hdr[data-open="1"] .agy-prov-chev {
+  color: var(--primary, #8b94ff) !important;
+  opacity: 1;
+}
+.agy-provider-group-count {
+  color: #8b95b2 !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  min-width: 22px;
+  text-align: center;
+  padding: 1px 7px !important;
+  border-radius: 999px !important;
+}
+.agy-provider-group-list {
+  border-left: 2px solid rgba(139, 148, 255, 0.32);
+}
+html.light .agy-provider-group-wrap,
+body.theme-light .agy-provider-group-wrap {
+  border-bottom-color: rgba(15, 23, 42, 0.07);
+}
+html.light .agy-provider-group-hdr,
+body.theme-light .agy-provider-group-hdr {
+  color: #1f2430 !important;
+}
+html.light .agy-provider-group-hdr[data-open="1"],
+body.theme-light .agy-provider-group-hdr[data-open="1"] {
+  background: rgba(15, 23, 42, 0.045) !important;
+}
+html.light .agy-provider-group-name,
+body.theme-light .agy-provider-group-name {
+  color: #111827 !important;
+}
+html.light .agy-prov-chev,
+body.theme-light .agy-prov-chev {
+  color: #64748b !important;
+}
+html.light .agy-provider-group-count,
+body.theme-light .agy-provider-group-count {
+  color: #475569 !important;
+  background: rgba(15, 23, 42, 0.06) !important;
+}
+html.light .agy-provider-group-list,
+body.theme-light .agy-provider-group-list {
+  border-left-color: rgba(59, 130, 246, 0.35);
+}
+
+/* 2.41.2-beta: header/strip/subheader strictly solid even when the window is glass (terminal visible);
+   wrappers between body and terminal stay transparent so ONLY terminal-active applies translucency. */
+html body [data-testid="leostryx-artifacts-fullscreen"] [data-side-panel-strip],
+html body [data-testid="leostryx-artifacts-header"],
+html body [data-testid="leostryx-artifacts-fullscreen"] .browser-hole-opaque {
+  background-image: linear-gradient(#0f1014, #0f1014) !important;
+  background-color: #0f1014 !important;
+  opacity: 1 !important;
+  position: relative;
+  z-index: 10 !important;
+  isolation: isolate;
+}
+html.light body [data-testid="leostryx-artifacts-fullscreen"] [data-side-panel-strip],
+html.light body [data-testid="leostryx-artifacts-header"],
+html.light body [data-testid="leostryx-artifacts-fullscreen"] .browser-hole-opaque,
+body.theme-light [data-testid="leostryx-artifacts-fullscreen"] [data-side-panel-strip],
+body.theme-light [data-testid="leostryx-artifacts-header"],
+body.theme-light [data-testid="leostryx-artifacts-fullscreen"] .browser-hole-opaque {
+  background-image: linear-gradient(#f8f9fc, #f8f9fc) !important;
+  background-color: #f8f9fc !important;
+}
+[data-testid="leostryx-artifacts-fullscreen"] [data-side-panel-strip] * { text-shadow: none; }
+[data-testid="leostryx-artifacts-fullscreen"] [data-side-panel-body] > div:not(.hidden):has([data-testid="terminal-active"]) *:has([data-testid="terminal-active"]),
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="terminal-tab-surface"],
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid="terminal-split-container"],
+[data-testid="leostryx-artifacts-fullscreen"] [data-testid^="terminal-pane-"] {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+/* Side-question trash icon always visible & tappable on touch */
+[data-testid="side-question-row-delete"] {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  position: relative !important;
+  z-index: 20 !important;
+}
+/* IME resize: keep root/body background matched to theme and avoid delayed height transitions */
+html, body, #root {
+  background-color: var(--background, #0f1014);
+}
+[data-testid="conversation-view"] {
+  transition: none !important;
+}
+
+/* 1X. Desktop mode on phones: the right side panel becomes a full-width
+       overlay above the chat pane (tagged by adaptDesktopSidePanel() in
+       agy_2412_popups.js when the viewport is narrow and the panel is open). */
+[data-agy-sidepanel="overlay"] {
+  position: absolute !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  flex: none !important;
+  z-index: 30;
+  background: var(--background, #10131c) !important;
+}
+[data-agy-sidepanel-sash="hide"] {
+  display: none !important;
+}
+
+/* =====================================================================
+   17. 3.2.6 geometry pass (MENU_ADAPTATION sections 4-5, 7-8).
+   Principle: keep the new 2.41.2 design, apply 3.2.6 rules — width by
+   content/button/block, 88%/82% clean transparency, NO outline,
+   compact rows. Generic role/testid-pattern selectors cover the new
+   menus/modals/popovers/selectors without enumerating every testid.
+   ===================================================================== */
+
+/* 17a. NO outline: nested containers of menus/selects/submenus/popovers
+   lose background, border, shadow and outline (agy_ru.css:349-376). No surface carries a border at all (user canon 2026-12-20: no outline, not one). Nested
+   popup surfaces themselves (role=menu, *-menu/-submenu/-popup/-popover)
+   are excluded — a submenu keeps its own surface, still borderless. */
+:is(
+  [role="menu"], [data-select-popup], [data-popover-popup],
+  [data-testid="context-menu-popup"], [data-testid="context-menu-submenu-popup"],
+  [data-testid$="-menu"], [data-testid$="-submenu"],
+  [data-testid$="-popup"], [data-testid$="-popover"]
+):not([data-testid="bottom-sheet"] *, [data-testid="side-panel-popover"], [data-testid="side-panel-popover-content"], [data-agy-color-picker], :has([data-agy-color-picker]))
+  :is(div, ul, section):not([data-agy-color-picker], [data-agy-color-picker] *, 
+    [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"],
+    [role="option"], [role="menu"], [data-highlighted],
+    [aria-selected="true"], [data-state="checked"], [aria-checked="true"],
+    [data-testid$="-menu"], [data-testid$="-submenu"],
+    [data-testid$="-popup"], [data-testid$="-popover"]
+  ) {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* Positioner wrappers must not add a second frame around the surface. */
+[data-radix-popper-content-wrapper],
+[data-base-ui-portal] > div:not([data-testid$="-backdrop"]):not([data-testid$="-scrim"]) {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+/* Submenus: same glass surface, radius 12, no border (agy_ru.css:364-376). */
+[role="menu"] [role="menu"],
+[data-testid="context-menu-submenu-popup"],
+[data-testid$="-submenu"] {
+  background: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  background-color: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  border: none !important;
+  border-radius: 12px !important;
+  box-shadow: var(--agy-glass-shadow, 0 18px 48px rgba(0, 0, 0, 0.55)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  width: max-content !important;
+  max-width: min(340px, calc(100vw - 16px)) !important;
+  padding: 6px !important;
+}
+
+/* 17d. Shield / context / subagents / lifted menu: radius 16, padding 8. */
+#agy-shield, #agy-ctx-popup, #agy-subagents-popover,
+[data-testid="lifted-context-menu"] {
+  background: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  background-color: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  border: none !important;
+  border-radius: 16px !important;
+  box-shadow: var(--agy-glass-shadow, 0 18px 48px rgba(0, 0, 0, 0.55)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 8px !important;
+  max-width: calc(100vw - 16px) !important;
+}
+[data-testid="lifted-context-menu-preview"] {
+  border-radius: 8px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+/* 17e. Model selector sheet: top radius 18, panel max-height 460px
+   (agy_ru.css:553-583). Sheet height stays fixed (no jump on group expand)
+   but is capped at the same 460px. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-header"]),
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"]) {
+  border-radius: 18px 18px 0 0 !important;
+  border-top: none !important;
+  height: min(58dvh, 460px) !important;
+  min-height: min(58dvh, 460px) !important;
+  max-height: min(460px, calc(100dvh - 24px)) !important;
+}
+[data-testid="model-selector-panel"] {
+  max-height: min(460px, calc(100vh - 120px)) !important;
+  overflow-y: auto !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+[data-testid="model-selector-item"],
+[data-testid="model-selector-plan-locked-item"],
+[data-testid="model-selector-picker-row"] {
+  border-radius: 8px !important;
+  padding: 8px 10px !important;
+}
+/* Plan-locked models: visibly disabled, still readable (not silently dead). */
+[data-testid="model-selector-plan-locked-item"] {
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+}
+
+/* 17h. Terminal everywhere (not only fullscreen artifacts): header strip
+   opaque, body 0.90. User terminal theme (data-agy-tbg) is respected. */
+[data-testid="bottom-terminal-panel"] > div:has(> [data-testid="bottom-terminal-panel-title"]),
+[data-testid="terminals-and-tasks-sidebar"] > div:first-child {
+  background: var(--background, #0f1014) !important;
+  background-color: var(--background, #0f1014) !important;
+  opacity: 1 !important;
+}
+[data-testid="terminal-active"]:not([data-agy-tbg]) {
+  background: rgba(15, 16, 20, 0.90) !important;
+  background-color: rgba(15, 16, 20, 0.90) !important;
+}
+html.light [data-testid="terminal-active"]:not([data-agy-tbg]),
+body.theme-light [data-testid="terminal-active"]:not([data-agy-tbg]),
+body.light [data-testid="terminal-active"]:not([data-agy-tbg]) {
+  background: rgba(248, 249, 252, 0.90) !important;
+  background-color: rgba(248, 249, 252, 0.90) !important;
+}
+[data-testid="terminal-active"] .xterm,
+[data-testid="terminal-active"] .xterm-viewport,
+[data-testid="terminal-active"] .xterm-screen {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* 17i. New 2.41.2 UI, generic patterns (section 5 groups):
+   - app/add-resource/agent/permissions/overflow/customize menus and
+     submenus: compact menu geometry (role=menu rules above + testid
+     pattern for popups that render without role=menu);
+   - modals/dialogs: glass card, radius 16, no border, transparent scrim;
+   - confirm/delete modals: card max 420px;
+   - popovers: anchored, width by content, max 400px, radius 12-14;
+   - hover cards and quota/context panels: glass/dense, no border. */
+:is(
+  [data-testid$="-menu"], [data-testid$="-submenu"], [data-testid$="-popup"]
+):not(
+  [data-testid="bottom-sheet"] *, button, [data-testid="artifact-review-popup"],
+  [data-testid="title-menu-bar"], [data-testid="chat-mention-menu"]
+) {
+  background: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  background-color: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  border: none !important;
+  border-radius: 12px !important;
+  box-shadow: var(--agy-glass-shadow, 0 18px 48px rgba(0, 0, 0, 0.55)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  width: max-content !important;
+  max-width: min(340px, calc(100vw - 16px)) !important;
+  padding: 6px !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+:is(
+  [data-testid$="-popover"], [data-hover-card-popup]
+):not(
+  [data-testid="bottom-sheet"] *, [data-testid="side-panel-popover"],
+  [data-testid="side-panel-popover-content"], button
+) {
+  background: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  background-color: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  border: none !important;
+  border-radius: 14px !important;
+  box-shadow: var(--agy-glass-shadow, 0 18px 48px rgba(0, 0, 0, 0.55)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  width: max-content !important;
+  max-width: min(400px, calc(100vw - 16px)) !important;
+  max-height: min(82dvh, calc(100dvh - 24px)) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+:is(
+  [role="dialog"], [role="alertdialog"],
+  [data-testid$="-modal"], [data-testid$="-dialog"]
+):not(
+  [data-testid="bottom-sheet"], [data-testid="bottom-sheet"] *,
+  [data-testid="media-modal"], [data-testid="leostryx-artifacts-fullscreen"],
+  [data-testid="leostryx-artifacts-fullscreen"] *, button
+) {
+  background: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  background-color: var(--agy-glass-surface, var(--card, var(--background, #181a22))) !important;
+  border: none !important;
+  border-radius: 16px !important;
+  box-shadow: var(--agy-glass-shadow, 0 18px 48px rgba(0, 0, 0, 0.55)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  max-width: calc(100vw - 16px) !important;
+  max-height: calc(100dvh - 24px) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+/* Confirm/delete cards stay compact (3.2.6 themed confirm max 420px). */
+[role="alertdialog"],
+[data-testid$="-confirm-modal"],
+[data-testid^="delete-"][data-testid$="-modal"],
+[data-testid="banked-reset-confirm-modal"],
+[data-testid="workspace-trust-modal"],
+[data-testid="external-link-confirm-modal"] {
+  max-width: min(420px, calc(100vw - 16px)) !important;
+  border-radius: 18px !important;
+}
+/* Modal inner wrapper must not draw the second outline. */
+:is([role="dialog"], [role="alertdialog"], [data-testid$="-modal"]):not([data-testid="bottom-sheet"] *)
+  > div:only-child {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+/* Quota/context panels: dense surface so numbers stay readable. */
+[data-testid="model-quota-panel"],
+[data-testid="context-usage-panel"],
+[data-testid="overview-panel"] {
+  background: var(--agy-glass-surface-dense, var(--card, #18181c)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #18181c)) !important;
+  border: none !important;
+  border-radius: 12px !important;
+  box-shadow: var(--agy-glass-shadow-dense, 0 12px 32px rgba(0, 0, 0, 0.45)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  max-width: min(400px, calc(100vw - 16px)) !important;
+}
+/* 17b. Narrow group/sort/filter/display submenus: 148-210px (tagged by
+   decorateTightMenus in agy_2412_popups.js; .agy-narrow-menu is the class
+   the old main.js used). Parent filter menu sizes to content, max 340. */
+.agy-2412-narrow, .agy-narrow-menu {
+  min-width: 148px !important;
+  width: max-content !important;
+  max-width: min(210px, calc(100vw - 16px)) !important;
+}
+.agy-2412-filtermenu {
+  width: max-content !important;
+  min-width: 220px !important;
+  max-width: min(340px, calc(100vw - 16px)) !important;
+}
+[data-testid="marketplace-filter-menu"] {
+  min-width: 148px !important;
+  width: max-content !important;
+  max-width: min(210px, calc(100vw - 16px)) !important;
+}
+/* Menus with a search field need a real width, not max-content of the input. */
+[role="menu"]:has(> * input[type="text"], > * input:not([type])),
+[data-testid$="-menu"]:has(input) {
+  width: min(320px, calc(100vw - 16px)) !important;
+}
+
+/* 17c. "+" add-context menu: max 280px, radius 14, padding 4 (agy_ru.css:833).
+   Native class combo is `border-border w-max p-1` on the menu popup. */
+[role="menu"].border-border.w-max,
+div[data-radix-popper-content-wrapper] .border-border.w-max {
+  width: max-content !important;
+  min-width: 0 !important;
+  max-width: min(280px, calc(100vw - 16px)) !important;
+  border-radius: 14px !important;
+  padding: 4px !important;
+}
+[role="menu"].border-border.w-max button {
+  padding: 6px 10px !important;
+  border-radius: 8px !important;
+  font-size: 13px !important;
+}
+
+/* 17f. Dense described lists: 100% opaque surface (agy_ru.css dense vars),
+   no border. Applies to described select lists (data-agy-wide) and to
+   selector lists with descriptions (project/location/jj/instance/gcp). */
+[data-select-popup][data-agy-wide="1"],
+[data-testid="project-selector-list"],
+[data-testid="gcp-project-combobox-list"],
+[data-testid="gcp-project-combobox-popup"],
+[data-testid="location-selector-peer-list"] {
+  background: var(--agy-glass-surface-dense, var(--card, #18181c)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #18181c)) !important;
+  border: none !important;
+  border-radius: 12px !important;
+  box-shadow: var(--agy-glass-shadow-dense, 0 12px 32px rgba(0, 0, 0, 0.45)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  max-width: calc(100vw - 16px) !important;
+}
+[data-testid="project-selector-item"],
+[data-testid="project-selector-new-workspace"],
+[data-testid="project-selector-no-project"],
+[data-testid="ssh-host-project-item"] {
+  padding: 7px 10px !important;
+  border-radius: 8px !important;
+  font-size: 13.5px !important;
+}
+
+/* 17g. Settings card: 0.96 of theme background (agy_ru.js paint dialog),
+   everywhere the settings UI renders as a sheet/dialog. */
+[data-testid="bottom-sheet"]:has([data-testid="settings-sidebar"]),
+[data-testid="bottom-sheet"]:has([data-testid="settings-main-scroller"]),
+[role="dialog"]:has([data-testid="settings-main-scroller"]),
+.agy-settings-form {
+  background: color-mix(in srgb, var(--background, #18181c) 96%, transparent) !important;
+  background-color: color-mix(in srgb, var(--background, #18181c) 96%, transparent) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Compact sheet (menu rendered as bottom sheet): content width, max 340,
+   radius 14, grabber hidden (agy_ru.css:221-270). */
+[data-testid="bottom-sheet"].agy-compact-sheet {
+  width: max-content !important;
+  min-width: 0 !important;
+  max-width: min(340px, calc(100vw - 16px)) !important;
+  padding: 6px !important;
+  border: none !important;
+  border-radius: 14px !important;
+  transition: opacity 120ms ease-out !important;
+}
+[data-testid="bottom-sheet"].agy-compact-sheet [data-testid="bottom-sheet-grabber"] {
+  display: none !important;
+}
+
+/* =====================================================================
+   18. fix3 C+D+G canon pass (user 2026-12-20): NO outline anywhere on
+   lists/menus/modals/popups — including the selected item's frame;
+   width by button/block, clamped to the viewport; dense readable
+   surfaces for described/small lists; compact rows.
+   Root cause of the old look: agy_ru.css universal popup rule is
+   :is(..., #typeahead-menu, #agy-font-dropdown) — specificity (1,0,0),
+   so its 1px glass border + 88% glass beat every adapt.css rule.
+   Fixed at the source in agy_ru.css (border:none, shadow ring removed,
+   select lists opaque); this section covers what CSS there cannot.
+   ===================================================================== */
+
+/* 18a. Selected/highlighted item: background tint only, never a frame.
+   Native ring/border classes on the checked row were the "double
+   outline" (list frame + selected-item frame). */
+:is(
+  [role="menu"], [data-select-popup], [data-popover-popup], [role="dialog"],
+  [role="alertdialog"], [data-testid="bottom-sheet"], #agy-shield,
+  #agy-ctx-popup, .agy-themed-menu, .agy-pv-ddlist, .agy-compact-ddlist,
+  .agy-sel-list, [data-testid$="-menu"], [data-testid$="-submenu"],
+  [data-testid$="-popup"], [data-testid$="-popover"], [data-testid$="-modal"]
+) :is(
+  [aria-selected="true"], [data-state="checked"], [aria-checked="true"],
+  [data-highlighted], [data-active="true"], .sel
+) {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+:is([role="menu"], [data-select-popup], [data-popover-popup])
+  :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]):focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  background-color: var(--agy-glass-item-hover, rgba(255, 255, 255, 0.08)) !important;
+}
+/* Browser-JavaScript card (agy_2412_popups.js inline styles): the selected
+   option carried a 1px primary frame; stylesheet !important beats inline. */
+.agy-adv-host > div,
+.agy-adv-host button {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* 18b. Width clamp: no popup leaves the viewport horizontally.
+   Anchored positioners (Base UI/Radix) do collision shifting; the cap
+   here keeps content-width menus (mic, artifacts sections, chat menu)
+   inside the screen, and select lists stay at anchor/block width. */
+:is(
+  [role="menu"], [data-select-popup], [data-popover-popup],
+  [data-testid$="-menu"], [data-testid$="-submenu"],
+  [data-testid$="-popup"], [data-testid$="-popover"]
+):not([data-testid="bottom-sheet"] *, [data-testid="side-panel-popover"]) {
+  box-sizing: border-box !important;
+  max-width: calc(100vw - 16px) !important;
+}
+[data-select-popup] {
+  box-sizing: border-box !important;
+}
+/* Described lists (security profile, browser JavaScript): compact rows,
+   description smaller than the title, list scrolls instead of growing. */
+[data-select-popup][data-agy-wide="1"] [role="option"] {
+  padding: 7px 10px !important;
+  font-size: 13.5px !important;
+  line-height: 1.3 !important;
+  gap: 8px !important;
+}
+[data-select-popup] [role="option"] :is(.text-xs, .text-muted-foreground) {
+  font-size: 11.5px !important;
+  line-height: 1.3 !important;
+}
+[data-select-popup] [role="listbox"],
+[data-select-popup] > div {
+  max-height: min(340px, 62dvh) !important;
+}
+
+/* 18c. Grouping/sorting: compact vertical narrow list; parent filter
+   menu sizes to content, rows tight. */
+.agy-2412-narrow :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]),
+.agy-narrow-menu :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]) {
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+  line-height: 1.25 !important;
+}
+.agy-2412-filtermenu {
+  min-width: 0 !important;
+  max-width: min(300px, calc(100vw - 16px)) !important;
+}
+.agy-2412-filtermenu :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]) {
+  padding: 6px 10px !important;
+  font-size: 13.5px !important;
+}
+
+/* 18d. Model selector: not full-screen. Sheet capped at 440px and
+   centred, height capped (17e), surface opaque (agy_ru.css), rows
+   compact. Quota/context popup capped at 340px by place(maxWidth)
+   in index.html + agy_shield.js; compact density here. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-header"]),
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"]) {
+  width: min(440px, calc(100vw - 16px)) !important;
+  max-width: min(440px, calc(100vw - 16px)) !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+[data-testid="model-selector-item"],
+[data-testid="model-selector-plan-locked-item"],
+[data-testid="model-selector-picker-row"] {
+  padding: 7px 10px !important;
+  font-size: 13.5px !important;
+  line-height: 1.3 !important;
+}
+.agy-provider-group-hdr {
+  padding: 7px 10px !important;
+}
+#agy-ctx-popup {
+  padding: 10px !important;
+  font-size: 12.5px !important;
+  line-height: 1.3 !important;
+  max-width: calc(100vw - 16px) !important;
+  box-sizing: border-box !important;
+}
+.agy-ctx-card { gap: 8px !important; }
+#agy-shield .agy-sh-head { padding: 7px 10px !important; }
+#agy-shield .agy-sh-opt { padding: 5px 10px !important; }
+#agy-shield .agy-sh-od { font-size: 11px !important; line-height: 1.3 !important; }
+
+/* 18e. Settings structure (CSS part; the real move is a main.js patch,
+   see coordinator report): "Browser" tab is gone, "Shortcuts" is gone
+   from the MOBILE list only (oOc rows carry py-2.5; the desktop sidebar
+   row is w-full px-2 py-1 and stays). */
+[data-testid="settings-nav-item-Browser"],
+div:has(> button[data-testid="settings-nav-item-Browser"]) {
+  display: none !important;
+}
+button[data-testid="settings-nav-item-Shortcuts"].py-2\.5 {
+  display: none !important;
+}
+/* Browser settings rendered inside General (coordinator patch wraps the
+   old Browser screen in .agy-browser-in-general): neutralise the nested
+   page scroller/padding so it reads as a General section. */
+.agy-browser-in-general > div {
+  height: auto !important;
+  overflow: visible !important;
+  background: transparent !important;
+}
+.agy-browser-in-general > div > div {
+  padding: 0 !important;
+  max-width: none !important;
+}
+.agy-browser-in-general h2 {
+  font-size: 15px !important;
+}
+
+/* 18f. Settings headers on scroll + double "Back".
+   Mobile stack header (qOc: sticky top-0 z-10, chevron + Back) must be
+   fully opaque and above scrolling content, with no separator frame;
+   the screen's own aU back button (-ml-2) is the duplicate — hide it
+   only when the sticky stack header is present (desktop keeps it).
+   The VNb/settings scroller mask fades the top 12px, which made titles
+   ghost under the header — remove the fade. */
+[data-testid="bottom-sheet"] div.sticky.top-0.z-10:not([data-agy-submenu-hdr]) {
+  background: var(--background, #18181c) !important;
+  background-color: var(--background, #18181c) !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+  z-index: 30 !important;
+  opacity: 1 !important;
+}
+[data-testid="bottom-sheet"]:has(div.sticky.top-0.z-10) button.-ml-2[aria-label] {
+  display: none !important;
+}
+.scroll-pt-12,
+[data-testid="settings-main-scroller"] {
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+
+/* 18g. Terminal: body 0.90 (sections 12/17h) so the chat reads through
+   without squinting — at 0.96 it was barely visible; 0.90 keeps the
+   near-black terminal text contrast while the chat shows. Header/strip
+   stay fully opaque (sections 12/17h). The xD spinner is rendered
+   permanently by main.js and hidden once xterm mounts (section 13);
+   delay its fade-in so fast opens do not flash it. The long spinner
+   itself is core terminal spawn time, not CSS. */
+@keyframes agy-term-spinner-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+[data-testid="terminal-active"]:not(:has(.xterm)) > .pointer-events-none {
+  animation: agy-term-spinner-in 240ms ease-out 350ms both;
+}
+
+/* 18h. Settings sheet is opaque on mobile too. The mobile stack has no
+   settings-sidebar/settings-main-scroller, so 17g never matched and
+   agy_ru.css [role="dialog"][data-state="open"] (0,2,0) glass beat the
+   2c bottom-sheet rule — page text ghosted through the whole sheet. */
+[data-testid="bottom-sheet"][data-state],
+[role="dialog"]:has([data-testid^="settings-nav-item-"]),
+[role="dialog"]:has(.agy-remote-control-host) {
+  background: var(--background, #18181c) !important;
+  background-color: var(--background, #18181c) !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* =====================================================================
+   19. fix4 audit repairs (C8/C9/C10/C11/D15/B5/B7).
+   Root causes found in audit fix3:
+   - C8 outline: agy_ru.js updateGlassTheme() set --agy-glass-shadow
+     inline with a "0 0 0 1px" primary ring (removed there); native
+     border classes on popup surfaces/inner wrappers are killed here.
+   - C10 density: glass alpha 0.88/0.82 -> 0.96/0.95 (agy_ru.js/css);
+     described select lists + shield get the opaque dense surface.
+   - C9 width: model sheet 440 -> 340 cap, grouping menu content width
+     (no 220 min), select placement unified in fitSelects (agy_ru.js).
+   ===================================================================== */
+
+/* 19a. No outline on any popup surface or its inner wrapper layer.
+   Native Tailwind border classes (border, border-border, ring-*) on
+   the surface itself were the second layer fix3 missed. Inputs and
+   buttons inside keep their own styling; only surfaces/wrappers. */
+:is(
+  [role="menu"], [role="listbox"], [data-select-popup], [data-popover-popup],
+  [data-testid="context-menu-popup"], [data-testid="context-menu-submenu-popup"],
+  [data-radix-menu-content], [data-radix-select-content],
+  [data-radix-popper-content-wrapper] > *,
+  [data-testid="bottom-sheet"], [role="dialog"], [role="alertdialog"],
+  #agy-shield, #agy-ctx-popup, #agy-subagents-popover,
+  .agy-themed-menu, .agy-pv-ddlist, .agy-compact-ddlist, .agy-sel-list,
+  [data-testid$="-menu"], [data-testid$="-submenu"],
+  [data-testid$="-popup"], [data-testid$="-popover"], [data-testid$="-modal"]
+) {
+  border: none !important;
+  outline: none !important;
+}
+:is(
+  [role="menu"], [data-select-popup], [data-popover-popup],
+  [data-testid="bottom-sheet"], [role="dialog"], #agy-shield
+) > div:only-child {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+/* Settings cards inside the settings sheet/dialog: same no-outline
+   canon (audit C8 note). Card containers only — rows, inputs, select
+   triggers and switches inside keep their affordances. */
+:is([data-testid="bottom-sheet"], [role="dialog"]):has([data-testid^="settings-nav-item-"])
+  :is(.rounded-xl, .rounded-2xl):has(> div) {
+  border-color: transparent !important;
+}
+
+/* 19b. Dense readable surfaces: shield + described select lists are
+   opaque; ordinary menus use the 0.96/0.95 glass (agy_ru vars). */
+#agy-shield,
+[data-select-popup][data-agy-wide="1"] {
+  background: var(--agy-glass-surface-dense, var(--card, #18181c)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #18181c)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 19c. Width by button/block, clamped to the viewport.
+   Model selector: was min(440px, vw-16) = full width on a phone.
+   Cap 300 (viewport is ~360 CSS px; 340 was still ~full width), centred, rows compact. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-header"]),
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"]) {
+  width: min(300px, calc(100vw - 16px)) !important;
+  max-width: min(300px, calc(100vw - 16px)) !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  border-radius: 16px 16px 0 0 !important;
+}
+/* Grouping/filter parent menu: content width, no forced 220 min,
+   never wider than 300 / viewport. Submenus stay 148-210 (17b). */
+.agy-2412-filtermenu {
+  width: max-content !important;
+  min-width: 0 !important;
+  max-width: min(300px, calc(100vw - 16px)) !important;
+}
+.agy-2412-narrow, .agy-narrow-menu {
+  min-width: 0 !important;
+}
+/* Filter menu rendered as a bottom sheet (mobile): the sheet itself
+   shrinks to the menu instead of spanning the screen. */
+[data-testid="bottom-sheet"]:has(.agy-2412-filtermenu),
+[data-testid="bottom-sheet"]:has(.agy-2412-narrow) {
+  width: max-content !important;
+  min-width: 0 !important;
+  max-width: min(320px, calc(100vw - 16px)) !important;
+  left: auto !important;
+  right: 8px !important;
+  border-radius: 14px !important;
+}
+/* "+" add-context menu: content width (17c), rows compact (19d). */
+[role="menu"].border-border.w-max,
+div[data-radix-popper-content-wrapper] .border-border.w-max {
+  max-width: min(260px, calc(100vw - 16px)) !important;
+}
+/* No popup may push the page sideways. */
+html, body {
+  overflow-x: hidden !important;
+  max-width: 100vw !important;
+}
+
+/* 19d. Compact rows where the audit flagged tall rows: grouping parent,
+   shield options, described select options, model rows, plus menu. */
+.agy-2412-filtermenu :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]),
+.agy-2412-narrow :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]),
+.agy-narrow-menu :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]) {
+  padding: 5px 10px !important;
+  font-size: 13px !important;
+  line-height: 1.25 !important;
+  min-height: 0 !important;
+}
+[data-select-popup][data-agy-wide="1"] [role="option"] {
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+  line-height: 1.25 !important;
+  min-height: 0 !important;
+}
+[data-select-popup] [role="option"] :is(.text-xs, .text-muted-foreground) {
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+}
+#agy-shield { padding: 6px !important; max-width: min(320px, calc(100vw - 16px)) !important; }
+#agy-shield .agy-sh-head { padding: 6px 10px !important; font-size: 13px !important; }
+#agy-shield .agy-sh-opt { padding: 4px 10px !important; font-size: 13px !important; min-height: 0 !important; }
+#agy-shield .agy-sh-od { font-size: 11px !important; line-height: 1.25 !important; }
+[data-testid="model-selector-item"],
+[data-testid="model-selector-plan-locked-item"],
+[data-testid="model-selector-picker-row"] {
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+  line-height: 1.25 !important;
+  min-height: 0 !important;
+}
+[role="menu"].border-border.w-max button,
+div[data-radix-popper-content-wrapper] .border-border.w-max button {
+  padding: 5px 10px !important;
+  font-size: 13px !important;
+  min-height: 0 !important;
+}
+
+/* 19e. D15 settings header: the sticky stack header (qOc) is NOT
+   always inside [data-testid="bottom-sheet"] (mobile settings render
+   in a dialog), so 18f never matched and the universal inner-layer
+   rule made the header transparent — scrolled content showed through
+   and covered "Назад". Match the header wherever it lives, keep it
+   opaque and above content, kill the scroller top mask that faded
+   it, and hide the duplicate in-screen Back only in the same
+   dialog/sheet that has the sticky header. */
+div.sticky.top-0.z-10:has(> button[aria-label]):not([data-agy-submenu-hdr]) {
+  background: var(--background, #18181c) !important;
+  background-color: var(--background, #18181c) !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+  z-index: 30 !important;
+  opacity: 1 !important;
+}
+.scroll-pt-12,
+div:has(> div > div.sticky.top-0.z-10) {
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+:is([role="dialog"], [data-testid="bottom-sheet"]):has(div.sticky.top-0.z-10)
+  button.-ml-2[aria-label] {
+  display: none !important;
+}
+
+/* 19f. B5 visible delete/edit path on touch: row kebab and project
+   header actions are always visible on coarse pointers (not
+   hover-only, not only long-press), with a real tap target. The
+   kebab menu already contains rename/pin/archive/delete (ATd);
+   project header actions contain the project menu. */
+@media (pointer: coarse) {
+  .agy-row-actions,
+  [data-testid="project-header-actions"],
+  [data-testid="conversation-kebab"] {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+  [data-testid="conversation-kebab"],
+  [data-testid="project-header-actions"] button {
+    min-width: 36px !important;
+    min-height: 36px !important;
+  }
+}
+
+/* =====================================================================
+   fix5 (device test of fix4 bypass, photos 182354-182362, video 182363)
+   F3: narrow settings text column wraps; F4/F5: settings page itself
+   never scrolls horizontally; F6: popup surface separates from the
+   page in the standard dark theme (tone set in agy_ru.js glass vars),
+   slightly more transparent everywhere, still NO outline; F8: simple
+   select lists are trigger-width (fitSelects measures the button),
+   long option labels wrap instead of widening the list.
+   ===================================================================== */
+.agy-setting-row-wrap {
+  flex-wrap: wrap !important;
+  row-gap: 8px !important;
+}
+.agy-setting-row-wrap > .agy-setting-row-text {
+  flex: 1 1 62% !important;
+  min-width: min(230px, 62%) !important;
+}
+.agy-setting-row-wrap > :not(.agy-setting-row-text) {
+  margin-left: auto !important;
+}
+[data-testid="settings-main-scroller"] {
+  overflow-x: hidden !important;
+}
+[data-select-popup] [role="option"] .truncate {
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+}
+
+/* =====================================================================
+   fix6 (device test of fix5, photos 182426-182434)
+   1-2. Context + shield popovers: full composer width like the
+        subagents popover. place() (index.html) already sets width =
+        composer width; the context popup capped it at 340 in JS
+        (removed in agy_shield.js) and the shield was capped here by
+        19d max-width:min(320px,...). No cap either place now; the
+        inline width from place() is the only width. No outline kept.
+   3.   General: island cards back + Browser/browser-subagent right
+        after permissions (network rules), Input/Voice below. Order
+        is visual (flex order), React DOM untouched.
+   4.   Appearance: theme block (Оформление/Светлая/Тёмная тема
+        sections) before Кастомизация (.agy-brand-host). The shade
+        notifications card moved to Notifications (agy_2412_popups.js).
+   5.   Notifications: island cards like Tools/MCP groups.
+   6.   Tools: three action buttons one equal row (3.2.8). Root cause
+        was tagNarrowSettingRows tagging .agy-t-actions as a narrow
+        settings row (guarded in agy_2412_popups.js); hardened here.
+   ===================================================================== */
+#agy-ctx-popup,
+#agy-shield {
+  max-width: none !important;
+}
+
+/* 3. General order: [interface layout] permissions -> browser -> rest
+   (Input Box, Voice, advanced expander keep DOM order below). */
+div.space-y-6:has(> #agent-permissions) {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 24px !important;
+}
+div.space-y-6:has(> #agent-permissions) > * {
+  order: 3;
+  margin-top: 0 !important;
+}
+div.space-y-6:has(> #agent-permissions) > #general-interface-layout { order: 0; }
+div.space-y-6:has(> #agent-permissions) > #agent-permissions { order: 1; }
+div.space-y-6:has(> #agent-permissions) > .agy-browser-in-general { order: 2; }
+
+/* 3+5. Island cards in General and Notifications: native .agy-card
+   (bU) is bg-transparent + border killed by 19a; restore the
+   Tools/MCP group look (.agy-mcp-group / .agy-t-card): tinted card
+   surface, radius 12, hairline border. Rows/dividers unchanged. */
+:is([data-testid="settings-main-scroller"], [role="dialog"], [data-testid="bottom-sheet"]):has(#agent-permissions) .agy-card,
+:is([data-testid="settings-main-scroller"], [role="dialog"], [data-testid="bottom-sheet"]):has(#notifications-sound) .agy-card {
+  background: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 50%, transparent) !important;
+  background-color: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 50%, transparent) !important;
+  border: 1px solid var(--border, rgba(127, 127, 127, .25)) !important;
+  border-radius: 12px !important;
+}
+
+/* 4. Appearance order: desktop/language -> theme -> customization
+   -> GIF/sound -> chat steps -> advanced. Theme customizer is a
+   fragment of dU sections (#theme + light/dark preset sections). */
+div.flex.flex-col.gap-8:has(> .agy-brand-host) > * { order: 5; }
+div.flex.flex-col.gap-8:has(> .agy-brand-host) > .agy-desktop-lang-host { order: 1; }
+div.flex.flex-col.gap-8:has(> .agy-brand-host) > *:has(#theme),
+div.flex.flex-col.gap-8:has(> .agy-brand-host) > *:has(#theme-light-preset),
+div.flex.flex-col.gap-8:has(> .agy-brand-host) > *:has(#theme-dark-preset) { order: 2; }
+div.flex.flex-col.gap-8:has(> .agy-brand-host) > .agy-brand-host { order: 3; }
+div.flex.flex-col.gap-8:has(> .agy-brand-host) > .agy-fun-done-host { order: 4; }
+
+/* 6. Tools actions: one row, three equal buttons, text may wrap
+   inside a button but buttons never wrap to a second line. */
+.agy-tools .agy-t-actions {
+  flex-wrap: nowrap !important;
+}
+.agy-tools .agy-t-actions button {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
+}
+
+/* fix6 video 06:57: skill/subagent/plugin forms strictly by block
+   width like MCP (etalon 06:09). Customizations used overlay padding
+   12px/max-width 500px. Measured on device: settings container pad
+   4px + .agy-cust padding 16px puts block edges at 20px, so the
+   overlay padding is 20px (16px still stuck out 4px per side). */
+.agy-cust-modal-overlay {
+  padding: 20px !important;
+  box-sizing: border-box !important;
+}
+.agy-cust-modal,
+.agy-cust-preview-modal {
+  width: 100% !important;
+  max-width: 480px !important;
+  box-sizing: border-box !important;
+  background: var(--agy-glass-surface-dense, var(--card, var(--background, #24273a))) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, var(--background, #24273a))) !important;
+}
+
+/* fix6 video 10:03: Delete in the confirm dialog was too transparent.
+   Destructive confirm buttons are solid red, white text, full opacity
+   (disabled state keeps its dimming). */
+:is([role="alertdialog"], [role="dialog"], [data-testid$="-confirm-modal"],
+    [data-testid^="delete-"][data-testid$="-modal"])
+  button:is(.bg-red-500, [class*="bg-red-"], [class*="destructive"]):not([disabled]) {
+  background: #d93a3a !important;
+  background-color: #d93a3a !important;
+  color: #fff !important;
+  opacity: 1 !important;
+  border: none !important;
+}
+
+/* =====================================================================
+   fix7 (video 2026-12-20, 07:59; providers 00:00-05:54, Gemini 06:13-07:59)
+   1/6/7. No jump on open: Base UI starting-style transforms killed for
+          menus/selects; select lists stay invisible until fitSelects()
+          (agy_ru.js) has sized/placed them (data-agy-fitted), with a
+          450ms fallback reveal if fitting never runs. Long-press menu
+          tagging is synchronous now (agy_2412_popups.js), so tight
+          geometry applies before first paint.
+   2.     Grouping/filter parent menu: narrow vertical micro-window
+          (232px), value drops to its own line under the label, chevron
+          stays top-right; submenus stay narrow (148-210).
+   3.     Delete-confirm dialog: opaque dense surface, height by
+          content, buttons never clipped by the popup edge.
+   4/5.   Composer narrower with side insets like 3.2.6 (12px extra
+          each side on top of the native ~4px); tokenizer/shield/
+          subagents popovers already take the composer box width via
+          place() (index.html), so they follow automatically. Model
+          selector sheet = composer width (100vw-32, 16px insets),
+          rows never clip text.
+   9.     Appearance: block gap 32 -> 18px.
+   11.    Models & usage island (tagged by mountModelsIsland()).
+   12.    MCP/UTCP forms to block edges: overlay padding 16 -> 20px
+          (block edges measured at 20px in fix6), same as skill/
+          subagent forms.
+   13.    Subagent form: compact vertical rhythm + shorter prompt
+          area so it scrolls less; width stays at block edges (canon
+          confirmed in the same video), overlay inset +4px.
+   15.    Terminal body 0.90 -> 0.96: chat no longer readable through
+          it; header/strip stay fully opaque (sections 12/17h).
+   ===================================================================== */
+
+/* 1/6/7. No starting-style jump on any anchored popup. */
+:is([role="menu"], [data-select-popup], [data-popover-popup],
+    [data-testid="context-menu-popup"], [data-testid="context-menu-submenu-popup"]
+   ):is([data-starting-style], [data-ending-style]) {
+  transform: none !important;
+  scale: none !important;
+  translate: none !important;
+}
+/* Select list invisible until fitSelects sized it (one frame), then shown
+   in final geometry — no rebuild/jump. Fallback reveal after 450ms. */
+@keyframes agy-select-reveal { to { opacity: 1; } }
+[data-select-popup]:not([data-agy-fitted="1"]) {
+  opacity: 0 !important;
+  animation: agy-select-reveal 1ms linear 450ms forwards !important;
+}
+[data-select-popup][data-agy-fitted="1"] {
+  opacity: 1 !important;
+  animation: none !important;
+  transition: none !important;
+}
+
+/* 2. Grouping/filter: narrow vertical parent, value on its own line.
+   :is(#id, ...) lifts specificity to ID level: agy_ru.css caps every
+   menu at 100vw-12 via an :is() list containing #typeahead-menu, and
+   section 2b sizes menus max-content; both beat a lone class. */
+:is(#agy-filtermenu, .agy-2412-filtermenu) {
+  width: min(232px, calc(100vw - 16px)) !important;
+  min-width: 0 !important;
+  max-width: min(232px, calc(100vw - 16px)) !important;
+}
+/* .agy-overlay lifts specificity over agy_ru.css menuitem wrap rule. */
+.agy-2412-filtermenu.agy-overlay :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]) {
+  flex-wrap: nowrap !important;
+  padding: 7px 10px !important;
+}
+.agy-2412-filtermenu :is([role="menuitem"], [role="menuitemradio"]) > span:first-child {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  flex-wrap: wrap !important;
+  row-gap: 1px !important;
+  overflow: visible !important;
+  white-space: normal !important;
+}
+.agy-2412-filtermenu :is([role="menuitem"], [role="menuitemradio"]) .ml-auto {
+  order: 3 !important;
+  flex: 1 1 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  font-size: 11.5px !important;
+  opacity: 0.75;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+}
+/* Submenu micro-window (same specificity lift as the parent). */
+:is(#agy-narrow-menu, .agy-2412-narrow, .agy-narrow-menu) {
+  width: max-content !important;
+  min-width: 0 !important;
+  max-width: min(210px, calc(100vw - 16px)) !important;
+}
+
+/* 3. Confirm/delete dialog geometry: opaque, content height, no clip. */
+.agy-dialog:has([data-testid="confirm-delete-conversation"]),
+[role="alertdialog"] {
+  background: var(--agy-glass-surface-dense, var(--card, #24273a)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #24273a)) !important;
+  width: min(420px, calc(100vw - 32px)) !important;
+  max-width: min(420px, calc(100vw - 32px)) !important;
+  height: auto !important;
+  max-height: calc(100dvh - 32px) !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  overflow: visible !important;
+  animation: none !important;
+  transform: none !important;
+}
+.agy-dialog:has([data-testid="confirm-delete-conversation"]) > div {
+  overflow: visible !important;
+  flex: none !important;
+  min-height: 0 !important;
+}
+
+/* 4. Composer: side insets like 3.2.6, not edge-to-edge. The box itself
+   narrows so place() popovers (tokenizer/shield/subagents) match it. */
+/* Inset driven by the restored Ширина диалога setting (fix7 17:35):
+   --agy-composer-inset is set from CONVERSATION_WIDTH in main.js
+   (Узкая 24 / Средняя 12 default / Широкая 4 / Растянуть 0), on top
+   of the native container padding. Default = etalon, not edge-to-edge. */
+[data-testid="agent-input-box"] {
+  width: calc(100% - 2 * var(--agy-composer-inset, 12px)) !important;
+  margin-left: var(--agy-composer-inset, 12px) !important;
+  margin-right: var(--agy-composer-inset, 12px) !important;
+  box-sizing: border-box !important;
+}
+
+/* 5. Model selector = composer width, text never clipped.
+   Sheet is position:relative inside a justify-center fixed wrapper,
+   so no left/right offsets (they shifted it right on device);
+   composer total inset = 8px native container + --agy-composer-inset. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-header"]),
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"]) {
+  width: calc(100vw - 2 * (8px + var(--agy-composer-inset, 12px))) !important;
+  max-width: calc(100vw - 2 * (8px + var(--agy-composer-inset, 12px))) !important;
+  left: auto !important;
+  right: auto !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+[data-testid="model-selector-panel"] :is(
+  [data-testid="model-selector-item"], [data-testid="model-selector-picker-row"],
+  .agy-provider-group-hdr, .agy-provider-group-name) {
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+  text-overflow: clip !important;
+  min-width: 0 !important;
+}
+
+/* 9. Appearance block gap: 32px -> 18px (etalon density). */
+div.flex.flex-col.gap-8:has(> .agy-brand-host) {
+  gap: 18px !important;
+}
+
+/* 11. Models & usage island card (class added by mountModelsIsland). */
+.agy-models-island {
+  background: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 50%, transparent) !important;
+  background-color: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 50%, transparent) !important;
+  border: 1px solid var(--border, rgba(127, 127, 127, .25)) !important;
+  border-radius: 12px !important;
+  padding: 14px !important;
+  box-sizing: border-box !important;
+}
+
+/* 12. MCP/UTCP forms exactly to block edges (20px), like skill/subagent. */
+.agy-mcp-modal-overlay {
+  padding: 20px !important;
+  box-sizing: border-box !important;
+}
+.agy-mcp-modal {
+  width: 100% !important;
+  max-width: 480px !important;
+  box-sizing: border-box !important;
+}
+
+/* 13. Subagent form compact: less scroll, width at block edges. */
+.agy-cust-modal-overlay:has(#cust-agent-name) {
+  padding: 24px 20px !important;
+}
+.agy-cust-modal:has(#cust-agent-name) {
+  padding: 14px !important;
+  gap: 8px !important;
+}
+.agy-cust-modal:has(#cust-agent-name) .agy-cust-modal-form {
+  gap: 7px !important;
+}
+.agy-cust-modal:has(#cust-agent-name) #cust-agent-body {
+  min-height: 120px !important;
+  max-height: 160px !important;
+}
+
+/* 15. Terminal body denser: chat must not fight the terminal text. */
+[data-testid="terminal-active"]:not([data-agy-tbg]) {
+  background: rgba(15, 16, 20, 0.96) !important;
+  background-color: rgba(15, 16, 20, 0.96) !important;
+}
+html.light [data-testid="terminal-active"]:not([data-agy-tbg]),
+body.theme-light [data-testid="terminal-active"]:not([data-agy-tbg]),
+body.light [data-testid="terminal-active"]:not([data-agy-tbg]) {
+  background: rgba(248, 249, 252, 0.96) !important;
+  background-color: rgba(248, 249, 252, 0.96) !important;
+}
+
+/* Chat-width row: 4 toggle options cannot sit beside the label text
+   on a phone (they overlapped the description on device). Stack. */
+div.flex.justify-between:has(> div.shrink-0 > .inline-flex > button:nth-child(4)) {
+  flex-wrap: wrap !important;
+  row-gap: 8px !important;
+}
+div.flex.justify-between:has(> div.shrink-0 > .inline-flex > button:nth-child(4)) > div.shrink-0 {
+  margin-left: auto !important;
+}
+
+/* =====================================================================
+   fix8 (video 2026-12-20 19:27, registry 40 items)
+   Selector sheet regression: fix7 section 5 sized the model-selector
+   sheet to the composer width with margin 0 (on top of the fix3/4
+   440/300px caps), so the native bottom sheet became a floating
+   rectangle with the page showing through around/through it in both
+   core modes. 3.2.6 opened it as a real bottom sheet: full width,
+   anchored to the bottom, top radius 18, panel max-height 460px,
+   rows 8x10. Restore that geometry; current row design is kept.
+   ===================================================================== */
+
+/* 3+35. Model selector = dense bottom sheet (both modes). */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-header"]),
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"]),
+:is([role="menu"], [data-popover-popup], [data-bottom-sheet-popup]):has(> [data-testid="model-selector-panel"]),
+:is([role="menu"], [data-popover-popup], [data-bottom-sheet-popup]):has([data-testid="model-selector-header"]) {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  top: auto !important;
+  width: 100vw !important;
+  min-width: 0 !important;
+  max-width: 100vw !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: min(72dvh, calc(100dvh - 56px)) !important;
+  margin: 0 !important;
+  padding: 6px 10px calc(10px + env(safe-area-inset-bottom)) !important;
+  box-sizing: border-box !important;
+  background: var(--agy-glass-surface-dense, var(--card, #24273a)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #24273a)) !important;
+  border: none !important;
+  border-radius: 18px 18px 0 0 !important;
+  box-shadow: var(--agy-glass-shadow, 0 -12px 40px rgba(0, 0, 0, 0.45)) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  isolation: isolate;
+}
+[data-testid="model-selector-panel"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  max-height: min(460px, calc(100dvh - 140px)) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+[data-testid="model-selector-panel"]::-webkit-scrollbar { display: none; }
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  [data-testid="bottom-sheet-grabber"] {
+  display: block !important;
+  opacity: 0.55;
+}
+/* Effort submenu stays a dense anchored popup, never transparent. */
+:is([role="menu"], [data-popover-popup]):has([data-testid^="model-selector-effort-option"]) {
+  background: color-mix(in srgb, var(--card, #24273a) 97%, transparent) !important;
+  background-color: color-mix(in srgb, var(--card, #24273a) 97%, transparent) !important;
+  border: none !important;
+  border-radius: 14px !important;
+  box-shadow: var(--agy-glass-shadow, 0 12px 32px rgba(0, 0, 0, 0.45)) !important;
+  max-width: calc(100vw - 16px) !important;
+  isolation: isolate;
+}
+
+/* 1. File menu: not edge-to-edge. Menu sheets (not settings, not the
+   model selector, not grouping) get side insets like a block. */
+[data-testid="bottom-sheet"]:has([role="menu"]):not(:has([data-testid="settings-main-scroller"])):not(:has([data-testid^="model-selector"])):not(:has(.agy-2412-filtermenu)):not(:has(.agy-2412-narrow)),
+.agy-file-menu {
+  width: calc(100vw - 48px) !important;
+  max-width: min(420px, calc(100vw - 48px)) !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  margin-bottom: 14px !important;
+  border-radius: 18px !important;
+  background: var(--agy-glass-surface-dense, var(--card, #24273a)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #24273a)) !important;
+  border: none !important;
+  box-shadow: var(--agy-glass-shadow, 0 12px 32px rgba(0, 0, 0, 0.45)) !important;
+  isolation: isolate;
+}
+
+/* 5+7+11. Settings dropdowns must not rebuild/shift the page.
+   Root cause: the popup portal lives inside the settings scroller;
+   overflow-x:hidden still allows programmatic/focus scrollLeft, so
+   opening profile/microphone/language scrolled the whole page
+   sideways (JS policy list is block-width and fully visible, so it
+   never triggered it). overflow-x:clip makes horizontal scroll
+   impossible; popups are block/trigger width and clamped inside. */
+[data-testid="settings-main-scroller"],
+[data-testid="bottom-sheet"]:has([data-testid="settings-main-scroller"]),
+[role="dialog"]:has([data-testid="settings-main-scroller"]) {
+  overflow-x: clip !important;
+  overscroll-behavior-x: none !important;
+}
+[data-select-popup] {
+  max-width: calc(100vw - 16px) !important;
+  box-sizing: border-box !important;
+}
+html, body {
+  overflow-x: clip !important;
+}
+
+/* 8+9. Browser rules live inside General above Input/Voice. Give the
+   browser block its own island so its rows cannot read as mixed with
+   the input blocks below, and keep its order stable. */
+.agy-browser-in-general {
+  background: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 72%, var(--foreground, #888) 6%) !important;
+  background-color: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 72%, var(--foreground, #888) 6%) !important;
+  border: 1px solid color-mix(in srgb, var(--foreground, #888) 16%, transparent) !important;
+  border-radius: 12px !important;
+  padding: 4px 12px 12px !important;
+  box-sizing: border-box !important;
+}
+
+/* 14. Empty gap under the font/logo block in Appearance. */
+.agy-brand-host, .agy-fun-done-host {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+div.flex.flex-col.gap-8:has(> .agy-brand-host) {
+  gap: 14px !important;
+}
+
+/* 16+17+18+20. Island cards in every settings screen, not only
+   General/Notifications: native .agy-card sections (Appearance theme,
+   chat settings, chat layout, accessibility, models) get the same
+   tinted card + hairline as Tools/MCP groups. JS-tagged sections
+   (.agy-island, mountIslands) cover blocks without .agy-card. */
+:is(#agy-island-card, .space-y-2 .agy-card),
+:is(#agy-island-tagged, .agy-island) {
+  background: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 72%, var(--foreground, #888) 6%) !important;
+  background-color: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 72%, var(--foreground, #888) 6%) !important;
+  border: 1px solid color-mix(in srgb, var(--foreground, #888) 16%, transparent) !important;
+  border-radius: 12px !important;
+  box-sizing: border-box !important;
+}
+.agy-island {
+  padding: 12px 14px !important;
+}
+.agy-island > :first-child { margin-top: 0 !important; }
+.agy-island > :last-child { margin-bottom: 0 !important; }
+
+/* 24. Subagent form: fit without (or with minimum) scroll. */
+.agy-cust-modal-overlay:has(#cust-agent-name) {
+  padding: 12px 20px !important;
+  align-items: center !important;
+}
+.agy-cust-modal:has(#cust-agent-name) {
+  max-height: calc(100dvh - 24px) !important;
+  padding: 12px 14px !important;
+  gap: 6px !important;
+  overflow-y: auto !important;
+}
+.agy-cust-modal:has(#cust-agent-name) .agy-cust-modal-form {
+  gap: 5px !important;
+}
+.agy-cust-modal:has(#cust-agent-name) :is(input, select, textarea) {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+  min-height: 0 !important;
+}
+.agy-cust-modal:has(#cust-agent-name) #cust-agent-body {
+  min-height: 72px !important;
+  max-height: 110px !important;
+}
+.agy-cust-modal:has(#cust-agent-name) label {
+  margin-bottom: 2px !important;
+  font-size: 12.5px !important;
+}
+
+/* 27. Remote control cards: visible islands like other blocks. */
+.agy-rc-card {
+  background: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 72%, var(--foreground, #888) 6%) !important;
+  background-color: color-mix(in srgb, var(--card, var(--background, #1e1e20)) 72%, var(--foreground, #888) 6%) !important;
+  border: 1px solid color-mix(in srgb, var(--foreground, #888) 16%, transparent) !important;
+  border-radius: 12px !important;
+  box-sizing: border-box !important;
+}
+
+/* 32+33. Delete dialog: dense with light transparency, narrower,
+   title/description/buttons fully inside, clicks cannot fall through
+   to the list behind (solid surface + own stacking + pointer events). */
+.agy-dialog:has([data-testid="confirm-delete-conversation"]),
+[role="alertdialog"]:has([data-testid="confirm-delete-conversation"]) {
+  background: color-mix(in srgb, var(--card, #24273a) 97%, transparent) !important;
+  background-color: color-mix(in srgb, var(--card, #24273a) 97%, transparent) !important;
+  width: min(340px, calc(100vw - 48px)) !important;
+  max-width: min(340px, calc(100vw - 48px)) !important;
+  height: auto !important;
+  max-height: calc(100dvh - 48px) !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  padding: 16px !important;
+  border: none !important;
+  border-radius: 16px !important;
+  box-shadow: var(--agy-glass-shadow, 0 18px 48px rgba(0, 0, 0, 0.55)) !important;
+  overflow: visible !important;
+  animation: none !important;
+  transform: none !important;
+  isolation: isolate;
+  pointer-events: auto !important;
+}
+.agy-dialog:has([data-testid="confirm-delete-conversation"]) > div {
+  overflow: visible !important;
+  flex: none !important;
+  min-height: 0 !important;
+}
+[data-testid="confirm-delete-conversation"] {
+  pointer-events: auto !important;
+  position: relative !important;
+  z-index: 2 !important;
+}
+
+/* 35. Add-context menu: same narrow geometry in both core modes.
+   In providers mode the Drive trailing "Настроить" widened the menu
+   and sat outside the surface; the menu is now fixed narrow, rows
+   full width, trailing action stays inside its row on the right. */
+.agy-addctx-menu {
+  width: min(216px, calc(100vw - 16px)) !important;
+  min-width: 0 !important;
+  max-width: min(216px, calc(100vw - 16px)) !important;
+  padding: 4px !important;
+  box-sizing: border-box !important;
+  background: color-mix(in srgb, var(--card, #24273a) 97%, transparent) !important;
+  background-color: color-mix(in srgb, var(--card, #24273a) 97%, transparent) !important;
+  border: none !important;
+  border-radius: 14px !important;
+  box-shadow: var(--agy-glass-shadow, 0 12px 32px rgba(0, 0, 0, 0.45)) !important;
+  overflow-x: hidden !important;
+  isolation: isolate;
+}
+.agy-addctx-menu [role="menuitem"] {
+  display: flex !important;
+  align-items: center !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  min-width: 0 !important;
+  padding: 6px 10px !important;
+  white-space: nowrap !important;
+}
+.agy-addctx-menu [role="menuitem"] > * {
+  min-width: 0 !important;
+}
+.agy-addctx-menu .agy-addctx-trailing {
+  margin-left: auto !important;
+  flex: 0 0 auto !important;
+  padding-left: 8px !important;
+  font-size: 12.5px !important;
+  white-space: nowrap !important;
+}
+
+/* Selector rows stay tappable (fix3 tap-replay for Gemini/Claude
+   effort groups in agy_2412_popups.js is untouched): the restored
+   sheet must not let the backdrop/grabber eat row taps. */
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"]),
+[data-testid="model-selector-panel"],
+[data-testid="model-selector-item"],
+[data-testid="model-selector-picker-row"] {
+  pointer-events: auto !important;
+}
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  [data-testid="bottom-sheet-grabber"] {
+  pointer-events: none !important;
+}
+
+/* =====================================================================
+   fix9 (audit of fix8 against video/transcript 2026-12-20 19:27)
+   п.1: the fix8 menu-sheet rule narrowed EVERY menu sheet, not only
+   the file menu (and its text tag had mojibake, so it never fired).
+   Restore other menu sheets to native width; only the tagged file
+   menu keeps side insets.
+   п.3: grabber must receive the drag (pointer-events none broke
+   drag-to-dismiss); sheet itself does not scroll, panel does.
+   Font block: option rows (Размер шрифта 120% etc.) overflowed the
+   block's right edge on device; wrap and shrink.
+   ===================================================================== */
+[data-testid="bottom-sheet"]:has([role="menu"]):not(:has([data-testid="settings-main-scroller"])):not(:has([data-testid^="model-selector"])):not(:has(.agy-2412-filtermenu)):not(:has(.agy-2412-narrow)):not(.agy-file-menu) {
+  width: auto !important;
+  max-width: none !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  margin-bottom: 0 !important;
+}
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"]) {
+  overflow-y: hidden !important;
+}
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"])
+  [data-testid="bottom-sheet-grabber"] {
+  pointer-events: auto !important;
+}
+.agy-brand-host div {
+  flex-wrap: wrap !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+.agy-brand-host button {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+/* =====================================================================
+   fix10 (user 2026-12-21: кнопка «Удалить» западала за текст чатов,
+   лесенка). Root: OG/NG put z-[6700]/z-[5000] classes on the modal
+   wrapper/backdrop, but those arbitrary-value utilities are NOT in
+   compiled_tailwind.css, so the fixed wrapper computes z-index:auto.
+   Sidebar virtual-list rows and sticky section headers carry real
+   z-index (inline z-index:10), and positioned z-index>=1 elements
+   paint above a z-auto fixed portal regardless of DOM order: chat
+   titles/times staircased over the delete dialog and its buttons
+   (reproduced on device: elementFromPoint over «Удалить» hit a row).
+   Fix: give the modal portal its own stacking context above the
+   list, real z-index on backdrop + centering wrapper, and a fully
+   opaque dense dialog surface so nothing shows through.
+   ===================================================================== */
+[data-base-ui-portal]:has(> [data-testid="modal-backdrop"]) {
+  position: relative !important;
+  z-index: 6700 !important;
+  isolation: isolate;
+}
+[data-testid="modal-backdrop"] {
+  z-index: 6690 !important;
+}
+[data-base-ui-portal] > div:has(> .agy-dialog) {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 6700 !important;
+}
+.agy-dialog:has([data-testid="confirm-delete-conversation"]),
+[role="alertdialog"]:has([data-testid="confirm-delete-conversation"]) {
+  position: relative !important;
+  z-index: 6701 !important;
+  background: color-mix(in srgb, var(--card, #24273a) 96%, var(--foreground, #888) 4%) !important;
+  background-color: color-mix(in srgb, var(--card, #24273a) 96%, var(--foreground, #888) 4%) !important;
+  opacity: 1 !important;
+  isolation: isolate;
+}
+.agy-dialog:has([data-testid="confirm-delete-conversation"]) button {
+  position: relative !important;
+  z-index: 2 !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
+/* =====================================================================
+   fix11 (video 2026-12-21 01:09, dark Tokyo Night, registry 13 items)
+   2/3/5/6. Settings dropdowns: dense OPAQUE surface, no outline,
+      page never shifts sideways on open. Root causes: dense glass
+      alpha was 0.97 (text/hex codes readable through the list in
+      Tokyo Night; agy_ru.js now emits an opaque dense surface), and
+      the real settings scroller (flex-1 overflow-y-auto inside the
+      bottom sheet; there is no settings-main-scroller testid in this
+      build) had overflow-x:auto, so opening JS-policy/language
+      lists focus-scrolled the whole page left. overflow-x:clip on
+      the sheet scrollers makes the shift impossible.
+   4. Settings root list: island cards like the inner screens.
+   7. Font toggles compact again (fix9 .agy-brand-host button
+      flex:1 stretched the 38px switch to half the screen).
+   9/11. MCP/customization switch track: the universal inner-layer
+      clear rule in agy_ru.css (bottom-sheet ... span) forced
+      background:transparent !important on .agy-mcp-slider, leaving
+      only the white thumb. Restore the track with higher
+      specificity; checked = green, state readable.
+   10. UTCP action buttons: even grid (primary full row, then two
+      equal buttons) instead of a ragged wrap.
+   11. Customization tabs: equal height, count under the label
+      uniformly, no ragged wrap.
+   12. Plugins catalog: bottom padding so the last install button
+      scrolls fully above the screen edge.
+   ===================================================================== */
+
+/* 2/3/5/6. Opaque dropdown surface, no outline. Inside @layer:
+   layered !important beats the unlayered glass-surface rules
+   (section 2 / agy_ru.css universal clear), which otherwise win
+   regardless of specificity and leave alpha 0.98 / transparent. */
+@layer agyfix11 {
+:is(#agy-opaque-popup, [data-select-popup].agy-overlay, #agy-font-dropdown),
+[data-testid="bottom-sheet"] :is([role="menu"], [data-popover-popup]):not(:has([data-testid="model-selector-panel"])) {
+  background: var(--agy-glass-surface-dense, color-mix(in srgb, var(--card, #24273a) 96%, var(--foreground, #888) 4%)) !important;
+  background-color: var(--agy-glass-surface-dense, color-mix(in srgb, var(--card, #24273a) 96%, var(--foreground, #888) 4%)) !important;
+  border: none !important;
+  outline: none !important;
+  opacity: 1 !important;
+  isolation: isolate;
+}
+}
+[data-select-popup] :is([role="listbox"], div):not([role="option"]):not([data-highlighted]):not([aria-selected="true"]) {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+/* Simple (non-described) options never wrap: «Tokyo Night» one line;
+   fitSelects widens the list to the widest option instead. */
+[data-select-popup][data-agy-described="0"] [role="option"],
+[data-select-popup][data-agy-described="0"] [role="option"] .truncate,
+[data-select-popup][data-agy-described="0"] [role="option"] span {
+  white-space: nowrap !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}
+/* 3/5. Settings page cannot scroll/rebuild sideways on open. */
+[data-testid="bottom-sheet"]:has([data-testid^="settings-nav-item"]) :is(.overflow-y-auto, .overflow-auto),
+[data-testid="bottom-sheet"]:has([data-testid^="settings-nav-item"]) {
+  overflow-x: clip !important;
+  overscroll-behavior-x: none !important;
+}
+[data-testid="bottom-sheet"]:has([data-testid^="settings-nav-item"]) .overflow-y-auto {
+  scroll-padding-bottom: 28px;
+}
+
+/* 4. Settings root: clean flat list (no individual card borders around every item). */
+div:has(> [data-testid^="settings-nav-item-"]) {
+  gap: 2px !important;
+  padding: 6px 12px !important;
+  box-sizing: border-box !important;
+}
+div:has(> [data-testid="settings-nav-item-Account"]) {
+  background: var(--background, #1a1b26) !important;
+  background-color: var(--background, #1a1b26) !important;
+  border-top: 1px solid color-mix(in srgb, var(--foreground, #888) 12%, transparent) !important;
+  padding-top: 6px !important;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom)) !important;
+}
+[data-testid^="settings-nav-item-"] {
+  margin: 0 !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  min-height: 44px !important;
+  padding: 10px 12px !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 10px !important;
+}
+[data-testid^="settings-nav-item-"]:active,
+[data-testid^="settings-nav-item-"][aria-current="page"],
+[data-testid^="settings-nav-item-"][data-active="true"] {
+  background: var(--agy-glass-item-hover, rgba(127, 127, 127, 0.12)) !important;
+  background-color: var(--agy-glass-item-hover, rgba(127, 127, 127, 0.12)) !important;
+}
+
+/* 7. Font toggles compact (ligatures / smoothing). */
+.agy-brand-host .agy-font-toggle {
+  flex: 0 0 auto !important;
+  width: 38px !important;
+  min-width: 38px !important;
+  max-width: 38px !important;
+  height: 22px !important;
+  margin-left: auto !important;
+}
+
+/* 9/11. MCP/customization switch track visible, state readable.
+   Inside @layer agyfix11: the universal clear rule in agy_ru.css
+   is layered, so its !important transparent beats any unlayered
+   !important (verified on device, even inline style loses until
+   the transition ends); layered !important here wins it back. */
+@layer agyfix11 {
+:is(#agy-switch-track, label.agy-mcp-switch > span.agy-mcp-slider) {
+  background: color-mix(in srgb, var(--foreground, #888) 32%, var(--card, var(--background, #24273a))) !important;
+  background-color: color-mix(in srgb, var(--foreground, #888) 32%, var(--card, var(--background, #24273a))) !important;
+  border: none !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground, #888) 22%, transparent) !important;
+}
+:is(#agy-switch-track-on, label.agy-mcp-switch > input:checked + span.agy-mcp-slider) {
+  background: #10b981 !important;
+  background-color: #10b981 !important;
+  box-shadow: none !important;
+}
+}
+label.agy-mcp-switch {
+  width: 40px !important;
+  height: 23px !important;
+  flex: 0 0 auto !important;
+}
+label.agy-mcp-switch > span.agy-mcp-slider::before {
+  height: 17px !important;
+  width: 17px !important;
+  left: 3px !important;
+  bottom: 3px !important;
+}
+label.agy-mcp-switch > input:checked + span.agy-mcp-slider::before {
+  transform: translateX(17px) !important;
+}
+
+/* 10. UTCP buttons: even grid. */
+div:has(> button[data-act="open-add-utcp-modal"]) {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 8px !important;
+}
+div:has(> button[data-act="open-add-utcp-modal"]) > button[data-act="open-add-utcp-modal"] {
+  grid-column: 1 / -1 !important;
+}
+div:has(> button[data-act="open-add-utcp-modal"]) > button {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  min-height: 36px !important;
+  white-space: normal !important;
+}
+.agy-mcp-actions-bar {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 8px !important;
+}
+.agy-mcp-actions-bar > button {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  min-height: 36px !important;
+  white-space: normal !important;
+}
+.agy-mcp-actions-bar > button:only-child {
+  grid-column: 1 / -1 !important;
+}
+
+/* 11. Customization tabs: equal height, count under label. */
+.agy-cust-tabs {
+  align-items: stretch !important;
+}
+.agy-cust-tab {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 1px !important;
+  min-height: 44px !important;
+  padding: 6px 2px !important;
+  font-size: 11.5px !important;
+  line-height: 1.25 !important;
+  box-sizing: border-box !important;
+  min-width: 0 !important;
+}
+
+.agy-cust-tab-count {
+  font-size: 10.5px !important;
+  opacity: 0.75;
+  white-space: nowrap !important;
+}
+
+/* 12. Last catalog button fully above the edge. */
+.agy-cust {
+  padding-bottom: calc(56px + env(safe-area-inset-bottom)) !important;
+}
+.agy-mcp {
+  padding-bottom: calc(48px + env(safe-area-inset-bottom)) !important;
+}
+
+/* 13. Remote status lines. */
+.agy-rc-status-line {
+  margin-top: 6px !important;
+}
+
+/* 4b. Root list scrolls clear of the sticky Account footer. */
+div:has(> [data-testid^="settings-nav-item-"]):not(:has(> [data-testid="settings-nav-item-Account"])) {
+  padding-bottom: 88px !important;
+}
+
+/* =====================================================================
+   fix12 (2026-12-21, фото пользователя, реестр 9 пунктов)
+   1/2/7. Три выпадающих списка (профиль, политика JS, темы)
+      перестраивали интерфейс / сдвигали страницу. Корень общий:
+      геометрию попапа каждый кадр пересчитывал fitSelects по
+      живому триггеру (ширина значения меняется при выборе), а
+      positioner Base UI — absolute в body, его layout-коробка
+      расширяла горизонтальный скролл страницы, и фокус на опции
+      скроллил страницу влево. fix12 в agy_ru.js: геометрия
+      замораживается на первом фите, positioner становится
+      position:fixed по вьюпорту (layout страницы не трогает),
+      горизонтальный скролл внутри шторки настроек запрещён.
+      CSS здесь: clip на ВСЕХ скроллерах шторки, а не только когда
+      в DOM есть settings-nav-item (на внутреннем экране их нет —
+      поэтому fix11-правило там не срабатывало).
+   2/3. Браузер в Общих: внешний островок убран (был блок в блоке),
+      текст политики JS и правил — на всю ширину, контрол второй
+      строкой справа.
+   4. «Изменить» правила браузера: редактор — полноценное окно
+      поверх шторки, а не внутри блока.
+   5/6. Минимальные отступы между блоками Оформления.
+   ===================================================================== */
+html, body { overflow-x: clip !important; }
+[data-testid="bottom-sheet"], .aux-drawer-popup,
+[data-testid="bottom-sheet"] :is(.overflow-y-auto, .overflow-auto, .overflow-x-auto),
+.aux-drawer-popup :is(.overflow-y-auto, .overflow-auto, .overflow-x-auto) {
+  overflow-x: clip !important;
+  overscroll-behavior-x: none !important;
+}
+/* 3. No outer island around Browser: h2 + description, h3, one card
+   of rows — like «Глобальные разрешения». */
+.agy-browser-in-general {
+  background: none !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+.agy-browser-in-general .space-y-6 > * + * { margin-top: 12px !important; }
+/* 2. Policy/rules text full width, control below right. */
+#browserJsExecutionPolicy > div,
+#browser-actuation-rules > div {
+  flex-wrap: wrap !important;
+  row-gap: 8px !important;
+}
+#browserJsExecutionPolicy > div > div:first-child,
+#browser-actuation-rules > div > div:first-child {
+  flex: 1 1 100% !important;
+  min-width: 0 !important;
+}
+#browserJsExecutionPolicy > div > div:last-child,
+#browser-actuation-rules > div > div:last-child {
+  margin-left: auto !important;
+}
+/* 4. Rules editor = full window over the settings sheet. The editor
+   is the aU page with its own Back button inside the wrapper;
+   fixed inside the transformed settings pane = exactly sheet size. */
+.agy-browser-in-general:has(button.-ml-2[aria-label]) {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 60 !important;
+  background: var(--background, #1a1b26) !important;
+  background-color: var(--background, #1a1b26) !important;
+  overflow-y: auto !important;
+  overflow-x: clip !important;
+  /* clear the sheet header (Назад) so the editor title/back
+     do not sit under it */
+  padding: 44px 0 0 !important;
+  box-sizing: border-box !important;
+}
+.agy-browser-in-general:has(button.-ml-2[aria-label]) > div > div {
+  padding: 16px !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+.agy-browser-in-general:has(button.-ml-2[aria-label]) button.-ml-2[aria-label] {
+  display: flex !important;
+}
+/* 5/6. Minimal gaps between Appearance blocks: one 8px rhythm.
+   Inline host margins/paddings stacked to 30-88px before. */
+div.flex.flex-col.gap-8:has(> .agy-brand-host) { gap: 8px !important; }
+.agy-desktop-lang-host { margin-bottom: 0 !important; }
+.agy-brand-host, .agy-fun-done-host { padding: 0 !important; }
+.agy-brand-host > div { margin-bottom: 8px !important; }
+#agy-fun-done-settings { margin: 0 !important; }
+.agy-scale-host > div { margin: 0 !important; }
+/* fix12 п.4: editor background must be opaque — the layered universal
+   clear rule in agy_ru.css beats unlayered !important (fix11 lesson). */
+@layer agyfix12 {
+.agy-browser-in-general:has(button.-ml-2[aria-label]) {
+  background: var(--background, #1a1b26) !important;
+  background-color: var(--background, #1a1b26) !important;
+  opacity: 1 !important;
+}
+}
+/* fix12 п.10: model selector sheet was translucent (chat text read
+   through it in both modes) — the layered universal clear rule beat
+   the unlayered dense-surface rule. Layered opaque surface, same
+   lesson as fix11 dropdowns; tidy rows, no outline. */
+@layer agyfix12 {
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-header"]),
+[data-testid="bottom-sheet"]:has([data-testid="model-selector-panel"]),
+:is([role="menu"], [data-popover-popup], [data-bottom-sheet-popup]):has(> [data-testid="model-selector-panel"]),
+:is([role="menu"], [data-popover-popup], [data-bottom-sheet-popup]):has([data-testid="model-selector-header"]),
+:is([role="menu"], [data-popover-popup]):has([data-testid^="model-selector-effort-option"]) {
+  background: var(--agy-glass-surface-dense, color-mix(in srgb, var(--card, #24273a) 96%, var(--foreground, #888) 4%)) !important;
+  background-color: var(--agy-glass-surface-dense, color-mix(in srgb, var(--card, #24273a) 96%, var(--foreground, #888) 4%)) !important;
+  border: none !important;
+  outline: none !important;
+  opacity: 1 !important;
+  isolation: isolate;
+}
+}
+[data-testid="model-selector-panel"] :is(
+  [data-testid="model-selector-item"], [data-testid="model-selector-picker-row"],
+  [data-testid="model-selector-effort-group-row"]) {
+  min-height: 44px !important;
+  padding: 10px 12px !important;
+  border-radius: 12px !important;
+  box-sizing: border-box !important;
+}
+@layer agyfix12 {
+.agy-browser-in-general:has(button.-ml-2[aria-label]) button.-ml-2[aria-label] {
+  display: flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+}
+
+
+/* =====================================================================
+   fix13 — 9 device fixes (model selector, notifications spacing,
+   color picker visibility/position, dense context menu + Copy highlight,
+   quote chip remove button).
+   ===================================================================== */
+
+/* Fix 2: Cleaner, tighter model selector & provider groups */
+.agy-provider-group-wrap {
+  border-bottom: 1px solid color-mix(in srgb, var(--foreground, #888) 8%, transparent) !important;
+  padding: 1px 0 !important;
+}
+.agy-provider-group-wrap:last-child {
+  border-bottom: none !important;
+}
+.agy-provider-group-hdr {
+  min-height: 38px !important;
+  padding: 7px 10px !important;
+  border-radius: 10px !important;
+}
+.agy-provider-group-hdr[data-open="1"] {
+  background: color-mix(in srgb, var(--foreground, #888) 7%, transparent) !important;
+  background-color: color-mix(in srgb, var(--foreground, #888) 7%, transparent) !important;
+}
+.agy-provider-group-list {
+  margin: 2px 0 4px 8px !important;
+  padding: 2px 0 2px 8px !important;
+  gap: 1px !important;
+  border-left: 1px solid color-mix(in srgb, var(--foreground, #888) 14%, transparent) !important;
+}
+[data-testid="model-selector-panel"] [data-testid="model-selector-custom-item"],
+[data-testid="model-selector-panel"] [data-testid="model-selector-item"] {
+  min-height: 36px !important;
+  height: auto !important;
+  padding: 6px 10px !important;
+  border-radius: 9px !important;
+  font-size: 13.5px !important;
+  line-height: 1.25 !important;
+}
+.agy-effort-pill {
+  padding: 1px 6px !important;
+  border-radius: 6px !important;
+  font-size: 11px !important;
+  line-height: 1.3 !important;
+  font-weight: 500 !important;
+  color: var(--primary, #2f75c3) !important;
+  background: color-mix(in srgb, var(--primary, #2f75c3) 12%, transparent) !important;
+  background-color: color-mix(in srgb, var(--primary, #2f75c3) 12%, transparent) !important;
+  white-space: nowrap !important;
+}
+
+/* Fix 4: Notifications screen — tighten spacing between blocks */
+div.flex.flex-col:has(#notifications-sound) {
+  gap: 12px !important;
+}
+div.flex.flex-col:has(#notifications-sound) > .space-y-2 {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+}
+div.flex.flex-col:has(#notifications-sound) > .space-y-2 > * + * {
+  margin-top: 0 !important;
+}
+[data-agy-shade-card] {
+  margin-top: 0 !important;
+  gap: 8px !important;
+  padding: 12px 14px !important;
+}
+
+/* Fix 6: Color Picker — preserve full saturation/value & hue gradients and thumb indicators */
+[data-popover-popup][data-agy-color-picker],
+[data-popover-popup]:has([data-agy-color-picker]) {
+  background: var(--agy-glass-surface-dense, var(--card, #ffffff)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #ffffff)) !important;
+  border: 1px solid color-mix(in srgb, var(--foreground, #888) 14%, transparent) !important;
+  border-radius: 14px !important;
+  padding: 8px !important;
+  box-shadow: var(--agy-glass-shadow-dense, 0 12px 32px rgba(0, 0, 0, 0.22)) !important;
+  overflow: visible !important;
+  width: fit-content !important;
+  min-width: 0 !important;
+  max-width: calc(100vw - 16px) !important;
+  opacity: 1 !important;
+  isolation: isolate !important;
+}
+[data-agy-color-picker] [data-agy-cp-sv] {
+  position: relative !important;
+  width: 192px !important;
+  height: 128px !important;
+  border-radius: 8px 8px 0 0 !important;
+  overflow: visible !important;
+  touch-action: none !important;
+}
+[data-agy-color-picker] [data-agy-cp-sv] > div:nth-child(1) {
+  background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0)) !important;
+  border-radius: 8px 8px 0 0 !important;
+  pointer-events: none !important;
+}
+[data-agy-color-picker] [data-agy-cp-sv] > div:nth-child(2) {
+  background: linear-gradient(to bottom, transparent, #000000) !important;
+  border-radius: 8px 8px 0 0 !important;
+  pointer-events: none !important;
+}
+[data-agy-color-picker] [data-agy-cp-sv] > div:nth-child(3),
+[data-agy-color-picker] [data-agy-cp-hue] > div:nth-child(1) {
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.65) !important;
+  border-radius: 9999px !important;
+  pointer-events: none !important;
+}
+[data-agy-color-picker] [data-agy-cp-hue] {
+  position: relative !important;
+  width: 192px !important;
+  height: 18px !important;
+  border-radius: 0 0 8px 8px !important;
+  background: linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%) !important;
+  overflow: visible !important;
+  touch-action: none !important;
+}
+
+/* Fix 7: Context menu — opaque dense surface (no bleed-through) and no phantom Copy highlight on touch */
+[data-testid="context-menu-popup"],
+[data-testid="context-menu-submenu-popup"] {
+  background: var(--agy-glass-surface-dense, var(--card, #ffffff)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #ffffff)) !important;
+  box-shadow: var(--agy-glass-shadow-dense, 0 8px 28px rgba(0, 0, 0, 0.18)) !important;
+  opacity: 1 !important;
+  isolation: isolate !important;
+}
+@media (pointer: coarse) {
+  [data-testid="context-menu-popup"] [role="menuitem"]:not(:active):not([data-popup-open]),
+  [data-testid="context-menu-submenu-popup"] [role="menuitem"]:not(:active):not([data-popup-open]) {
+    background: transparent !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Fix 9: Quote / mention chip inline remove button in chat input */
+.agy-editor-chip-wrap {
+  display: inline-flex !important;
+  align-items: center !important;
+  vertical-align: middle !important;
+  gap: 2px !important;
+  max-width: 100% !important;
+}
+.agy-chip-remove-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  min-height: 18px !important;
+  margin-left: 1px !important;
+  margin-right: 2px !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 9999px !important;
+  background: color-mix(in srgb, var(--foreground, #888) 14%, transparent) !important;
+  background-color: color-mix(in srgb, var(--foreground, #888) 14%, transparent) !important;
+  color: var(--foreground, inherit) !important;
+  font-size: 13px !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  flex-shrink: 0 !important;
+  opacity: 0.78 !important;
+}
+.agy-chip-remove-btn:active {
+  opacity: 1 !important;
+  background: color-mix(in srgb, var(--destructive, #ef4444) 24%, transparent) !important;
+  background-color: color-mix(in srgb, var(--destructive, #ef4444) 24%, transparent) !important;
+}
+
+/* =====================================================================
+   fix14 — п.1/2/3/6/7 (фото/видео пользователя 2026-12-21).
+   1: colour picker in the marked square (geometry in agy_ru.js
+      fitColorPicker; here the inner SV/hue fill that square).
+   2: «Основной цвет» hex and «Предустановка» button on the label line.
+   3: Fork submenu side rectangle like Copy (geometry/short text in
+      agy_ru.js fitForkSubmenu).
+   6: dropdowns exactly button/block width (geometry in fitSelects;
+      here long simple options truncate inside the button width).
+   7: Browser-JS policy button by block width, not shifted right.
+   ===================================================================== */
+
+/* --- п.2: theme rows never wrap the control under the label.
+   Root cause: tagNarrowSettingRows (agy_2412_popups.js) tagged the
+   foreground row (warning icon + hex input squeeze the label) and
+   the preset row (undo + select) with .agy-setting-row-wrap, so the
+   hex / «По умолчанию» button dropped to a second line. These four
+   rows are one line by design, like «Фон»/«Акцентный цвет». --- */
+:is(#theme-light-preset, #theme-dark-preset,
+    #theme-light-background, #theme-dark-background,
+    #theme-light-foreground, #theme-dark-foreground,
+    #theme-light-accent, #theme-dark-accent) > div {
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+:is(#theme-light-preset, #theme-dark-preset,
+    #theme-light-background, #theme-dark-background,
+    #theme-light-foreground, #theme-dark-foreground,
+    #theme-light-accent, #theme-dark-accent) > div > div:first-child {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+:is(#theme-light-preset, #theme-dark-preset,
+    #theme-light-background, #theme-dark-background,
+    #theme-light-foreground, #theme-dark-foreground,
+    #theme-light-accent, #theme-dark-accent) > div > div:first-child span {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+:is(#theme-light-preset, #theme-dark-preset,
+    #theme-light-background, #theme-dark-background,
+    #theme-light-foreground, #theme-dark-foreground,
+    #theme-light-accent, #theme-dark-accent) > div > div:last-child {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  margin-left: auto !important;
+}
+/* Preset select (+ undo) shrinks/truncates instead of wrapping. */
+:is(#theme-light-preset, #theme-dark-preset) > div > div:last-child > div {
+  flex-wrap: nowrap !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+:is(#theme-light-preset, #theme-dark-preset)
+  :is([role="combobox"], button[aria-haspopup], .agy-select-trigger) {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* --- п.7: «Политика выполнения JavaScript» control by block width.
+   Root cause: fix12 put the control on its own line right-aligned
+   (margin-left:auto, natural width). Now it spans the row's inner
+   width; its described list is the block width (fitSelects). --- */
+#browserJsExecutionPolicy > div > div:last-child {
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  margin-left: 0 !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+#browserJsExecutionPolicy
+  :is([role="combobox"], button[aria-haspopup], .agy-select-trigger, select) {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  justify-content: space-between !important;
+}
+
+/* --- п.6: simple lists are exactly the button width (fitSelects);
+   a longer option truncates inside it instead of widening it. --- */
+[data-select-popup] {
+  max-width: 100vw !important;
+  box-sizing: border-box !important;
+}
+[data-select-popup][data-agy-described="0"] [role="option"] {
+  min-width: 0 !important;
+  overflow: hidden !important;
+}
+[data-select-popup][data-agy-described="0"] [role="option"] :is(span, div) {
+  min-width: 0 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* --- п.1: picker fills the marked square; SV area flexes to the
+   square's height (between the Preset/Background and Accent/Code
+   preview dividers), hue strip pinned under it. Opaque surface and
+   gradients restated in a layer so the universal clear rule in
+   agy_ru.css cannot wash the square out (photo: blank white box).
+   touch-action:none — finger drag picks colour, never scrolls. --- */
+@layer agyfix14 {
+[data-popover-popup][data-agy-color-picker],
+[data-popover-popup]:has([data-agy-color-picker]),
+[data-agy-fix14-color="1"] {
+  background: var(--agy-glass-surface-dense, var(--card, #ffffff)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #ffffff)) !important;
+  opacity: 1 !important;
+}
+}
+[data-popover-popup][data-agy-color-picker],
+[data-agy-fix14-color="1"] {
+  padding: 6px !important;
+  border-radius: 14px !important;
+  overflow: visible !important;
+  touch-action: none !important;
+  box-sizing: border-box !important;
+}
+[data-agy-color-picker] > div {
+  width: 100% !important;
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  box-sizing: border-box !important;
+}
+[data-agy-color-picker] [data-agy-cp-sv] {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  touch-action: none !important;
+}
+[data-agy-color-picker] [data-agy-cp-hue] {
+  flex: 0 0 18px !important;
+  width: 100% !important;
+  height: 18px !important;
+  touch-action: none !important;
+}
+
+/* --- п.3: Fork submenu rectangle (side/width set in agy_ru.js);
+   the shortened item truncates rather than stretching the box. --- */
+[data-agy-fix14-fork="1"] {
+  min-width: 0 !important;
+  max-width: calc(100vw - 8px) !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+[data-agy-fix14-fork="1"] [role="menuitem"] {
+  min-width: 0 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+[data-agy-fix14-fork="1"] [role="menuitem"] span {
+  min-width: 0 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+
+/* =====================================================================
+   fix18 — Remove dark bar behind bottom-sheet submenu back headers
+   (Usage / Limits, Reasoning Effort in Gemini & custom providers).
+   ===================================================================== */
+[data-agy-submenu-hdr] {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+
+
+/* =====================================================================
+   fix19 — Compact, horizontally centered file-action popup (.agy-path-card),
+   never stretched to 340px by generic [role="menu"] rules.
+   ===================================================================== */
+.agy-path-card[role="menu"],
+.agy-path-card {
+  width: min(232px, calc(100vw - 56px)) !important;
+  min-width: 196px !important;
+  max-width: min(232px, calc(100vw - 56px)) !important;
+  padding: 5px !important;
+  border-radius: 13px !important;
+  background: var(--agy-glass-surface-dense, var(--card, #24273a)) !important;
+  background-color: var(--agy-glass-surface-dense, var(--card, #24273a)) !important;
+  box-shadow: var(--agy-glass-shadow-dense, 0 14px 38px rgba(0, 0, 0, 0.45)) !important;
+  border: none !important;
+  opacity: 1 !important;
+}
+.agy-path-card .agy-path-btn {
+  padding: 6px 8px !important;
+  min-height: 30px !important;
+  font-size: 13px !important;
+  line-height: 1.2 !important;
+}
+
+
+/* =====================================================================
+   fix20 — Side submenus (Fork & Copy): position via left/top CSS vars
+   (immune to transform:none !important on [role="menu"]), always left
+   when space fits, 8px gap from parent menu, bottom flush with parent.
+   ===================================================================== */
+html body [data-agy-fix17-fork="1"]:not(#_) {
+  position: fixed !important;
+  left: var(--agy-fork-x, 0px) !important;
+  top: var(--agy-fork-y, 0px) !important;
+  right: auto !important;
+  bottom: auto !important;
+  margin: 0 !important;
+  width: var(--agy-fork-w, max-content) !important;
+  min-width: 0 !important;
+  max-width: calc(100vw - 8px) !important;
+  box-sizing: border-box !important;
+  transform: none !important;
+  translate: none !important;
+  animation: none !important;
+  z-index: 8000 !important;
+}
+html body [data-agy-fix18-compact="1"]:not(#_) {
+  padding: 2px 5px !important;
+  height: var(--agy-fork-h, auto) !important;
+  min-height: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+}
+html body [data-agy-fix18-compact="1"]:not(#_) [role="menuitem"] {
+  padding: 4px 7px !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+}
+html body [data-agy-fix18-copy="1"]:not(#_) {
+  padding: 4px !important;
+}
+
+
+/* =====================================================================
+   fix21 — Usage / Limits panel inside bottom-sheet: flat transparent
+   wrapper (no extra outer shadow, border, or depth around the blocks).
+   ===================================================================== */
+[data-testid="bottom-sheet"] [data-testid="model-quota-panel"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+
+
+/* =====================================================================
+   fix22 — Zero-flash submenu open: keep submenu hidden until synchronous
+   MutationObserver finishes left/bottom placement (safety reveal 200ms).
+   ===================================================================== */
+@keyframes agy-sub-reveal { to { opacity: 1; } }
+:is([data-agy-submenu="1"], [data-testid="context-menu-submenu-popup"]):not([data-agy-sub-ready="1"]) {
+  opacity: 0 !important;
+  animation: agy-sub-reveal 1ms linear 200ms forwards !important;
+}
+:is([data-agy-submenu="1"], [data-testid="context-menu-submenu-popup"])[data-agy-sub-ready="1"] {
+  opacity: 1 !important;
+  animation: none !important;
+  transition: none !important;
+}
+
+
+/* fix23: ensure Swarm & sidecar web-UI iframes fill the aux-pane cleanly on Android */
+/* fix25: sidecar-iframe-slot geometry is managed dynamically by Npe */
+[data-testid="sidecar-iframe"] {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+  display: block !important;
+}
+
+/* fix24: hide background mobile chat header while fullscreen artifacts overlay is open
+   (prevents back arrow / menu dots / top-right toggle icon bleed-through in glass themes) */
+html body [data-testid="leostryx-artifacts-fullscreen"] {
+  z-index: 550 !important;
+}
+html body:has([data-testid="leostryx-artifacts-fullscreen"]) [data-testid="mobile-title-bar"],
+html body:has([data-testid="leostryx-artifacts-fullscreen"]) [data-testid="toggle-aux-sidebar"] {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* fix27: arbitrary z-index utilities missing from compiled_tailwind.css + aux menu stacking */
+.z-\[60\] { z-index: 60 !important; }
+.z-\[550\] { z-index: 550 !important; }
+.z-\[6600\] { z-index: 6600 !important; }
+.z-\[6700\] { z-index: 6700 !important; }
+html body [data-testid="leostryx-artifacts-fullscreen"] [data-side-panel-strip]:has([data-testid="agy-aux-plus-menu"]) {
+  z-index: 6600 !important;
+}
+
+/* fix28: always-visible touch actions in queued messages list */
+[data-testid="queued-decorators"] {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+[data-testid="queued-decorators"] button {
+  min-width: 32px !important;
+  min-height: 32px !important;
+}

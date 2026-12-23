@@ -385,18 +385,26 @@
 
     // Per-job polling: concurrent ops (status + read-instructions on mount)
     // must NOT cancel each other's timers — each job owns its own timer and log.
+    var deadline = Date.now() + 90000;
+    var localJobLog = "";
     (function poll() {
       var r = {};
       try { r = JSON.parse(b.read(id) || "{}"); } catch (e) {}
-      var jobLog = r.log || "";
-      if (jobLog) {
-        logText = jobLog;
-      }
+      if (r.log) localJobLog = r.log;
       if (r.rc !== undefined && r.rc !== "") {
         delete pollTimers[id];
         activeJobs = Math.max(0, activeJobs - 1);
-        parseLog(jobLog || logText, cmd);
+        if (localJobLog) logText = localJobLog;
+        if (String(r.rc).trim() === "0") parseLog(localJobLog, cmd);
         if (done) done(r);
+        render();
+        return;
+      }
+      if (Date.now() > deadline) {
+        delete pollTimers[id];
+        activeJobs = Math.max(0, activeJobs - 1);
+        logText += "\n[Error] Operation timed out: " + cmd;
+        if (done) done({ rc: "124", log: localJobLog });
         render();
         return;
       }
@@ -523,9 +531,15 @@
       }
     });
 
-    if (newSkills.length > 0) skills = newSkills;
-    if (newPlugins.length > 0) plugins = newPlugins;
-    if (newAgents.length > 0) agents = newAgents;
+    if (cmd === "status" || cmd === "list" || cmd === "refresh") {
+      skills = newSkills;
+      plugins = newPlugins;
+      agents = newAgents;
+    } else {
+      if (newSkills.length > 0) skills = newSkills;
+      if (newPlugins.length > 0) plugins = newPlugins;
+      if (newAgents.length > 0) agents = newAgents;
+    }
   }
 
   function refreshStatus(done) {
@@ -704,16 +718,16 @@
     // Segmented Navigation Tabs
     html += '<div class="agy-cust-tabs">';
     html += '  <button class="agy-cust-tab ' + (activeTab === "skills" ? "active" : "") + '" data-tab="skills">';
-    html += '    ' + esc(T("Навыки (" + skills.length + ")", "Skills (" + skills.length + ")"));
+    html += '    ' + '<span>' + esc(T("Навыки", "Skills")) + '</span><span class="agy-cust-tab-count">(' + skills.length + ')</span>';
     html += '  </button>';
     html += '  <button class="agy-cust-tab ' + (activeTab === "subagents" ? "active" : "") + '" data-tab="subagents">';
-    html += '    ' + esc(T("Субагенты (" + agents.length + ")", "Subagents (" + agents.length + ")"));
+    html += '    ' + '<span>' + esc(T("Субагенты", "Subagents")) + '</span><span class="agy-cust-tab-count">(' + agents.length + ')</span>';
     html += '  </button>';
     html += '  <button class="agy-cust-tab ' + (activeTab === "instructions" ? "active" : "") + '" data-tab="instructions">';
-    html += '    ' + esc(T("Инструкции (AGENTS.md)", "Instructions (AGENTS.md)"));
+    html += '    ' + '<span>' + esc(T("Инструкции", "Instructions")) + '</span><span class="agy-cust-tab-count">(AGENTS.md)</span>';
     html += '  </button>';
     html += '  <button class="agy-cust-tab ' + (activeTab === "plugins" ? "active" : "") + '" data-tab="plugins">';
-    html += '    ' + esc(T("Плагины (" + plugins.length + ")", "Plugins (" + plugins.length + ")"));
+    html += '    ' + '<span>' + esc(T("Плагины", "Plugins")) + '</span><span class="agy-cust-tab-count">(' + plugins.length + ')</span>';
     html += '  </button>';
     html += '</div>';
 
@@ -753,7 +767,10 @@
       if (filtered.length === 0) {
         html += '<div style="text-align:center; padding: 24px 12px; color: var(--muted-foreground, #888); font-size: 12px;">';
         html += esc(T("Навыки не найдены. Попробуйте изменить фильтр или запрос.", "No skills found matching query."));
-        html += '</div>';
+        html += '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;">';
+        if (searchQuery || skillFilter !== "all") html += '<button type="button" data-act="reset-skills-filter" style="min-height:32px;padding:0 12px;border-radius:8px;border:1px solid rgba(148,163,184,.35);background:transparent;color:inherit;font-size:12px;font-weight:600;cursor:pointer;">' + esc(T("Сбросить фильтр", "Reset filter")) + '</button>';
+        html += '<button type="button" data-act="refresh-cust" style="min-height:32px;padding:0 12px;border-radius:8px;border:none;background:#0b84ff;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">' + esc(T("Обновить", "Refresh")) + '</button>';
+        html += '</div></div>';
       } else {
         var skillGroups = [
           { type: "user", label: T("Пользовательские", "My Skills") },
@@ -1032,7 +1049,7 @@
       if (plugins.length === 0) {
         html += '<div style="text-align:center; padding: 18px; color: var(--muted-foreground, #888); font-size:12px; background:color-mix(in srgb, var(--foreground, #888) 3%, transparent); border-radius:10px;">';
         html += esc(T("Плагины не обнаружены в ~/.gemini/config/plugins", "No plugins found in ~/.gemini/config/plugins"));
-        html += '</div>';
+        html += '<div style="margin-top:10px;"><button type="button" data-act="refresh-cust" style="min-height:32px;padding:0 12px;border-radius:8px;border:none;background:#0b84ff;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">' + esc(T("Обновить", "Refresh")) + '</button></div></div>';
       } else {
         html += '<div class="agy-cust-group">';
         plugins.forEach(function (p) {
@@ -1369,6 +1386,8 @@
 
     var act = btn.getAttribute("data-act");
 
+    if (act === "reset-skills-filter") { searchQuery = ""; skillFilter = "all"; render(); return; }
+    if (act === "refresh-cust") { refreshStatus(); return; }
     if (act === "sync-providers") {
       syncProviders();
       return;

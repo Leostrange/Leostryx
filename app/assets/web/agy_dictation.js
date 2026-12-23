@@ -61,6 +61,7 @@
       for (var k in d) if (o[k] == null) o[k] = d[k];
       if (o.engine === "whisper") o.engine = "auto";
       if (!["auto", "parakeet", "gigaam", "system"].includes(o.engine)) o.engine = "auto";
+      if (!["auto", "ru", "en"].includes(o.lang)) o.lang = "auto";
       return o;
     } catch (e) {
       return defaults();
@@ -76,8 +77,16 @@
   }
 
   function modelStatus(key) {
-    try { return window.AgyLocalStt?.modelStatus(key) || "unavailable"; }
-    catch (_) { return "unavailable"; }
+    try {
+      var v = window.AgyLocalStt?.modelStatus(key);
+      if (v === true) return "ready";
+      v = String(v || "unavailable").toLowerCase();
+      /* Нативный мост может отдавать "installed"/"downloaded"/"ready:…":
+       * раньше строгое === "ready" уводило auto в системный распознаватель,
+       * который без явного языка давал латиницу («miau», «Gav gav»). */
+      if (/^(ready|installed|downloaded|ok)(:|$)/.test(v)) return "ready";
+      return v;
+    } catch (_) { return "unavailable"; }
   }
 
   function formatDictatedText(text, prevText) {
@@ -527,15 +536,21 @@
     }
 
     _getLang() {
-      if (this.lang) return this.lang;
       try {
         var cfg = loadCfg();
         if (cfg.lang === 'ru') return 'ru-RU';
         if (cfg.lang === 'en') return 'en-US';
-        var docLang = typeof document !== 'undefined'
-          ? (document.documentElement.getAttribute('data-agy-language') || 'ru').toLowerCase()
-          : 'ru';
-        return docLang.indexOf('en') === 0 ? 'en-US' : 'ru-RU';
+        /* auto: язык интерфейса — тот же источник истины, что у перевода.
+         * Явный lang от вызывающего НЕ перебивает настройку: ядро могло
+         * передать en-US, и русская речь уходила в английскую модель. */
+        var ui = '';
+        try { ui = (window.__agyI18n && window.__agyI18n.getLanguage()) || ''; } catch (e) {}
+        if (!ui && typeof document !== 'undefined') {
+          ui = document.documentElement.getAttribute('data-agy-language') || '';
+        }
+        if (!ui) ui = (window.__APP_CONFIG__ && window.__APP_CONFIG__.locale) || '';
+        if (!ui && typeof navigator !== 'undefined') ui = navigator.language || '';
+        return /^en(?:-|$)/i.test(String(ui)) ? 'en-US' : 'ru-RU';
       } catch (e) {
         return 'ru-RU';
       }
@@ -547,8 +562,30 @@
 
       const bridge = window.AgyLocalStt;
       const preferred = this.lang?.startsWith("ru") ? "gigaam" : "parakeet";
-      const selected = this.engine === "auto"
-        ? (modelStatus(preferred) === "ready" ? preferred : "system") : this.engine;
+      /* Язык важнее явного выбора движка: Parakeet — только английский,
+       * GigaAM — только русский. Если в настройках остался parakeet, а
+       * язык русский, русская речь НЕ идёт в английскую модель (это и
+       * давало «miau»/«Gav gav»): берём gigaam, если скачан, иначе
+       * системный распознаватель с явным ru-RU. Симметрично для en. */
+      let selected;
+      if (this.engine === "auto" || this.engine === preferred) {
+        selected = modelStatus(preferred) === "ready" ? preferred : "system";
+        if (this.engine === preferred && selected === "system") {
+          this.startError = "ERR_MODEL_MISSING";
+          return false;
+        }
+      } else if (this.engine === "system") {
+        selected = "system";
+      } else {
+        selected = modelStatus(preferred) === "ready" ? preferred : "system";
+      }
+      try {
+        window.__agyDictationLastRoute = {
+          lang: this.lang, engineSetting: this.engine, preferred: preferred,
+          selected: selected,
+          gigaam: modelStatus("gigaam"), parakeet: modelStatus("parakeet")
+        };
+      } catch (e) {}
       let eng = window.AgySTT;
       if (selected !== "system") {
         if (modelStatus(selected) !== "ready") {

@@ -175,23 +175,70 @@
       if (translated) node.nodeValue = translated;
     }
   }
+  /* fix5 F1: hide the core's informational announcement cards
+     ("Upgrade to Antigravity 2.41.1…", the Helium model card). On the
+     phone they overlay the composer/bottom panel and stay visible over
+     the plugins screen (photos 182354/182355). Match only announcement
+     wording, never a bare model name, so the model selector's Helium
+     row is untouched. Prefer clicking the card's own Dismiss/Закрыть
+     (persists in the core, next card then gets hidden the same way);
+     fall back to display:none on the card container. */
+  var ANN_RE = /(Upgrade to Antigravity|Antigravity is now available|Introducing[^.]{0,40}Helium|Helium[^.]{0,80}(now available|available now|new model)|модел[ьи]\s+Helium|Helium\s+теперь)/i;
+  function hideAnnouncementCard(textNode) {
+    var el = textNode.parentElement;
+    for (var depth = 0; el && depth < 9; depth++, el = el.parentElement) {
+      if (el === document.body || el.id === "root") return;
+      var r = el.getBoundingClientRect();
+      if (r.width < 220 || r.height < 40 || r.height > 340) continue;
+      var btns = el.querySelectorAll("button");
+      var dismiss = null;
+      for (var i = 0; i < btns.length; i++) {
+        if (/^(dismiss|close|закрыть|скрыть|понятно|got it)$/i.test((btns[i].textContent || "").trim())) {
+          dismiss = btns[i];
+          break;
+        }
+      }
+      var cs = getComputedStyle(el);
+      var floating = cs.position === "fixed" || cs.position === "absolute";
+      if (!dismiss && !floating) continue;
+      if (el.dataset.agyAnnHidden === "1") return;
+      el.dataset.agyAnnHidden = "1";
+      if (dismiss) {
+        try { dismiss.click(); } catch (_) {}
+      }
+      el.style.setProperty("display", "none", "important");
+      return;
+    }
+  }
+  function hideAnnouncements(root) {
+    if (!root || !root.isConnected) return;
+    var scope = root.nodeType === Node.TEXT_NODE ? root.parentElement : root;
+    if (!scope || !scope.querySelectorAll) return;
+    var walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    var hits = [];
+    while (walker.nextNode()) {
+      if (ANN_RE.test(walker.currentNode.nodeValue || "")) hits.push(walker.currentNode);
+    }
+    hits.forEach(hideAnnouncementCard);
+  }
   var annPending = new Set();
   var annRaf = 0;
   function flushAnnouncements() {
     annRaf = 0;
-    if (!ruLang()) { annPending.clear(); return; }
     annPending.forEach(function (node) {
-      if (node && node.isConnected) translateAnnouncements(node);
+      if (node && node.isConnected) {
+        hideAnnouncements(node);
+        translateAnnouncements(node);
+      }
     });
     annPending.clear();
   }
   function queueAnnouncement(node) {
-    if (!ruLang() || !node) return;
+    if (!node) return;
     annPending.add(node);
     if (!annRaf) annRaf = requestAnimationFrame(flushAnnouncements);
   }
   domBus.onAnyMutations(function (changes) {
-    if (!ruLang()) return;
     for (var i = 0; i < changes.length; i++) {
       var change = changes[i];
       if (change.type === "characterData") {
@@ -206,6 +253,7 @@
       }
     }
   });
+  hideAnnouncements(document.documentElement);
   translateAnnouncements(document.documentElement);
 
   // Apply the form surface directly to the card so sheet styles cannot override it.
@@ -237,7 +285,7 @@
       var safeTitle = title ? String(title) : "";
       var safeMsg = String(msg || "");
       dlg.innerHTML =
-        '<div class="agy-themed-dialog-card" style="box-sizing:border-box;background:var(--card, #1c1c1e);color:var(--foreground, #eee);border:1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3)));border-radius:18px;padding:20px;width:min(100%,420px);box-shadow:var(--agy-glass-shadow, 0 16px 40px rgba(0,0,0,.5));display:flex;flex-direction:column;gap:14px;">' +
+        '<div class="agy-themed-dialog-card" style="box-sizing:border-box;background:var(--card, #1c1c1e);color:var(--foreground, #eee);border:none;border-radius:18px;padding:20px;width:min(100%,420px);box-shadow:var(--agy-glass-shadow, 0 16px 40px rgba(0,0,0,.5));display:flex;flex-direction:column;gap:14px;">' +
           (safeTitle ? '<div style="font-weight:600;font-size:15px;color:var(--foreground,#eee);">' + safeTitle + '</div>' : '') +
           '<div style="font-size:13.5px;line-height:1.45;color:var(--foreground,#ddd);white-space:pre-wrap;word-break:break-word;">' + safeMsg + '</div>' +
           '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">' +
@@ -264,7 +312,7 @@
       var safeTitle = title ? String(title) : "";
       var safeMsg = String(msg || "");
       dlg.innerHTML =
-        '<div class="agy-themed-dialog-card" style="box-sizing:border-box;background:var(--card, #1c1c1e);color:var(--foreground, #eee);border:1px solid var(--agy-glass-border, var(--border, rgba(127,127,127,.3)));border-radius:18px;padding:20px;width:min(100%,420px);box-shadow:var(--agy-glass-shadow, 0 16px 40px rgba(0,0,0,.5));display:flex;flex-direction:column;gap:14px;">' +
+        '<div class="agy-themed-dialog-card" style="box-sizing:border-box;background:var(--card, #1c1c1e);color:var(--foreground, #eee);border:none;border-radius:18px;padding:20px;width:min(100%,420px);box-shadow:var(--agy-glass-shadow, 0 16px 40px rgba(0,0,0,.5));display:flex;flex-direction:column;gap:14px;">' +
           (safeTitle ? '<div style="font-weight:600;font-size:15px;color:var(--foreground,#eee);">' + safeTitle + '</div>' : '') +
           '<div style="font-size:13.5px;line-height:1.45;color:var(--foreground,#ddd);white-space:pre-wrap;word-break:break-word;">' + safeMsg + '</div>' +
           '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">' +
@@ -380,41 +428,66 @@
     var bgRgb = parseColorToRgb(bg, isDark ? { r: 24, g: 24, b: 28 } : { r: 255, g: 255, b: 255 });
     var fgRgb = parseColorToRgb(fg, isDark ? { r: 220, g: 220, b: 220 } : { r: 20, g: 20, b: 20 });
 
-    // Чистая прозрачность: тёмные 0.88 — ровно --background, без акцента в заливке.
-    // Светлые 0.82: фон темы + ~6% --primary. Затемнение к чёрному давало
-    // одинаковую серую плёнку на любой светлой теме.
+    // fix5 F6: в стандартной тёмной теме поверхность была ровно цветом
+    // фона (alpha 0.96) и сливалась со страницей (фото 182359/182360).
+    // Теперь тёмная поверхность заметно светлее фона (подмесь к белому),
+    // а все списки/окна чуть прозрачнее по пожеланию автора: alpha 0.93
+    // обычная, 0.97 плотная. Без обводки (канон), отделение — тоном+тенью.
     var sR = bgRgb.r;
     var sG = bgRgb.g;
     var sB = bgRgb.b;
-    var alpha = 0.88;
-    if (!isDark) {
+    /* fix11 (video 2026-12-21 п.2/3/5/6): settings dropdowns were
+       readable through (hex codes, block text) in Tokyo Night.
+       Canon now: dense opaque surface, no outline. Ordinary surface
+       0.98, dense fully opaque below. */
+    var alpha = 0.98;
+    if (isDark) {
+      var lift = 0.10;
+      sR = sR * (1 - lift) + 255 * lift;
+      sG = sG * (1 - lift) + 255 * lift;
+      sB = sB * (1 - lift) + 255 * lift;
+    } else {
       var accent = parseColorToRgb(primary, { r: 11, g: 132, b: 255 });
       var wash = 0.06;
       sR = sR * (1 - wash) + accent.r * wash;
       sG = sG * (1 - wash) + accent.g * wash;
       sB = sB * (1 - wash) + accent.b * wash;
-      alpha = 0.82;
     }
     var surface = "rgba(" + Math.round(sR) + ", " + Math.round(sG) + ", " +
       Math.round(sB) + ", " + alpha + ")";
-    /* 100% непрозрачная поверхность (alpha 1.0) для выпадающих списков, подменю и контекстных меню:
-       OLED — #000000, тёмные темы — rgb(...), светлые — #ffffff */
+    /* Плотная поверхность списков: тёмные — ещё светлее обычной, alpha
+       0.97; OLED — почти чёрная; светлые — белая 0.97. */
     var surfaceDense = isDark
       ? ((doc.classList.contains("theme-oled") || (body && body.classList.contains("theme-oled")))
-          ? "#000000"
-          : "rgb(" + Math.min(255, Math.round(sR * 1.08 + 8)) + ", " +
-                     Math.min(255, Math.round(sG * 1.08 + 8)) + ", " +
-                     Math.min(255, Math.round(sB * 1.08 + 8)) + ")")
-      : "#ffffff";
+          ? "rgb(10, 10, 12)"
+          : "rgb(" + Math.min(255, Math.round(sR * 1.06 + 6)) + ", " +
+                     Math.min(255, Math.round(sG * 1.06 + 6)) + ", " +
+                     Math.min(255, Math.round(sB * 1.10 + 10)) + ")")
+      : "rgb(255, 255, 255)";
     var surfaceOpaque = surfaceDense;
 
     var border = "color-mix(in srgb, " + primary + " " + (isDark ? "26%" : "25%") + ", " + (isDark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.14)") + ")";
     var hover = "color-mix(in srgb, " + primary + " " + (isDark ? "15%" : "14%") + ", transparent)";
     var active = "color-mix(in srgb, " + primary + " " + (isDark ? "26%" : "24%") + ", transparent)";
+    // fix4 C8: NO 0 0 0 1px ring — that ring was the thin blue outline
+    // still visible on every menu/sheet in fix3 screenshots (canon: no
+    // outline at all). Depth comes from the soft shadow only.
     var shadow = isDark
-      ? "0 18px 46px -6px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, " + primary + " 18%, transparent)"
-      : "0 14px 38px -4px rgba(0, 0, 0, 0.14), 0 0 0 1px color-mix(in srgb, " + primary + " 14%, transparent)";
+      ? "0 18px 46px -6px rgba(0, 0, 0, 0.55)"
+      : "0 14px 38px -4px rgba(0, 0, 0, 0.16)";
 
+    /* fix7 (video 03:10): theme switch painted black frames while
+       --background swapped. Pin the page background inline to the
+       resolved theme colour; it persists across the var swap and is
+       updated here on every real theme change. The native WebView
+       repaint itself is outside the web layer. */
+    if (bg) {
+      try {
+        var pageBg = "rgb(" + bgRgb.r + "," + bgRgb.g + "," + bgRgb.b + ")";
+        doc.style.setProperty("background-color", pageBg, "important");
+        if (body) body.style.setProperty("background-color", pageBg, "important");
+      } catch (_) {}
+    }
     [doc, body].forEach(function (el) {
       if (!el || !el.style) return;
       el.style.setProperty("--agy-glass-surface", surface, "important");
@@ -813,9 +886,42 @@
    * compact rows, kept right above the input box. */
   // One viewport budget for the chat, the editable draft and the actions list.
   // The native WebView already excludes Android's navigation bar.
+  /* Чипы «Добавить контекст» (Действия/Браузер): крестик удаления в main.js
+   * (xVd) — can-hover:opacity-0 + h-3, на тач-WebView невидим и непопадаем.
+   * Делаем его всегда видимым, статичным и с нормальной зоной тапа, как уже
+   * сделано для input-attachment-remove в CSS. */
+  (function chipRemoveStyle() {
+    if (document.getElementById("agy-chip-remove-css")) return;
+    var st = document.createElement("style");
+    st.id = "agy-chip-remove-css";
+    st.textContent =
+      "[data-testid='attached-context-pill']{display:inline-flex!important;align-items:center;gap:2px;overflow:visible!important}" +
+      "[data-testid='attached-context-pill-remove']{position:static!important;opacity:1!important;" +
+      "display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto;" +
+      "width:26px!important;height:26px!important;min-width:26px;min-height:26px;padding:0!important;" +
+      "border-radius:999px;pointer-events:auto!important;touch-action:manipulation;z-index:2}" +
+      "[data-testid='attached-context-pill-remove'] svg{width:14px!important;height:14px!important}" +
+      "[data-testid='input-attachment-remove']{opacity:1!important;pointer-events:auto!important;touch-action:manipulation}";
+    (document.head || document.documentElement).appendChild(st);
+  })();
+
   function fitComposerViewport() {
     var views = document.querySelectorAll('[data-testid="conversation-view"]');
     var viewport = window.visualViewport;
+    /* Клавиатура закрыта (visualViewport снова во всю высоту / нет фокуса
+     * в редакторе): сбрасываем переменную, а не оставляем уменьшенную
+     * высоту от открытой клавиатуры — иначе под композером остаётся
+     * чёрный прямоугольник (conversation-view обрезан max-height). */
+    var ae = document.activeElement;
+    var editing = !!(ae && ae !== document.body && ae.matches &&
+      ae.matches("input:not([type='checkbox']):not([type='radio']),textarea,[contenteditable='true']"));
+    var kbClosed = !viewport || viewport.height >= window.innerHeight * 0.85 || !editing;
+    if (kbClosed && (!viewport || viewport.height >= window.innerHeight * 0.85)) {
+      for (var j = 0; j < views.length; j++) {
+        views[j].style.removeProperty("--agy-chat-visible-height");
+      }
+      return;
+    }
     var visibleBottom = viewport
       ? Math.min(document.documentElement.clientHeight, viewport.offsetTop + viewport.height)
       : document.documentElement.clientHeight;
@@ -857,6 +963,7 @@
       var p = ps[i];
       if (p.closest("[data-testid^='model-selector']") || p.querySelector("[data-testid^='model-selector'],[data-testid='model-quota-refreshing']")) continue;
       if (p.matches("[data-select-popup],[role='listbox'],[role='menu']")) continue;   // menus keep their own width   // selects keep trigger width
+      if (p.hasAttribute("data-agy-color-picker") || p.querySelector("[data-agy-color-picker]")) continue;   // fix14 п.1: picker geometry is set by fitColorPicker()
       if (p.querySelector("input,textarea,[contenteditable='true']")) continue;
       p.style.setProperty("width", "max-content", "important");
       p.style.setProperty("min-width", "0", "important");
@@ -888,6 +995,11 @@
     for (var i = 0; i < popups.length; i++) {
       var popup = popups[i];
       if (popup.closest("[data-testid*='model-selector']") || popup.matches("[data-select-popup]") || popup.closest("[data-select-popup]") || popup.closest("[data-radix-popper-content-wrapper]") || popup.closest(".z-\\[6000\\]")) continue;
+      /* fix14 п.1/3: colour picker and Fork submenu are placed by the
+         fix14 fitters below (fixed wrapper); shifting style.left here
+         would fight them. */
+      if (popup.hasAttribute("data-agy-color-picker") || popup.querySelector("[data-agy-color-picker]") ||
+          popup.dataset.agyFix14Fork === "1") continue;
       var rect = popup.getBoundingClientRect();
       if (rect.width < 2 && rect.height < 2) continue;
       if (rect.right > viewW - 6) {
@@ -960,85 +1072,740 @@
     return false;
   }
 
+  function selectTriggerFor(p) {
+    return (p.id ? document.querySelector('[aria-controls="' + p.id + '"]') : null) ||
+      (p.querySelector("[role='listbox']") && p.querySelector("[role='listbox']").id ?
+        document.querySelector('[aria-controls="' + p.querySelector("[role='listbox']").id + '"]') : null) ||
+      document.querySelector('.agy-select-trigger[aria-expanded="true"], .agy-select-trigger[data-popup-open], [role="combobox"][aria-expanded="true"]') ||
+      (selTrigger && selTrigger.isConnected && selTrigger.closest &&
+        (selTrigger.classList.contains("agy-select-trigger") ||
+          selTrigger.getAttribute("role") === "combobox" ||
+          selTrigger.hasAttribute("aria-haspopup")) ? selTrigger : null);
+  }
+
+  /* fix5 F4/F5: an over-wide popup made the settings scroller scroll
+     horizontally, shifting the whole page left (photos 182357/182358,
+     video 03:00). Zero any horizontal scroll on the way up from the
+     trigger so the page itself never stays shifted. */
+  function resetHorizontalScroll(el) {
+    for (var n = el; n && n !== document.body; n = n.parentElement) {
+      if (n.scrollLeft) n.scrollLeft = 0;
+    }
+    if (document.documentElement.scrollLeft) document.documentElement.scrollLeft = 0;
+    if (document.body && document.body.scrollLeft) document.body.scrollLeft = 0;
+  }
+
   function fitSelects() {
     var ps = document.querySelectorAll("[data-select-popup]");
     for (var i = 0; i < ps.length; i++) {
       var p = ps[i];
-      var opts = p.querySelectorAll("[role='option']");
-      var described = false;
-      for (var o = 0; o < opts.length; o++) {
-        var opt = opts[o];
-        if (opt.querySelector(".text-muted-foreground, .text-xs, [class*='text-muted']") ||
-            (opt.innerText || "").split("\n").filter(function (x) { return x.trim(); }).length > 1) {
-          described = true;
-          break;
-        }
+      /* fix6 (video 01:04/01:57): described is decided ONCE per popup
+         from the presence of a description element. The old innerText
+         line-count test flipped with wrapping (narrow = one truncated
+         line, wide = two lines), so the popup oscillated wide/narrow
+         every frame: jitter on small dropdowns, security-preset list
+         jumping/reloading after a pick. */
+      var described;
+      if (p.dataset.agyDescribed !== undefined) {
+        described = p.dataset.agyDescribed === "1";
+      } else {
+        described = !!p.querySelector(
+          "[role='option'] .text-muted-foreground, [role='option'] .text-xs, [role='option'] [class*='text-muted']");
+        p.dataset.agyDescribed = described ? "1" : "0";
       }
-      p.dataset.agyDense = "1";
-      p.style.setProperty("isolation", "isolate", "important");
-      if (p.hasAttribute("data-leostryx-preset")) {
-        p.style.setProperty("width", "var(--anchor-width)", "important");
-        p.style.setProperty("min-width", "0", "important");
-        p.style.setProperty("max-width", "var(--anchor-width)", "important");
-        p.style.removeProperty("translate");
-        delete p.dataset.agyDx;
-        continue;
-      }
-      if (!described) {
-        /* По ширине кнопки-триггера (min-width: var(--trigger-width) из CSS):
-           никакой подгонки под контейнер. На ширину контейнера — только два
-           списка с описаниями (denseLabelledBy: «Глобальные разрешения», «Браузер»). */
-        p.style.removeProperty("translate");
-        delete p.dataset.agyDx;
-        continue;
-      }
+      if (p.dataset.agyDense !== "1") p.dataset.agyDense = "1";
+      if (p.style.getPropertyValue("isolation") !== "isolate")
+        p.style.setProperty("isolation", "isolate", "important");
+      if (p.style.getPropertyValue("box-sizing") !== "border-box")
+        p.style.setProperty("box-sizing", "border-box", "important");
+      if (p.style.marginLeft) p.style.removeProperty("margin-left");
+      var vw = window.innerWidth;
+      var tr = selectTriggerFor(p);
+      var trRect = tr && tr.getBoundingClientRect ? tr.getBoundingClientRect() : null;
+      if (tr) resetHorizontalScroll(tr);
+      /* fix8 п.5/7/11: popup portal sits inside the settings
+         scroller; reset its ancestors too (CSS overflow-x:clip on
+         the scroller makes the shift impossible in the first place). */
+      resetHorizontalScroll(p);
 
-      /* Плотный непрозрачный фон — для списков с описаниями пунктов. */
-      if (described && !p.hasAttribute("data-leostryx-settings-menu")) {
+      var targetW, targetLeft;
+      if (!described) {
+        /* fix5 F8: simple lists exactly as wide as the trigger button,
+           measured from the button itself. The CSS var(--anchor-width)
+           path left the theme-preset list wider than its button (photo
+           182361) and the language list narrower (182359); the font
+           list (described, full-width button) is the geometry etalon
+           and is not touched by this branch. */
+        if (trRect && trRect.width > 40) {
+          /* fix14 п.6 (video 00:08/00:48 «Разрешить»): a simple list is
+             EXACTLY the trigger button's width, left edge on the
+             button's left edge. The fix11 content-widening (widest
+             option, right edge kept) made «Разрешить»/MCP/network
+             lists wider than their button and shifted left of it;
+             long option labels truncate inside the button width
+             instead (adapt.css fix14: nowrap + ellipsis). */
+          targetW = Math.round(trRect.width);
+          targetLeft = Math.round(trRect.left);
+        } else {
+          targetW = Math.round(p.getBoundingClientRect().width) || 200;
+          targetLeft = Math.round(p.getBoundingClientRect().left);
+        }
+      } else {
+        /* Described lists (security preset, browser JavaScript, fonts):
+           width of the settings block/card, left edge aligned to it. */
         var denseSurface = getComputedStyle(document.documentElement)
-          .getPropertyValue("--agy-menu-bg").trim() ||
-          getComputedStyle(document.documentElement)
           .getPropertyValue("--agy-glass-surface-opaque").trim() ||
           getComputedStyle(document.documentElement)
           .getPropertyValue("--agy-glass-surface-dense").trim();
-        if (denseSurface) {
+        if (denseSurface && !p.hasAttribute("data-leostryx-settings-menu") &&
+            p.style.getPropertyValue("background-color") !== denseSurface) {
           p.style.setProperty("background", denseSurface, "important");
           p.style.setProperty("background-color", denseSurface, "important");
         }
-        p.style.setProperty("isolation", "isolate", "important");
+        /* fix14 п.6/7 (video 00:00 «Профиль разрешений», 02:40
+           политика JS): a described list is EXACTLY its settings
+           block's width, left edge on the block's left edge. The old
+           climb rejected a card wider than vw-16 (the block sits
+           ~6px from the sheet edges), kept climbing to the whole
+           section and fell back to {left:8, width:vw-16} — the list
+           stuck out past both block edges. Take the NEAREST card
+           (.agy-card is the native block; generic rounded/divide
+           containers only as fallback) and use its rect as-is when
+           it lies inside the viewport; never climb past it. */
+        var card = tr && tr.closest &&
+          (tr.closest(".agy-card") ||
+           tr.closest(".rounded-xl, .divide-y, [class*='rounded-xl']"));
+        if (card && trRect && card.getBoundingClientRect().width < trRect.width)
+          card = card.parentElement && card.parentElement.closest &&
+            card.parentElement.closest(".agy-card, .rounded-xl, .divide-y");
+        var cr = card ? card.getBoundingClientRect() : null;
+        if (cr && cr.width > 80 && cr.left >= -1 && cr.right <= vw + 1) {
+          targetW = Math.round(cr.width);
+          targetLeft = Math.round(cr.left);
+        } else if (trRect && trRect.width > 40) {
+          /* No measurable block: button width beats a viewport-wide
+             guess that overshoots the block. */
+          targetW = Math.round(trRect.width);
+          targetLeft = Math.round(trRect.left);
+        } else {
+          targetW = vw - 16;
+          targetLeft = 8;
+        }
       }
-
-      var tr = (selTrigger && selTrigger.isConnected ? selTrigger : null) ||
-               (p.id ? document.querySelector('[aria-controls="' + p.id + '"]') : null) ||
-               (p.querySelector("[role='listbox']") && p.querySelector("[role='listbox']").id ?
-                document.querySelector('[aria-controls="' + p.querySelector("[role='listbox']").id + '"]') : null) ||
-               document.querySelector('[role="combobox"][aria-expanded="true"], button[aria-expanded="true"]');
-
-      var card = (tr && tr.closest && (tr.closest(".rounded-xl, .divide-y, [class*='rounded-xl']") || tr.closest(".space-y-2"))) ||
-                 (tr && tr.parentElement) ||
-                 document.querySelector(".space-y-2, [class*='rounded-xl']"),
-          vw = window.innerWidth;
-
-      while (card && card !== document.body) {
-        var cs = getComputedStyle(card), r = card.getBoundingClientRect();
-        if (r.width >= vw * 0.7 && parseFloat(cs.borderTopWidth) > 0 && parseFloat(cs.borderTopLeftRadius) > 0) break;
-        card = card.parentElement;
+      /* fix14 п.6: clamp only to the viewport itself — the old
+         vw-16 / left>=8 clamp re-broke the exact button/block
+         geometry whenever the block sat closer than 8px to an edge. */
+      targetW = Math.min(targetW, vw);
+      targetLeft = Math.max(0, Math.min(targetLeft, vw - targetW));
+      /* fix12 п.1/2/7 (профиль, политика JS, темы — один корень):
+         geometry is FROZEN at first fit. Before, every rAF frame
+         recomputed width/left from the live trigger; picking a value
+         changed the trigger width, Base UI repositioned, and the
+         list visibly jumped / rebuilt the settings window. The
+         positioner also sat absolute in body, so its layout box
+         widened the page's horizontal scroll area and focusing an
+         option scrolled the whole page left (theme photo). Now the
+         wrapper is position:fixed in the viewport — page layout is
+         never touched — and width/left never change while open.
+         Only the vertical side follows the trigger. */
+      if (p.dataset.agyFrozenW) {
+        var frozenW = parseFloat(p.dataset.agyFrozenW);
+        /* fix14 п.6: a frozen width wider than the live button/block
+           target was measured before layout settled (or by the old
+           fallback) — drop it and refreeze at the exact geometry.
+           A narrower/equal frozen width still holds (fix12: picking
+           a value must not make the list jump). */
+        if (frozenW > targetW + 1) {
+          p.dataset.agyFrozenW = String(targetW);
+          p.dataset.agyFrozenLeft = String(targetLeft);
+        } else {
+          targetW = frozenW;
+          targetLeft = parseFloat(p.dataset.agyFrozenLeft);
+        }
+      } else if (trRect && trRect.width > 40) {
+        /* Freeze only a sane first measurement. */
+        p.dataset.agyFrozenW = String(targetW);
+        p.dataset.agyFrozenLeft = String(targetLeft);
       }
-      var cr = card && card !== document.body ? card.getBoundingClientRect() : { left: 16, width: vw - 32 };
-      var targetW = Math.round(cr.width);
-      p.style.setProperty("width", targetW + "px", "important");
+      var curW = parseFloat(p.style.getPropertyValue("width")) || 0;
+      if (Math.abs(curW - targetW) > 1) {
+        p.style.setProperty("width", targetW + "px", "important");
+      }
+      /* fix14 п.6: min/max always pinned to the exact width — the
+         stylesheet cap (100vw-16) otherwise shrinks a block-width
+         list whose block sits closer than 8px to the sheet edges. */
       p.style.setProperty("min-width", "0", "important");
       p.style.setProperty("max-width", targetW + "px", "important");
-      var cur = parseFloat(p.dataset.agyDx || "0") || 0;
-      var base = p.getBoundingClientRect().left - cur;      // исходное положение floating-ui
-      var dx = Math.round(cr.left - base);
-      if (dx !== cur) {
-        p.dataset.agyDx = String(dx);
-        p.style.setProperty("translate", dx + "px 0", "important");
+      if (p.style.getPropertyValue("translate")) p.style.removeProperty("translate");
+      var wrap = p.parentElement;
+      if (wrap && trRect) {
+        var ph = p.getBoundingClientRect().height || 0;
+        var vh = window.innerHeight;
+        var top = Math.round(trRect.bottom + 4);
+        if (ph && top + ph > vh - 8 && trRect.top - ph - 4 >= 8)
+          top = Math.round(trRect.top - ph - 4);
+        top = Math.max(8, Math.min(top, Math.max(8, vh - 8 - ph)));
+        var tf = "translate(" + targetLeft + "px, " + top + "px)";
+        if (wrap.style.getPropertyValue("position") !== "fixed")
+          wrap.style.setProperty("position", "fixed", "important");
+        if (wrap.style.getPropertyValue("left") !== "0px")
+          wrap.style.setProperty("left", "0", "important");
+        if (wrap.style.getPropertyValue("top") !== "0px")
+          wrap.style.setProperty("top", "0", "important");
+        if (wrap.style.getPropertyValue("margin") !== "0px")
+          wrap.style.setProperty("margin", "0", "important");
+        if (wrap.style.getPropertyValue("max-width") !== "100vw")
+          wrap.style.setProperty("max-width", "100vw", "important");
+        wrap.dataset.agyTf = tf;
+        wrap.style.setProperty("transform", tf, "important");
+        /* fix15 п.1/2: the positioner sits inside the settings sheet,
+           whose own transform/scale (UI scale, sheet animation) offsets
+           position:fixed — on the phone the described lists landed
+           shifted LEFT past the block edge (photos 182623/182624)
+           although targetLeft was the block's left edge. Measure the
+           painted rect and correct transform+width by the delta
+           (divided by the ancestor scale) in the same frame, so the
+           list is exactly block-width, edges on the block edges. */
+        var pr2 = p.getBoundingClientRect();
+        if (pr2.width > 40) {
+          var sc = pr2.width / targetW;
+          if (sc > 0.5 && sc < 2.5) {
+            var dx = (targetLeft - pr2.left) / sc;
+            var dy = (top - pr2.top) / sc;
+            if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sc - 1) > 0.01) {
+              var cw = Math.round(targetW / sc);
+              p.style.setProperty("width", cw + "px", "important");
+              p.style.setProperty("max-width", cw + "px", "important");
+              wrap.style.setProperty("transform",
+                "translate(" + Math.round(targetLeft + dx) + "px, " +
+                Math.round(top + dy) + "px)", "important");
+            }
+          }
+        }
       }
+      /* fix7 (video 02:16/02:44): dropdown rebuilt/jumped on open —
+         it painted at native geometry, then fitSelects resized and
+         translated it. CSS keeps the list invisible until this flag
+         is set, so the first visible frame is already final. */
+      if (p.getAttribute("data-agy-fitted") !== "1")
+        p.setAttribute("data-agy-fitted", "1");
     }
   }
 
+  /* =====================================================================
+     fix14 п.1/3: colour picker square + Fork submenu rectangle.
+     Both are Base UI popups whose native placement breaks on the
+     phone: the picker anchors bottom-end to the tiny swatch inside
+     the hex input (shifted right/down from the marked square), and
+     the Fork submenu's long single item fits neither side of the
+     parent menu, so collision handling drops it under the parent
+     and the parent grows. Same method as fitSelects (fix12): the
+     positioner wrapper goes position:fixed in the viewport with an
+     explicit transform — page/parent layout is never touched — and
+     a rAF loop keeps it glued while open (scroll, Base UI
+     repositioning). The loop runs only while one of them is open.
+     ===================================================================== */
+  var f14Loop = 0, f14ColorMode = null;
+  function f14SetWrap(wrap, left, top, w, h, el) {
+    if (!wrap) return;
+    var tf = "translate(" + Math.round(left) + "px, " + Math.round(top) + "px)";
+    if (wrap.style.getPropertyValue("position") !== "fixed")
+      wrap.style.setProperty("position", "fixed", "important");
+    wrap.style.setProperty("left", "0", "important");
+    wrap.style.setProperty("top", "0", "important");
+    wrap.style.setProperty("margin", "0", "important");
+    wrap.style.setProperty("width", Math.round(w) + "px", "important");
+    wrap.style.setProperty("height", h ? Math.round(h) + "px" : "auto", "important");
+    wrap.style.setProperty("max-width", "100vw", "important");
+    wrap.style.setProperty("pointer-events", "auto", "important");
+    wrap.dataset.agyF14Tf = tf;
+    wrap.style.setProperty("transform", tf, "important");
+    /* fix15 п.4: same ancestor transform/scale offset as the select
+       lists — the picker landed right/down of the marked square and
+       oversized (photos 182625-182627). Measure the painted rect and
+       correct transform and size by the delta in the same frame. */
+    if (el && w > 40) {
+      var r = el.getBoundingClientRect();
+      if (r.width > 40) {
+        var sc = r.width / w;
+        if (sc > 0.5 && sc < 2.5 &&
+            (Math.abs(left - r.left) > 1 || Math.abs(top - r.top) > 1 ||
+             Math.abs(sc - 1) > 0.01)) {
+          var cw = Math.round(w / sc);
+          wrap.style.setProperty("width", cw + "px", "important");
+          if (h) wrap.style.setProperty("height", Math.round(h / sc) + "px", "important");
+          el.style.setProperty("width", cw + "px", "important");
+          el.style.setProperty("max-width", cw + "px", "important");
+          if (h) {
+            el.style.setProperty("height", Math.round(h / sc) + "px", "important");
+            el.style.setProperty("max-height", Math.round(h / sc) + "px", "important");
+          }
+          wrap.style.setProperty("transform",
+            "translate(" + Math.round(left + (left - r.left) / sc) + "px, " +
+            Math.round(top + (top - r.top) / sc) + "px)", "important");
+        }
+      }
+    }
+  }
+  function f14SetPopup(p, w, h) {
+    p.style.setProperty("width", Math.round(w) + "px", "important");
+    p.style.setProperty("min-width", "0", "important");
+    p.style.setProperty("max-width", Math.round(w) + "px", "important");
+    if (h) {
+      p.style.setProperty("height", Math.round(h) + "px", "important");
+      p.style.setProperty("max-height", Math.round(h) + "px", "important");
+    }
+    p.style.setProperty("box-sizing", "border-box", "important");
+    p.style.setProperty("margin", "0", "important");
+    p.style.setProperty("transform", "none", "important");
+    p.style.setProperty("translate", "none", "important");
+    p.style.setProperty("animation", "none", "important");
+  }
+
+  /* п.1: picker exactly in the user's square — top edge on the
+     divider between «Предустановка» and «Фон», bottom edge on the
+     divider between «Акцентный цвет» and «Предпросмотр кода», left
+     edge offset inside the block so a finger can drag across the
+     SV square. Width = that height (a square), capped by the
+     viewport. Same square whichever of the three hex rows opened
+     it. Row ids are native: theme-{light,dark}-preset/background/
+     foreground/accent + theme-code-preview-toggle[data-mode]. */
+  function fitColorPicker() {
+    var p = document.querySelector("[data-agy-color-picker]");
+    if (!p) return false;
+    var popup = p.closest("[data-popover-popup]") || p;
+    var modes = f14ColorMode ? [f14ColorMode, f14ColorMode === "light" ? "dark" : "light"]
+                             : ["light", "dark"];
+    var rows = null;
+    for (var i = 0; i < modes.length; i++) {
+      var preset = document.getElementById("theme-" + modes[i] + "-preset");
+      var accent = document.getElementById("theme-" + modes[i] + "-accent");
+      if (!preset || !accent) continue;
+      var pr = preset.getBoundingClientRect(), ar = accent.getBoundingClientRect();
+      if (pr.height < 4 || ar.height < 4) continue;
+      var toggle = document.querySelector(
+        '[data-testid="theme-code-preview-toggle"][data-mode="' + modes[i] + '"]');
+      var top = pr.bottom;
+      var bottom = toggle ? toggle.getBoundingClientRect().top : ar.bottom;
+      if (bottom - top < 60) continue;
+      rows = { left: pr.left, top: top, bottom: bottom };
+      break;
+    }
+    if (!rows) return true;   /* rows not laid out yet; keep trying */
+    var vw = window.innerWidth;
+    var h = rows.bottom - rows.top;
+    var left = rows.left + 24;
+    var w = Math.min(h, vw - left - 8);
+    if (w < 80) { w = Math.min(80, vw - 16); left = Math.max(8, vw - 8 - w); }
+    popup.dataset.agyFix14Color = "1";
+    /* Finger drag must not scroll the settings sheet. */
+    popup.style.setProperty("touch-action", "none", "important");
+    /* fix15 п.4: the picker painted as an empty grey square — the
+       SV/hue content was washed out/collapsed by the glass-clear
+       rules and the square sizing. Force the inner layout inline:
+       container fills the square, SV flexes with its hue colour and
+       white->transparent / transparent->black gradients on top,
+       hue strip under it, thumbs visible. Inline !important beats
+       every stylesheet layer; the SV base colour stays the native
+       inline backgroundColor (pure hue), so фон=чёрный area,
+       основной=белый, акцентный=лиловый read correctly. */
+    popup.style.setProperty("opacity", "1", "important");
+    popup.style.setProperty("visibility", "visible", "important");
+    var inner = p.querySelector(":scope > div") || p.firstElementChild;
+    if (inner) {
+      inner.style.setProperty("width", "100%", "important");
+      inner.style.setProperty("height", "100%", "important");
+      inner.style.setProperty("display", "flex", "important");
+      inner.style.setProperty("flex-direction", "column", "important");
+      inner.style.setProperty("gap", "4px", "important");
+      inner.style.setProperty("opacity", "1", "important");
+      inner.style.setProperty("visibility", "visible", "important");
+    }
+    var sv = p.querySelector("[data-agy-cp-sv]");
+    if (sv) {
+      sv.style.setProperty("position", "relative", "important");
+      sv.style.setProperty("flex", "1 1 auto", "important");
+      sv.style.setProperty("width", "100%", "important");
+      sv.style.setProperty("height", "auto", "important");
+      sv.style.setProperty("min-height", "60px", "important");
+      sv.style.setProperty("opacity", "1", "important");
+      sv.style.setProperty("visibility", "visible", "important");
+      sv.style.setProperty("touch-action", "none", "important");
+      var grads = sv.children;
+      if (grads[0]) {
+        grads[0].style.setProperty("position", "absolute", "important");
+        grads[0].style.setProperty("inset", "0", "important");
+        grads[0].style.setProperty("background",
+          "linear-gradient(to right, #ffffff, rgba(255,255,255,0))", "important");
+        grads[0].style.setProperty("opacity", "1", "important");
+        grads[0].style.setProperty("pointer-events", "none", "important");
+      }
+      if (grads[1]) {
+        grads[1].style.setProperty("position", "absolute", "important");
+        grads[1].style.setProperty("inset", "0", "important");
+        grads[1].style.setProperty("background",
+          "linear-gradient(to bottom, rgba(0,0,0,0), #000000)", "important");
+        grads[1].style.setProperty("opacity", "1", "important");
+        grads[1].style.setProperty("pointer-events", "none", "important");
+      }
+      if (grads[2]) {
+        grads[2].style.setProperty("opacity", "1", "important");
+        grads[2].style.setProperty("visibility", "visible", "important");
+        grads[2].style.setProperty("pointer-events", "none", "important");
+      }
+    }
+    var hue = p.querySelector("[data-agy-cp-hue]");
+    if (hue) {
+      hue.style.setProperty("position", "relative", "important");
+      hue.style.setProperty("flex", "0 0 18px", "important");
+      hue.style.setProperty("width", "100%", "important");
+      hue.style.setProperty("height", "18px", "important");
+      hue.style.setProperty("background",
+        "linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)",
+        "important");
+      hue.style.setProperty("opacity", "1", "important");
+      hue.style.setProperty("visibility", "visible", "important");
+      hue.style.setProperty("touch-action", "none", "important");
+    }
+    f14SetPopup(popup, w, h);
+    f14SetWrap(popup.parentElement, left, rows.top, w, h, popup);
+    return true;
+  }
+
+  /* п.3: Fork submenu like Copy — a side rectangle, parent menu
+     never elongates, item text shortened so it fits, side chosen
+     by available space (right on a tablet when it fits there). */
+  var F14_FORK_SHORT = {
+    "Создать ответвление в текущей папке": "Текущая папка",
+    "Создать ответвление в текущем рабочем пространстве": "Текущее пространство",
+    "Создать ответвление в новом рабочем пространстве": "Новое пространство",
+    "Создать ответвление в общем рабочем пространстве": "Общее пространство",
+    "Fork conversation in this folder": "This folder",
+    "Fork in this folder": "This folder",
+    "Fork in current workspace": "Current workspace",
+    "Fork in new workspace": "New workspace",
+    "Fork in shared workspace": "Shared workspace"
+  };
+  var F14_FORK_ITEM = /(ответвление|Fork (conversation )?in|In this folder|This folder|В текущей папке|Текущая папка|пространство$|workspace$)/i;
+  function f14ShortenForkText(root) {
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    var node;
+    while ((node = walker.nextNode())) {
+      var t = (node.nodeValue || "").trim();
+      if (F14_FORK_SHORT[t]) node.nodeValue = node.nodeValue.replace(t, F14_FORK_SHORT[t]);
+      else if (/^Создать ответвление в /.test(t))
+        node.nodeValue = node.nodeValue.replace(t, t.replace(/^Создать ответвление в /, "В "));
+    }
+  }
+  /* fix17 п.1: Fork submenu — настоящий корень глубже regex fix16.
+     Рендер (main.js): три точки чата — DropdownMenu (JK/KK/LK), не
+     context-menu; подменю TK/UK/LK side=right align=start,
+     collisionAvoidance={side:"flip",align:"shift",
+     fallbackAxisSide:"end"} — длинный пункт не влезает ни справа, ни
+     слева, Floating UI падает на fallback снизу: широкая полоска под
+     родителем, список визуально удлиняется. «Копировать» короче и
+     влезает слева нативно, поэтому работает без фиттера.
+     Почему фиттер fix14-16 не удерживал геометрию на телефоне:
+     1) он позиционировал positioner-обёртку inline transform
+        !important, но Base UI/React переписывает style positioner'а
+        обычным присваиванием при autoUpdate (ResizeObserver после
+        сокращения текста/смены ширины, scroll, layout shift), а
+        обычное присваивание el.style.transform в Chromium
+        ПЕРЕБИВАЕТ inline !important и сбрасывает приоритет
+        (проверено на тестовой машине) — нативная полоска снизу
+        возвращалась поверх фиттера;
+     2) детект шёл перебором всех [role=menu] с первым совпадением
+        по тексту и мог зацепить чужое/скрытое меню, триггер искался
+        только по ^тексту (иконки-лигатуры в textContent ломают ^),
+        а rAF-цикл останавливался на первом кадре без подменю
+        (задержка открытия на тапе) и зависел от domBus.
+     Теперь: геометрия — на самом popup через инжектнутый stylesheet
+     !important + CSS-переменные (React style popup'а transform/width
+     не ведёт, positioner может переписываться сколько угодно),
+     детект — по видимому пункту conversation-fork-… и тексту и
+     открытому триггеру, цикл жив, пока открыто меню, плюс свой
+     MutationObserver. Сторона по месту: справа, если влезает
+     (планшет), иначе слева; ширина — по сокращённому тексту, не
+     шире свободного места; верх — по строке «Ответвить». */
+  (function forkStyle() {
+    if (document.getElementById("agy-fix17-fork-css")) return;
+    var st = document.createElement("style");
+    st.id = "agy-fix17-fork-css";
+    st.textContent =
+      "html body [data-agy-fix17-fork='1']:not(#_){position:fixed!important;" +
+      "left:var(--agy-fork-x,0px)!important;top:var(--agy-fork-y,0px)!important;" +
+      "right:auto!important;bottom:auto!important;margin:0!important;" +
+      "width:var(--agy-fork-w,max-content)!important;min-width:0!important;" +
+      "max-width:calc(100vw - 8px)!important;box-sizing:border-box!important;" +
+      "transform:none!important;translate:none!important;animation:none!important;z-index:8000!important}" +
+      "html body [data-agy-fix17-fork='1']:not(#_) [role='menuitem']{min-width:0!important;white-space:nowrap!important;" +
+      "overflow:hidden!important;text-overflow:ellipsis!important}" +
+      "html body [data-agy-fix17-fork='1']:not(#_) [role='menuitem'] span{min-width:0!important;white-space:nowrap!important;" +
+      "overflow:hidden!important;text-overflow:ellipsis!important}" +
+      "html body [data-agy-fix18-compact='1']:not(#_){padding:2px 5px!important;height:var(--agy-fork-h,auto)!important;" +
+      "min-height:0!important;display:flex!important;align-items:center!important}" +
+      "html body [data-agy-fix18-compact='1']:not(#_) [role='menuitem']{padding:4px 7px!important;min-height:0!important;" +
+      "height:100%!important;display:flex!important;align-items:center!important}" +
+      "html body [data-agy-fix18-copy='1']:not(#_){padding:4px!important}";
+    (document.head || document.documentElement).appendChild(st);
+  })();
+  function f17NormText(el) {
+    return ((el && el.textContent) || "")
+      .replace(/fork_left|chevron_right|content_copy|more_vert/g, " ")
+      .replace(/\s+/g, " ").trim();
+  }
+  function f17IsForkTrigger(el) {
+    var t = f17NormText(el);
+    return /^(?:Ответвить|Ответить|Fork)(?![\p{L}\p{N}_])/u.test(t) && !F14_FORK_ITEM.test(t);
+  }
+  function f17Visible(el) {
+    if (!el || !el.isConnected) return false;
+    var r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2;
+  }
+  function fitForkSubmenu() {
+    /* 1. Видимый пункт подменю -> его popup. Пункт надёжнее меню:
+       родительское меню в DOM содержит подменю вложенно (LK без
+       портала), а чужие keepMounted-меню могут совпасть по тексту. */
+    var sub = null, item = null;
+    var cands = document.querySelectorAll(
+      '[data-testid^="conversation-fork-"], [data-testid="fork-target-option"]');
+    for (var i = 0; i < cands.length; i++) {
+      if (!f17Visible(cands[i])) continue;
+      var menu = cands[i].closest('[role="menu"], [data-testid="context-menu-submenu-popup"]');
+      if (menu && f17Visible(menu)) { sub = menu; item = cands[i]; break; }
+    }
+    if (!sub) {
+      var menus = document.querySelectorAll(
+        '[data-testid="context-menu-submenu-popup"], [role="menu"]');
+      for (var m = 0; m < menus.length && !sub; m++) {
+        if (!f17Visible(menus[m])) continue;
+        var items = menus[m].querySelectorAll('[role="menuitem"]');
+        if (!items.length || items.length > 4) continue;
+        for (var j = 0; j < items.length; j++) {
+          if (F14_FORK_ITEM.test(f17NormText(items[j]))) {
+            sub = menus[m]; item = items[j]; break;
+          }
+        }
+      }
+    }
+    /* Триггер: сначала открытый submenu-триггер, потом любая строка
+       «Ответвить» вне подменю. Родитель — меню триггера, либо меню,
+       в которое подменю вложено в DOM. */
+    var trigger = null, rows = document.querySelectorAll('[role="menuitem"]');
+    for (var pass = 0; pass < 2 && !trigger; pass++) {
+      for (var r = 0; r < rows.length; r++) {
+        if (sub && sub.contains(rows[r])) continue;
+        if (!f17IsForkTrigger(rows[r]) || !f17Visible(rows[r])) continue;
+        var open = rows[r].hasAttribute("data-popup-open") ||
+                   rows[r].getAttribute("aria-expanded") === "true";
+        if (pass === 0 && !open) continue;
+        trigger = rows[r]; break;
+      }
+    }
+    if (!sub) {
+      /* Подменю ещё не смонтировалось (задержка открытия на тапе),
+         но меню с «Ответвить» открыто — цикл не останавливаем. */
+      return !!trigger;
+    }
+    f14ShortenForkText(sub);
+    if (!trigger) return true;
+    var parent = trigger.closest('[data-testid="context-menu-popup"], [role="menu"]') ||
+      (sub.parentElement && sub.parentElement.closest &&
+       sub.parentElement.closest('[role="menu"]')) || trigger.parentElement;
+    if (!parent || parent === sub) return true;
+    sub.dataset.agyFix14Fork = "1";
+    sub.dataset.agyFix17Fork = "1";
+    /* Inline transform/width от старых фиттеров и compactPoppers
+       не должны спорить со stylesheet !important. */
+    sub.style.removeProperty("transform");
+    sub.style.removeProperty("translate");
+    sub.style.removeProperty("left");
+    sub.style.removeProperty("top");
+    sub.style.removeProperty("width");
+    sub.style.removeProperty("max-width");
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var forkItems = sub.querySelectorAll('[role="menuitem"]');
+    var isSingle = forkItems.length === 1;
+    if (isSingle) sub.dataset.agyFix18Compact = "1";
+    else delete sub.dataset.agyFix18Compact;
+    var pr = parent.getBoundingClientRect(), tr = trigger.getBoundingClientRect();
+    if (isSingle && tr.height > 18) {
+      sub.style.setProperty("--agy-fork-h", Math.round(tr.height) + "px");
+    } else {
+      sub.style.removeProperty("--agy-fork-h");
+    }
+    /* Желаемая ширина по сокращённому тексту, замер один раз на текст. */
+    var sig = "f20:" + f17NormText(item) + ":" + forkItems.length;
+    if (sub.dataset.agyF17Sig !== sig) {
+      sub.dataset.agyF17Sig = sig;
+      sub.style.setProperty("--agy-fork-w", "max-content");
+      var mw = sub.getBoundingClientRect().width;
+      sub.dataset.agyF17W = String(Math.ceil(Math.min(mw || 130, 210)) || 130);
+    }
+    var desired = parseFloat(sub.dataset.agyF17W) || 130;
+    var GAP = 8;
+    var leftSpace = pr.left - GAP - 6, rightSpace = vw - pr.right - GAP - 6;
+    /* Всегда слева, если слева влезает или слева больше места (на телефоне справа не помещается). */
+    var side = (leftSpace >= desired || leftSpace >= rightSpace) ? "left" : "right";
+    var space = side === "left" ? leftSpace : rightSpace;
+    var w = Math.max(92, Math.min(desired, space, vw - 16));
+    sub.style.setProperty("--agy-fork-w", Math.round(w) + "px");
+    if (!sub.style.getPropertyValue("--agy-fork-x")) sub.style.setProperty("--agy-fork-x", "0px");
+    if (!sub.style.getPropertyValue("--agy-fork-y")) sub.style.setProperty("--agy-fork-y", "0px");
+    var targetBottom = Math.min(pr.bottom, vh - 4);
+    for (var it = 0; it < 4; it++) {
+      var rect = sub.getBoundingClientRect();
+      if (rect.width < 2) break;
+      var wantLeft = side === "left"
+        ? Math.max(4, pr.left - GAP - rect.width)
+        : Math.min(vw - 4 - rect.width, pr.right + GAP);
+      var dx = wantLeft - rect.left;
+      var dy = targetBottom - rect.bottom;
+      if (rect.top + dy < 4) dy = 4 - rect.top;
+      if (Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5) break;
+      var curX = parseFloat(sub.style.getPropertyValue("--agy-fork-x")) || 0;
+      var curY = parseFloat(sub.style.getPropertyValue("--agy-fork-y")) || 0;
+      sub.style.setProperty("--agy-fork-x", Math.round(curX + dx) + "px");
+      sub.style.setProperty("--agy-fork-y", Math.round(curY + dy) + "px");
+    }
+    sub.dataset.agySubReady = "1";
+    return true;
+  }
+
+  function f18IsCopyTrigger(el) {
+    var t = f17NormText(el);
+    return /^(?:Копировать|Copy)(?![\p{L}\p{N}_])/u.test(t);
+  }
+  var F18_COPY_ITEM = /(Название диалога|ID диалога|Conversation title|Conversation ID|Title|ID|Ссылка|Link|Path|Путь)/i;
+  function fitCopySubmenu() {
+    var trigger = null, rows = document.querySelectorAll('[role="menuitem"]');
+    for (var pass = 0; pass < 2 && !trigger; pass++) {
+      for (var r = 0; r < rows.length; r++) {
+        if (!f18IsCopyTrigger(rows[r]) || !f17Visible(rows[r])) continue;
+        var open = rows[r].hasAttribute("data-popup-open") ||
+                   rows[r].getAttribute("aria-expanded") === "true";
+        if (pass === 0 && !open) continue;
+        trigger = rows[r]; break;
+      }
+    }
+    if (!trigger) return false;
+    var parent = trigger.closest('[data-testid="context-menu-popup"], [role="menu"]');
+    if (!parent) return false;
+    var sub = null;
+    var menus = document.querySelectorAll('[data-testid="context-menu-submenu-popup"], [role="menu"]');
+    for (var m = 0; m < menus.length; m++) {
+      var cand = menus[m];
+      if (cand === parent || !f17Visible(cand)) continue;
+      if (cand.dataset.agyFix14Fork === "1") continue;
+      var items = cand.querySelectorAll('[role="menuitem"]');
+      if (!items.length || items.length > 6) continue;
+      for (var j = 0; j < items.length; j++) {
+        if (F18_COPY_ITEM.test(f17NormText(items[j]))) { sub = cand; break; }
+      }
+      if (sub) break;
+    }
+    if (!sub) return true;
+    sub.dataset.agyFix17Fork = "1";
+    sub.dataset.agyFix18Copy = "1";
+    sub.style.removeProperty("transform");
+    sub.style.removeProperty("translate");
+    sub.style.removeProperty("left");
+    sub.style.removeProperty("top");
+    sub.style.removeProperty("width");
+    sub.style.removeProperty("max-width");
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var sig = "c18:" + f17NormText(sub);
+    if (sub.dataset.agyC18Sig !== sig) {
+      sub.dataset.agyC18Sig = sig;
+      sub.style.setProperty("--agy-fork-w", "max-content");
+      var mw = sub.getBoundingClientRect().width;
+      sub.dataset.agyC18W = String(Math.ceil(Math.min(mw || 170, 220)) || 170);
+    }
+    var desired = parseFloat(sub.dataset.agyC18W) || 160;
+    var pr = parent.getBoundingClientRect();
+    var GAP = 8;
+    var leftSpace = pr.left - GAP - 6, rightSpace = vw - pr.right - GAP - 6;
+    /* Всегда слева, если слева влезает или слева больше места (иначе вылезает справа за экран). */
+    var side = (leftSpace >= desired || leftSpace >= rightSpace) ? "left" : "right";
+    var space = side === "left" ? leftSpace : rightSpace;
+    var w = Math.max(106, Math.min(desired, space, vw - 16));
+    sub.style.setProperty("--agy-fork-w", Math.round(w) + "px");
+    if (!sub.style.getPropertyValue("--agy-fork-x")) sub.style.setProperty("--agy-fork-x", "0px");
+    if (!sub.style.getPropertyValue("--agy-fork-y")) sub.style.setProperty("--agy-fork-y", "0px");
+    var targetBottom = Math.min(pr.bottom, vh - 4);
+    for (var it = 0; it < 4; it++) {
+      var rect = sub.getBoundingClientRect();
+      if (rect.width < 2) break;
+      var wantLeft = side === "left"
+        ? Math.max(4, pr.left - GAP - rect.width)
+        : Math.min(vw - 4 - rect.width, pr.right + GAP);
+      var dx = wantLeft - rect.left;
+      var dy = targetBottom - rect.bottom;
+      if (rect.top + dy < 4) dy = 4 - rect.top;
+      if (Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5) break;
+      var curX = parseFloat(sub.style.getPropertyValue("--agy-fork-x")) || 0;
+      var curY = parseFloat(sub.style.getPropertyValue("--agy-fork-y")) || 0;
+      sub.style.setProperty("--agy-fork-x", Math.round(curX + dx) + "px");
+      sub.style.setProperty("--agy-fork-y", Math.round(curY + dy) + "px");
+    }
+    sub.dataset.agySubReady = "1";
+    return true;
+  }
+
+  function f14Tick() {
+    f14Loop = 0;
+    var active = false;
+    try { active = fitColorPicker() || active; } catch (_) {}
+    try { active = fitForkSubmenu() || active; } catch (_) {}
+    try { active = fitCopySubmenu() || active; } catch (_) {}
+    if (active) f14Loop = requestAnimationFrame(f14Tick);
+  }
+  function f14Kick() { if (!f14Loop) f14Loop = requestAnimationFrame(f14Tick); }
+  document.addEventListener("pointerdown", function (e) {
+    var row = e.target && e.target.closest &&
+      e.target.closest('[id^="theme-light-"], [id^="theme-dark-"]');
+    if (row) f14ColorMode = row.id.indexOf("theme-light-") === 0 ? "light" : "dark";
+    f14Kick();
+  }, true);
+  document.addEventListener("click", f14Kick, true);
+  document.addEventListener("pointerup", f14Kick, true);
+  document.addEventListener("touchend", f14Kick, true);
+  domBus.onChildMutations(function () {
+    if (document.querySelector("[data-agy-color-picker]") ||
+        document.querySelector('[data-testid="context-menu-submenu-popup"], [data-testid^="conversation-fork-"]')) f14Kick();
+  });
+  /* fix17 п.1: свой observer вдобавок к domBus — его диспетчер без
+     try на каждый callback, чужое исключение в батче мутаций не
+     должно глушить kick подменю. */
+  try {
+    new MutationObserver(function () {
+      if (document.querySelector('[data-agy-submenu="1"], [data-testid^="conversation-fork-"], [data-testid="context-menu-submenu-popup"], [data-agy-fix17-fork="1"]')) {
+        try { fitForkSubmenu(); } catch (_) {}
+        try { fitCopySubmenu(); } catch (_) {}
+        var subs = document.querySelectorAll('[data-agy-submenu="1"]:not([data-agy-sub-ready="1"]), [data-testid="context-menu-submenu-popup"]:not([data-agy-sub-ready="1"])');
+        for (var si = 0; si < subs.length; si++) {
+          if (f17Visible(subs[si]) && subs[si].dataset.agyFix17Fork !== "1") subs[si].dataset.agySubReady = "1";
+        }
+        f14Kick();
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (_) {}
+  window.addEventListener("scroll", f14Kick, true);
+  window.addEventListener("resize", f14Kick, true);
+
+  /* fix12: the settings sheet must never scroll sideways. Focus
+     scrolling an option/trigger used to shift the whole window
+     left; clip CSS covers most, this catches any scroller the
+     selectors missed. Scoped to the sheet so code blocks in chat
+     keep their horizontal scroll. */
+  document.addEventListener("scroll", function (e) {
+    var t = e.target;
+    if (t && t !== document && t.scrollLeft &&
+        t.closest && t.closest('[data-testid="bottom-sheet"], .aux-drawer-popup')) {
+      t.scrollLeft = 0;
+    }
+  }, true);
   domBus.onChildFrame(function () { fitPopups(); compactPoppers(); if (!selLoop) selTick(); });
   window.addEventListener("scroll", function () { if (!selLoop && document.querySelector("[data-select-popup]")) selTick(); }, true);
   window.addEventListener("resize", function () { if (!selLoop && document.querySelector("[data-select-popup]")) selTick(); }, true);
@@ -1057,7 +1824,15 @@
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", queueComposerLayout, {passive: true});
     window.visualViewport.addEventListener("scroll", queueComposerLayout, {passive: true});
+    /* Закрытие клавиатуры: финальный resize может прийти до конца анимации,
+     * повторяем пересчёт серией, чтобы чёрный прямоугольник не остался. */
+    window.visualViewport.addEventListener("resize", function () {
+      [120, 350, 700].forEach(function (ms) { setTimeout(queueComposerLayout, ms); });
+    }, {passive: true});
   }
+  document.addEventListener("focusout", function () {
+    [0, 120, 350, 700].forEach(function (ms) { setTimeout(queueComposerLayout, ms); });
+  }, true);
   queueComposerLayout();
   window.addEventListener("focus", nudgePageSeries);
   window.addEventListener("pageshow", nudgePageSeries);
@@ -1192,6 +1967,11 @@
     // Model selector: keep native bottom sheet as in builds prior to 3.0.6
     if (sheet.querySelector("[data-testid^='model-selector'],[data-testid='model-selector-panel'],[data-testid='model-quota-refreshing']")) return null;
 
+    // fix4 C9/B7: conversation-list filter (grouping/sorting) menu.
+    // Its text is long (many rows + current values), so the length gate
+    // below left it a full-width sheet; it is a menu, compact it.
+    if (sheet.querySelector('[data-testid="group-by-submenu-trigger"], [data-testid="sort-by-submenu-trigger"], [data-testid^="group-by-option-"], [data-testid^="sort-option-"]')) return "menu";
+
     // Tabs / complex sheets (Settings, Workspace Drawer, Terminal, Files, History, Artifacts)
     if (sheet.querySelector("[role='tablist'], [role='tab']")) return null;
 
@@ -1203,7 +1983,10 @@
     if (/^(Настройки|Settings|Оформление|Appearance|Провайдер|Поставщик|Provider|Пользователь|Customiz|MCP|Инструмент|Tools|Резерв|Backup|О приложении|About|Субагенты|Subagents|Файлы|Files|Терминал|Terminal|История|History|Артефакты|Artifacts|Изменённые|Modified)/i.test(txt)) return null;
 
     var btns = sheet.querySelectorAll("button, [role='menuitem'], [role='option']");
-    if (btns.length === 0 || btns.length > 8) return null;
+    if (btns.length === 0 || btns.length > 8) {
+      if (sheet.querySelector('[data-testid="group-by-submenu-trigger"], [data-testid="sort-by-submenu-trigger"]')) return "menu";
+      return null;
+    }
 
     if (sheet.querySelector("[role='option'],[role='menuitemradio']")) return "select";
     if (sheet.querySelector(ITEM)) return "menu";
@@ -1655,15 +2438,18 @@
     } catch (e) { return false; }
   }
   function checkAgentActivity() {
-    try {
+    try { /*agy-shade-prefs*/
       if (!window.AgyShade || typeof window.AgyShade.notify !== "function") return;
-      if (!document.hidden && window.AgyShade.cancel) {
+      var __sp = (window.__agyGetShadePrefs ? window.__agyGetShadePrefs() : { enabled: true, onReply: true, onQuestion: true, inForeground: false });
+      if (!__sp.enabled) return;
+      var __allowNow = document.hidden || !!__sp.inForeground;
+      if (!__allowNow && window.AgyShade.cancel) {
         try { window.AgyShade.cancel("agent_progress"); window.AgyShade.cancel("agent_approval"); } catch (e) {}
       }
 
       // 1. Approval requests: buttons exist only when the Shield requires confirmation.
       //    Notify (with action) ONLY when the app is minimized; in foreground the user sees it.
-      var btns = document.hidden ? Array.from(document.querySelectorAll("button")) : [];
+      var btns = (__allowNow && __sp.onQuestion) ? Array.from(document.querySelectorAll("button")) : [];
       var approveBtn = null;
       if (!shieldAutoMode()) {
         approveBtn = btns.find(function (b) {
@@ -1695,8 +2481,8 @@
         try { if (window.AgyShade.cancel) window.AgyShade.cancel("agent_progress"); } catch (e) {}
       }
 
-      // 2. Detect Agent Response completion (when user is in background)
-      if (document.hidden) {
+      // 2. Detect Agent Response completion (background or foreground if enabled)
+      if (__allowNow && __sp.onReply) {
         var responses = document.querySelectorAll("[data-testid='agent-turn'],[class*='agent-message'],[data-testid='cascade-step']");
         if (responses.length > 0) {
           var lastResp = responses[responses.length - 1];
@@ -1778,7 +2564,7 @@
     pop.id = "agy-subagents-popover";
     pop.setAttribute("data-agy-no-translate", "");
     pop.style.cssText = "position:fixed;z-index:9000;" +
-      "background:var(--agy-glass-surface);border:1px solid var(--agy-glass-border);" +
+      "background:var(--agy-glass-surface);border:none;" +
       "border-radius:16px;box-shadow:var(--agy-glass-shadow);" +
       "padding:10px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;box-sizing:border-box";
 
@@ -2123,13 +2909,13 @@
 
 /* ---- Баг 3: вложения в окне ввода переживают переключение ядра ------------
  * Переключение ядра — это остановка core. UI грузится по HTTPS с того же
- * самого core (https://127.0.0.1:48155/), поэтому restartCore() = страница
+ * самого core (https://127.0.0.1:48175/), поэтому restartCore() = страница
  * умирает и грузится заново: React-состояние окна ввода (текст и файлы)
  * исчезает. Текст восстанавливает __agyDraftRestore, а вложения так нельзя —
  * File-объекты живут только в памяти вкладки.
  *
  * Поэтому выбранные файлы сразу складываем в IndexedDB (origin тот же —
- * https://127.0.0.1:48155) и после возврата ядра отдаём их обратно в штатный
+ * https://127.0.0.1:48175) и после возврата ядра отдаём их обратно в штатный
  * <input type=file> окна ввода: приложение само их загрузит и покажет как
  * обычные вложения, без обходов React-состояния.
  *

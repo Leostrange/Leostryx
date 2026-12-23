@@ -510,6 +510,7 @@
       submitting = true;
       send.disabled = true;
       if (operation?.text !== text) operation = {text, id: id()};
+      if (window.__agyRequireRemoteAuth && !(await window.__agyRequireRemoteAuth(t("Отправка команды на VPS", "Send command to VPS")))) { if (form.isConnected) status.textContent = t("Отменено: требуется подтверждение.", "Cancelled: verification required."); send.disabled = false; submitting = false; return; }
       try {
         await request("turns.start", {...channel(), text, operationId: operation.id});
         operation = undefined;
@@ -573,6 +574,7 @@
         const operationId = pendingSessionCreates.get(key) || id();
         pendingSessionCreates.set(key, operationId);
         let created = false;
+        if (window.__agyRequireRemoteAuth && !(await window.__agyRequireRemoteAuth(t("Подключение к VPS", "Connect to VPS")))) { busy = false; if (panel.isConnected) status.textContent = t("Отменено: требуется подтверждение.", "Cancelled: verification required."); return; }
         try {
           await request("sessions.create", {...channel(), projectId: project.id, agent, operationId});
           pendingSessionCreates.delete(key);
@@ -730,7 +732,7 @@
   function renderLogin(body) {
     const heading = el("strong", t("Добавленные серверы VPS", "Saved VPS servers"));
     body.append(heading);
-    if (!state.profiles.length) body.append(el("p", t("Нет добавленных серверов.", "No servers added."), "agy-rc-muted"));
+    if (!state.profiles.length) { const emp = el("div", "", "agy-rc-actions"); emp.append(el("p", t("Нет добавленных серверов.", "No servers added."), "agy-rc-muted"), button(t("Сканировать QR", "Scan QR"), () => window.__agyOpenQrScanner?.(() => render())), button(t("Добавить сервер", "Add server"), () => { selectedEdit = undefined; changeTab("ssh"); })); body.append(emp); }
     for (const profile of state.profiles) {
       const row = el("div", "", "agy-vps-profile");
       const info = el("div", "", "agy-vps-info");
@@ -823,7 +825,7 @@
 
   function renderChat(body) {
     const profile = current();
-    if (!profile) { body.append(el("p", t("Нет подключённого сервера. Добавьте сервер в настройках удалённого управления.", "No server configured. Add one in Remote Control settings."), "agy-rc-muted")); return; }
+    if (!profile) { const emp = el("div", "", "agy-rc-actions"); emp.append(el("p", t("Нет подключённого сервера. Добавьте VPS или отсканируйте QR-код.", "No server configured. Add a VPS or scan a QR code."), "agy-rc-muted"), button(t("Сканировать QR", "Scan QR"), () => window.__agyOpenQrScanner?.(() => render())), button(t("Добавить сервер", "Add server"), () => changeTab("ssh")), button(t("Проверить сеть", "Retry network"), () => window.__agyCheckNetStatus?.())); body.append(emp); return; }
     const picker = select(body, t("Сервер и проект", "Server and project"),
       state.profiles.map(profile => [profile.id, profile.name + " · " + profile.workspace]), profile.id);
     picker.onchange = () => { store({...state, selected: picker.value}); activeThread = undefined; render(); };
@@ -853,8 +855,8 @@
       () => syncCatalog(profile, selectedAgent)));
     const consent = el("label", "", "agy-ssh-consent");
     const authorize = el("input");
-    authorize.type = "checkbox";
-    consent.append(authorize, document.createTextNode(t("Передать ключ выбранного провайдера агенту на этом VPS на время задачи.",
+    authorize.type = "checkbox"; authorize.checked = false;
+    consent.append(authorize, document.createTextNode(t("⚠ Передать ключ выбранного провайдера агенту на этом VPS на время задачи. По умолчанию выключено: ключ покидает телефон.",
       "Pass the selected provider key to the agent on this VPS for this task.")));
     const log = el("section", "", "agy-ssh-log");
     log.setAttribute("aria-label", t("История SSH-чата", "SSH chat history"));
@@ -947,7 +949,7 @@
         timeline(current);
         send.disabled = turn.running;
         stop.hidden = !turn.running;
-        report(turn.running ? t("Агент работает на VPS.", "Agent is running on the VPS.") : "");
+        report(turn.running ? t("Агент работает на VPS", "Agent is running on the VPS") + " · " + (() => { const sec = Math.max(0, Math.floor((Date.now() - (turn.startedAt || Date.now())) / 1000)); return String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0"); })() : "");
         if (!turn.running) return;
       } catch (error) {
         report(explain(error));
@@ -973,7 +975,7 @@
       }
       const text = prompt.value.trim();
       const current = thread || {id: id(), profile: profile.id, agent, provider: providerId, title: text.slice(0, 60), turns: []};
-      const turn = {id: id(), prompt: text, reply: "", running: true};
+      const turn = {id: id(), prompt: text, reply: "", running: true, startedAt: Date.now()};
       const updated = {...current, turns: [...current.turns, turn]};
       try {
         store({...state, threads: thread ? state.threads.map(item => item.id === thread.id ? updated : item) : [...state.threads, updated]});
@@ -983,6 +985,7 @@
       prompt.value = "";
       busy = true; send.disabled = true;
       report(t("Отправляю задачу на VPS…", "Sending the task to the VPS…"));
+      if (window.__agyRequireRemoteAuth && !(await window.__agyRequireRemoteAuth(t("Запуск задачи на VPS", "Start task on VPS")))) { busy = false; send.disabled = false; report(t("Отменено: требуется подтверждение.", "Cancelled: verification required.")); return; }
       try {
         await request("start", {...sshData(profile), agent: current.agent, job: turn.id, thread: current.remoteId || "",
           prompt: text, ...(accountModel && {model: accountModel}), ...(provider && {provider: {endpoint: provider.endpoint, model: provider.model, key: provider.key, type: provider.type}})});
@@ -1020,6 +1023,13 @@
     const add = button(t("Новый чат", "New chat"), () => { activeThread = undefined; render(); });
     list.append(title, add);
     const profile = current();
+    const head = el("div", "", "agy-ssh-server-head");
+    head.style.cssText = "display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--agy-glass-border,rgba(255,255,255,.14));border-radius:14px;background:var(--agy-glass-surface,transparent);";
+    const dot = el("span", "●", "");
+    dot.style.cssText = profile ? "color:#3ddc84;" : "color:#888;";
+    head.append(dot, el("strong", profile ? profile.name : t("Сервер не выбран", "No server selected")),
+      el("span", profile ? t("Online · агент работает на VPS", "Online · agent runs on the VPS") : t("Добавьте сервер в настройках удалённого управления", "Add a server in Remote Control settings")));
+    list.append(head);
     for (const thread of state.threads.filter(item => item.profile === profile?.id)) {
       const item = button(thread.title || t("Чат", "Chat"), () => { activeThread = thread.id; render(); });
       item.setAttribute("aria-pressed", String(thread.id === activeThread));

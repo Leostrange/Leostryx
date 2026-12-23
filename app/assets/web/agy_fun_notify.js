@@ -607,7 +607,9 @@
     try {
       return !!document.querySelector(
         '[data-tooltip-id="input-send-button-cancel-tooltip"],' +
+        '[data-testid="input-cancel-button"],' +
         '[data-testid="send-button-pending"],' +
+        '[data-testid="send-button-loading"],' +
         '[data-testid="agent-loading"]');
     } catch (e) { return false; }
   }
@@ -619,33 +621,56 @@
     } catch (e) { return ""; }
   }
 
-  function armTrigger(source) {
-    if (!notificationsEnabled()) return;
-    var now = Date.now();
-    var id = convoId();
-    arm = {
-      at: now,
-      cascadeId: (id && id !== "conversation") ? id : "",
-      seenBusy: false,
-      failed: false,
-      lastActivity: now
-    };
-    dbg("arm:" + source + " id=" + (arm.cascadeId || "?"));
-    if (!armTicker) armTicker = setInterval(armTick, 700);
-    refreshAllStatus();
-  }
-
-  function disarm(reason) {
-    if (!arm) return;
-    arm = null;
-    if (armTicker) { clearInterval(armTicker); armTicker = null; }
-    dbg("disarm:" + reason);
-    refreshAllStatus();
-  }
-
   var PROSE_OR_CODE = '[data-markdown-root], .prose, pre, code, [data-testid="user-message"], .agy-fun-chat, textarea, input';
-  var ERR_NODE_SEL = '[data-testid*="error" i], [role="alert"], [class*="error-banner" i], [class*="ErrorBanner"]';
-  var ERR_TEXT_RE = /(?:Agent terminated due to error|Error:\s*request failed|Request failed\s*\(code|Rate limit|Quota exceeded|Resource exhausted|Failed to fetch|NetworkError|Network error|Connection (?:lost|failed|refused|reset)|Service unavailable|Timed out|Internal server error|HTTP\s*(?:400|401|403|404|408|429|500|502|503|504)|loop detected|request_loop_detected|Превышен лимит|Исчерпан лимит|Ошибка запроса|Ошибка сети|Нет соединения|Потеряно соединение|Сервер недоступен|Агент остановлен из-за ошибки)/i;
+  var ERR_NODE_SEL = '[data-testid*="error" i], [role="alert"], [class*="error-banner" i], [class*="ErrorBanner"], .text-error, .text-vscode-errorForeground';
+  var GLOBAL_ERR_SEL =
+    '[data-testid="input-box-notification-card"][data-agy-error-card="1"],' +
+    '[data-testid="input-box-notification-card"],' +
+    '[data-agy-fix18-kind],' +
+    '#agy-empty-output-banner,' +
+    '[data-testid="chat-composer-error"],' +
+    '[data-testid="chat-composer-media-error"],' +
+    '[data-testid="chat-composer-dictation-error"],' +
+    '[data-testid="sidecar-error-banner"],' +
+    '[data-testid="credentials-error-banner"],' +
+    '[data-testid="pending-coordinator-error"],' +
+    '[data-testid*="error" i]:not(.agy-fun-chat),' +
+    '[role="alert"]:not(.agy-fun-chat)';
+  var ERR_TEXT_RE = /(?:Agent (?:execution )?terminated due to error|Agent execution failed|The agent has encountered an internal error|Something went wrong|Error ID:\s*\S+|Error:\s*request failed|Request failed\s*\(code|Rate limit|Quota exceeded|Resource exhausted|Your quota for .{0,80}has been reached|You have exhausted your (?:capacity|quota)|Our servers are experiencing high traffic|model output must contain either output text or tool calls|empty_model_output|Failed to fetch|NetworkError|Network error|Connection (?:lost|failed|refused|reset)|Service unavailable|Timed out|Internal server error|HTTP\s*(?:400|401|403|404|408|429|500|502|503|504)|loop detected|request_loop_detected|Выполнение агента завершилось с ошибкой|Агент остановлен из-за ошибки|Произошла внутренняя ошибка агента|Что-то пошло не так|Идентификатор ошибки:\s*\S+|Ваша квота для .{0,80}исчерпана|Квота для этой модели исчерпана|Ресурс исчерпан|Превышен лимит|Исчерпан лимит|Превышен срок ожидания|Доступ запрещ[её]н|Ошибка запроса|Ошибка сети|Нет соединения|Потеряно соединение|Сервер недоступен|пустой (?:ответ|вывод) модели|модель вернула пустой)/i;
+
+  var engineFinishTimer = null;
+  var recentEngineError = null;
+  var lastErrDetected = false;
+
+  function isVisibleEl(el) {
+    if (!el) return false;
+    if (el.isConnected === false) return false;
+    try {
+      if (el.style) {
+        if (el.style.display === "none" || el.style.visibility === "hidden" || el.style.opacity === "0") return false;
+      }
+      if (typeof window.getComputedStyle === "function") {
+        var cs = window.getComputedStyle(el);
+        if (cs && (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0")) return false;
+      }
+      if (el.getBoundingClientRect) {
+        var r = el.getBoundingClientRect();
+        if (r && r.height === 0 && r.width === 0) return false;
+        if (r && r.height === 0) return false;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  function nodeSig(el) {
+    if (!el) return "";
+    try {
+      var id = el.id || "";
+      var tid = (el.getAttribute && el.getAttribute("data-testid")) || "";
+      var txt = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 140);
+      return (el.tagName || "") + "|" + id + "|" + tid + "|" + txt;
+    } catch (_) { return ""; }
+  }
 
   function nonProseText(root) {
     if (!root) return "";
@@ -663,26 +688,154 @@
     return out.slice(-1500);
   }
 
-  function detectTurnError() {
+  function snapshotErrorState() {
+    var nodes = typeof WeakSet !== "undefined" ? new WeakSet() : null;
+    var sigs = typeof Set !== "undefined" ? new Set() : null;
     try {
-      // Смотрим ТОЛЬКО последний ход (иначе старый баннер в истории чата
-      // будет срабатывать на каждом последующем успешном ответе).
-      var latest = document.querySelector('[data-turn-content="latest"]') || lastTurnContent();
-      if (!latest) return false;
+      var latest = lastTurnContent();
+      if (latest) {
+        var ln = latest.querySelectorAll(ERR_NODE_SEL);
+        for (var i = 0; i < ln.length; i++) {
+          if (isVisibleEl(ln[i])) {
+            if (nodes) nodes.add(ln[i]);
+            if (sigs) sigs.add(nodeSig(ln[i]));
+          }
+        }
+      }
+      var gn = document.querySelectorAll(GLOBAL_ERR_SEL);
+      for (var g = 0; g < gn.length; g++) {
+        if (isVisibleEl(gn[g])) {
+          if (nodes) nodes.add(gn[g]);
+          if (sigs) sigs.add(nodeSig(gn[g]));
+        }
+      }
+    } catch (_) {}
+    var startTurn = lastTurnContent();
+    return {
+      nodes: nodes,
+      sigs: sigs,
+      startTurnEl: startTurn,
+      startTurnTextLen: nonProseText(startTurn).length
+    };
+  }
 
-      var errNodes = latest.querySelectorAll(ERR_NODE_SEL);
-      for (var i = 0; i < errNodes.length; i++) {
-        var en = errNodes[i];
-        if (en.closest && en.closest(PROSE_OR_CODE)) continue;
-        if ((en.textContent || "").trim()) return true;
+  function isPreExisting(el, armRef) {
+    if (!armRef || !el) return false;
+    try {
+      if (armRef.preExistingNodes && armRef.preExistingNodes.has(el)) return true;
+      if (armRef.preExistingSigs && armRef.preExistingSigs.has(nodeSig(el))) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function prunePreExisting(armRef) {
+    if (!armRef || !armRef.preExistingSigs || !armRef.preExistingSigs.size) return;
+    try {
+      var liveSigs = new Set();
+      var gn = document.querySelectorAll(GLOBAL_ERR_SEL);
+      for (var g = 0; g < gn.length; g++) {
+        if (isVisibleEl(gn[g])) liveSigs.add(nodeSig(gn[g]));
+      }
+      var latest = lastTurnContent();
+      if (latest) {
+        var ln = latest.querySelectorAll(ERR_NODE_SEL);
+        for (var i = 0; i < ln.length; i++) {
+          if (isVisibleEl(ln[i])) liveSigs.add(nodeSig(ln[i]));
+        }
+      }
+      armRef.preExistingSigs.forEach(function (sig) {
+        if (!liveSigs.has(sig)) armRef.preExistingSigs.delete(sig);
+      });
+    } catch (_) {}
+  }
+
+  function armTrigger(source) {
+    if (!notificationsEnabled()) return;
+    if (engineFinishTimer) { clearTimeout(engineFinishTimer); engineFinishTimer = null; }
+    var now = Date.now();
+    var id = convoId();
+    var snap = snapshotErrorState();
+    recentEngineError = null;
+    arm = {
+      at: now,
+      cascadeId: (id && id !== "conversation") ? id : "",
+      seenBusy: false,
+      failed: false,
+      lastActivity: now,
+      preExistingNodes: snap.nodes,
+      preExistingSigs: snap.sigs,
+      startTurnEl: snap.startTurnEl,
+      startTurnTextLen: snap.startTurnTextLen
+    };
+    dbg("arm:" + source + " id=" + (arm.cascadeId || "?"));
+    if (!armTicker) armTicker = setInterval(armTick, 700);
+    refreshAllStatus();
+  }
+
+  function disarm(reason) {
+    if (!arm) return;
+    arm = null;
+    if (armTicker) { clearInterval(armTicker); armTicker = null; }
+    dbg("disarm:" + reason);
+    refreshAllStatus();
+  }
+
+  function detectTurnError(armRef) {
+    try {
+      // 1. Проверяем ТОЛЬКО последний ход (lastTurnContent берёт последний узел),
+      // пропуская старый ход до начала работы агента по новому запросу.
+      var latest = lastTurnContent();
+      var skipLatest = !!(armRef && latest && latest === armRef.startTurnEl && !armRef.seenBusy);
+      if (latest && !skipLatest) {
+        var errNodes = latest.querySelectorAll(ERR_NODE_SEL);
+        for (var i = 0; i < errNodes.length; i++) {
+          var en = errNodes[i];
+          if (!en || (en.closest && en.closest(PROSE_OR_CODE))) continue;
+          if (!isVisibleEl(en) || isPreExisting(en, armRef)) continue;
+          if ((en.textContent || "").trim()) {
+            lastErrDetected = true;
+            return true;
+          }
+        }
+
+        // Проверяем текст только в UI-обвязке хода (вне markdown-ответа и кода),
+        // чтобы упоминания ошибок в обычном ответе агента не вызывали гифку ошибки.
+        var uiTxt = nonProseText(latest);
+        if (armRef && latest === armRef.startTurnEl && armRef.startTurnTextLen > 0) {
+          uiTxt = uiTxt.slice(armRef.startTurnTextLen);
+        }
+        if (uiTxt && ERR_TEXT_RE.test(uiTxt)) {
+          lastErrDetected = true;
+          return true;
+        }
       }
 
-      // Проверяем текст только в UI-обвязке хода (вне markdown-ответа и кода),
-      // чтобы упоминания "HTTP 400" или "loop_detected" в обычном ответе агента
-      // не вызывали гифку ошибки.
-      var uiTxt = nonProseText(latest);
-      if (uiTxt && ERR_TEXT_RE.test(uiTxt)) {
-        return true;
+      // 2. Глобальные карточки и баннеры ошибок вне последнего хода
+      // (включая input-box-notification-card, chat-composer-error, fix18, empty-output-banner).
+      var globals = document.querySelectorAll(GLOBAL_ERR_SEL);
+      for (var g = 0; g < globals.length; g++) {
+        var gn = globals[g];
+        if (!gn || (gn.closest && gn.closest(PROSE_OR_CODE))) continue;
+        if (!isVisibleEl(gn) || isPreExisting(gn, armRef)) continue;
+        var gt = (gn.textContent || "").trim();
+        if (!gt) continue;
+        if (gn.getAttribute("data-agy-error-card") === "1" ||
+            gn.hasAttribute("data-agy-fix18-kind") ||
+            gn.id === "agy-empty-output-banner") {
+          lastErrDetected = true;
+          return true;
+        }
+        if (gn.getAttribute("data-testid") === "input-box-notification-card") {
+          if (ERR_TEXT_RE.test(gt)) {
+            lastErrDetected = true;
+            return true;
+          }
+          continue;
+        }
+        if (ERR_TEXT_RE.test(gt) || /error|ошибка|сбой|failed|unavailable|timeout|empty_model_output/i.test(gt)) {
+          lastErrDetected = true;
+          return true;
+        }
       }
     } catch (_) {}
     return false;
@@ -738,13 +891,15 @@
     /* Ошибка могла появиться в DOM раньше отклика RPC (или RPC вообще
        шёл не через fetch — WebSocket). Поэтому ошибку ищем всегда, а не
        только после того, как агент «поработал». */
-    if (!arm.failed && detectTurnError()) {
+    if (!arm.failed && detectTurnError(arm)) {
       arm.failed = true;
+      arm.seenBusy = true;
       arm.lastActivity = now;
       dbg("tick:error-detected");
     }
     if (isAgentBusy()) {
       arm.seenBusy = true;
+      prunePreExisting(arm);
       if (!arm.failed) arm.lastActivity = now;
       if (arm.failed && now - arm.at > 30000) {
         /* Ошибка уже видна, но индикатор занятости не гаснет: показываем
@@ -757,7 +912,7 @@
       }
       return;
     }
-    if (!arm.seenBusy) return;
+    if (!arm.seenBusy && !arm.failed) return;
     if (!arm.failed && now - arm.lastActivity < SETTLE_MS) return;
     /* При ошибке не ждём полной тишины SETTLE_MS: баннер мог появиться
        мгновенно (400), а индикатор занятости — не погаснуть. */
@@ -765,7 +920,7 @@
 
     var done = arm;
     disarm("completed");
-    var isErr = !!(done.failed || detectTurnError());
+    var isErr = !!(done.failed || detectTurnError(done));
     dbg("trigger:task-completed err=" + isErr);
     announce(done.cascadeId, { isErr: isErr });
   }
@@ -775,6 +930,69 @@
     arm.lastActivity = Date.now();
     arm.seenBusy = true;
   }
+
+  /* Авторитативные события от ядра UI (generated/main.js: wEd / Bmb)
+     и от agy_resilient.js (agy:empty-model-output). */
+  try {
+    window.addEventListener("agy:empty-model-output", function () {
+      recentEngineError = { at: Date.now(), cascadeId: convoId() };
+      if (arm) {
+        arm.failed = true;
+        arm.seenBusy = true;
+        arm.lastActivity = Date.now();
+      }
+      dbg("ev:empty-model-output");
+    });
+
+    window.addEventListener("agy:turn-finished", function (ev) {
+      if (!notificationsEnabled()) { disarm("disabled"); return; }
+      var d = (ev && ev.detail) || {};
+      var cid = d.cascadeId || "";
+      if (d.isCanceled) {
+        if (engineFinishTimer) { clearTimeout(engineFinishTimer); engineFinishTimer = null; }
+        disarm("user-canceled");
+        dbg("ev:turn-canceled");
+        return;
+      }
+      if (arm && arm.cascadeId && cid && arm.cascadeId !== cid) return;
+      var recentErr = !!(recentEngineError && Date.now() - recentEngineError.at < 15000 &&
+        (!cid || !recentEngineError.cascadeId || recentEngineError.cascadeId === cid));
+      var engineErr = !!(d.isErr || (arm && arm.failed) || recentErr);
+      var snapArm = arm;
+      var targetCid = cid || (snapArm && snapArm.cascadeId) || convoId();
+      disarm("engine-turn-finished");
+      if (engineFinishTimer) { clearTimeout(engineFinishTimer); engineFinishTimer = null; }
+      dbg("ev:turn-finished err=" + engineErr + " reason=" + d.reason);
+      engineFinishTimer = setTimeout(function () {
+        engineFinishTimer = null;
+        if (!notificationsEnabled()) return;
+        var stillRecent = !!(recentEngineError && Date.now() - recentEngineError.at < 15000);
+        var finalErr = !!(engineErr || stillRecent || detectTurnError(snapArm));
+        recentEngineError = null;
+        dbg("trigger:engine-turn err=" + finalErr);
+        announce(targetCid, { isErr: finalErr });
+      }, engineErr ? 120 : 450);
+    });
+
+    window.addEventListener("agy:cascade-finished", function (ev) {
+      if (!notificationsEnabled() || !arm) return;
+      var d = (ev && ev.detail) || {};
+      var cid = d.cascadeId || "";
+      if (arm.cascadeId && cid && arm.cascadeId !== cid) return;
+      // В активном чате на экране сработает agy:turn-finished (wEd);
+      // этот хук страхует фон и переключение на другой экран/чат.
+      if (isForeground() && (!cid || cid === convoId())) return;
+      if (d.isCanceled) {
+        disarm("cascade-canceled");
+        return;
+      }
+      var isErr = !!(d.isErr || arm.failed);
+      var targetCid = cid || arm.cascadeId;
+      disarm("cascade-finished");
+      dbg("trigger:cascade-finished err=" + isErr);
+      announce(targetCid, { isErr: isErr });
+    });
+  } catch (e) {}
 
   var GRACE_MS = 1500;
   try {
@@ -834,6 +1052,8 @@
   /* Кнопка отправки — самый надёжный сигнал на телефоне. */
   document.addEventListener("click", function (e) {
     try {
+      var retryBtn = e.target && e.target.closest && e.target.closest('[data-testid="chat-composer-retry"]');
+      if (retryBtn && !retryBtn.disabled) { armTrigger("retry"); return; }
       var b = e.target && e.target.closest && e.target.closest('[data-testid="send-button"]');
       if (!b || b.disabled) return;
       if (!b.closest('[data-testid="agent-input-box"]')) return;
@@ -1148,8 +1368,11 @@
       return {
         enabled: get("agy.funDoneEnabled", "1") !== "0",
         inChat: get("agy.funDoneInChat", "1") !== "0",
-        gif: gifSrc(),
-        sound: soundSrc(),
+        gif: gifSrc(false),
+        sound: soundSrc(false),
+        errGif: gifSrc(true),
+        errSound: soundSrc(true),
+        lastErrDetected: lastErrDetected,
         audioUnlocked: audioUnlocked,
         soundQueued: soundQueued,
         visible: isForeground(),
@@ -1170,14 +1393,10 @@
   // React's ref may run before this deferred script has loaded.
   // Mount on the dedicated Appearance host once it becomes available.
   function mountAppearanceSettings() {
+    /* fix14: host lives in General > Notifications (agy_fix14_settings.js);
+       no Appearance fallback, or the gif block returns to Appearance. */
     var host = document.querySelector(".agy-fun-done-host");
-    if (!host) {
-      var appearance = document.querySelector(".agy-brand-host");
-      if (!appearance) return;
-      host = document.createElement("div");
-      host.className = "agy-fun-done-host";
-      appearance.insertAdjacentElement("afterend", host);
-    }
+    if (!host) return;
     window.__agyFunDoneMount(host);
   }
 

@@ -172,8 +172,9 @@
     var outer = null;
     var el = surf.parentElement;
     for (var i = 0; i < 30 && el && el !== document.body && el !== document.documentElement; i++) {
-      if (el.id === "root") break;
+      if (el.id === "root" || el.getAttribute("data-testid") === "leostryx-artifacts-fullscreen" || el.hasAttribute("data-side-panel-body")) break;
       if (el.querySelector && el.querySelector("[data-testid='agent-input-box']")) break;
+      if (el.querySelector && (el.querySelector("[data-testid='leostryx-artifacts-header']") || el.querySelector("[data-side-panel-strip]"))) break;
       if (el.hasAttribute("data-agy-tglass")) {
         outer = el;
       } else {

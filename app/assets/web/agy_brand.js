@@ -187,6 +187,11 @@
     return cfg;
   }
   var cfg = loadCfg();
+  /* Первый запуск: зафиксировать дефолт (рысь 02_lynx) в localStorage,
+   * чтобы все читатели (brand_logo.js, agy_loading.js, нативный сплэш)
+   * видели один и тот же выбранный пак с первого кадра, а не свои
+   * расходящиеся дефолты. */
+  if (!store(STORE_KEY)) { try { store(STORE_KEY, JSON.stringify(cfg)); } catch (e) {} }
 
   function saveCfg() {
     store(STORE_KEY, JSON.stringify(cfg));
@@ -323,11 +328,10 @@
           "nav button svg,\n" +
           "header button svg {\n" +
           "  color: " + hex + " !important;\n" +
-          "}\n" +
-          "[data-testid=\"app-icon-new-conversation-button\"] svg path,\n" +
-          ".floating-icon path {\n" +
-          "  fill: " + hex + " !important;\n" +
           "}\n";
+        /* fix4: НЕ добавляем сюда svg path { fill: accent !important } --
+           у бренд-логотипа свои многотонные заливки граней, плоский fill
+           превращал рысь обратно в сплошной силуэт. */
         st.textContent = css;
       } else if (st) {
         st.textContent = "";
@@ -800,6 +804,7 @@
 
       var toggle = document.createElement("button");
       toggle.type = "button";
+      toggle.className = "agy-font-toggle";
       toggle.style.cssText = "all:unset;box-sizing:border-box;cursor:pointer;width:38px;height:22px;border-radius:11px;padding:2px;" +
         "transition:background .2s;background:" + (checked ? "var(--primary,#0b84ff)" : "rgba(127,127,127,.25)") + ";position:relative";
 
