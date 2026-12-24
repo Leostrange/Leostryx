@@ -57,13 +57,13 @@
     if (mode === 'url' || (mode !== 'search' && isUrl(q))) {
       var u = /^https?:\/\//i.test(q) ? q : ('https://' + q);
       return T(
-        'Открой через agy-browser (browser_open) ' + u + ', прочитай заголовок и основное содержимое (browser_read) и кратко перескажи. Если agy-browser недоступен, используй exa/search_web.',
-        'Open ' + u + ' via agy-browser (browser_open), read the title and main content (browser_read), and summarize briefly. If agy-browser is unavailable, fall back to exa/search_web.'
+        'Открой ' + u + ' через call_mcp_tool (ServerName: "agy-browser", ToolName: "browser_open", Arguments: {"url": "' + u + '"}), прочитай заголовок и основное содержимое через call_mcp_tool (ServerName: "agy-browser", ToolName: "browser_read") и кратко перескажи. Если agy-browser не сработает, используй call_mcp_tool (ServerName: "exa", ToolName: "web_fetch_exa").',
+        'Open ' + u + ' via call_mcp_tool (ServerName: "agy-browser", ToolName: "browser_open", Arguments: {"url": "' + u + '"}), read the title and main content via call_mcp_tool (ServerName: "agy-browser", ToolName: "browser_read"), and summarize briefly. If agy-browser fails, fall back to call_mcp_tool (ServerName: "exa", ToolName: "web_fetch_exa").'
       );
     }
     return T(
-      'Найди в интернете "' + q + '" (search_web или exa), затем открой наиболее подходящую страницу через agy-browser (browser_open), прочитай заголовок и основное содержимое (browser_read) и кратко ответь.',
-      'Search the web for "' + q + '" (search_web or exa), then open the best matching page via agy-browser (browser_open), read its title and main content (browser_read), and answer briefly.'
+      'Найди в интернете "' + q + '" через call_mcp_tool (ServerName: "exa", ToolName: "web_search_exa", Arguments: {"query": "' + q + '"}) или search_web, затем открой наиболее подходящую страницу через call_mcp_tool (ServerName: "agy-browser", ToolName: "browser_open"), прочитай заголовок и основное содержимое (ToolName: "browser_read") и кратко ответь.',
+      'Search the web for "' + q + '" via call_mcp_tool (ServerName: "exa", ToolName: "web_search_exa", Arguments: {"query": "' + q + '"}) or search_web, then open the best matching page via call_mcp_tool (ServerName: "agy-browser", ToolName: "browser_open"), read its title and main content (ToolName: "browser_read"), and answer briefly.'
     );
   }
 

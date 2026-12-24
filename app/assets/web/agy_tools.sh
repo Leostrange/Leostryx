@@ -2560,15 +2560,15 @@ op_verify() {
         sysver="$(cmake_system_version)"
         for ver in 3.22.1 "$sysver"; do
             [ -n "$ver" ] || continue
-            if [ ! -L "$SDK/cmake/$ver/bin/cmake" ]; then
-                echo "$SDK/cmake/$ver/bin/cmake is not a bridge symlink"; rc=1; continue
+            if [ ! -L "$SDK/cmake/$ver/bin/cmake" ] && [ ! -x "$SDK/cmake/$ver/bin/cmake" ]; then
+                echo "$SDK/cmake/$ver/bin/cmake is missing or not executable"; rc=1; continue
             fi
             [ -f "$SDK/cmake/$ver/package.xml" ] || { echo "$SDK/cmake/$ver/package.xml missing"; rc=1; }
             grep -q "cmake;$ver" "$SDK/cmake/$ver/package.xml" 2>/dev/null || { echo "package.xml revision mismatch for cmake $ver"; rc=1; }
             out="$("$SDK/cmake/$ver/bin/cmake" --version 2>&1 | head -n1)"
             case "$out" in "cmake version "*) ;; *) echo "bridged cmake $ver does not run: $out"; rc=1 ;; esac
             if [ -x "$PREFIX/bin/ninja" ]; then
-                out="$("$SDK/cmake/$ver/bin/ninja" --version 2>&1 | head -n1)"
+                out="$(env -u LD_LIBRARY_PATH "$SDK/cmake/$ver/bin/ninja" --version 2>&1 | head -n1)"
                 case "$out" in [0-9]*) ;; *) echo "bridged ninja ($ver) does not run: $out"; rc=1 ;; esac
             fi
         done
@@ -2578,7 +2578,7 @@ op_verify() {
             req_cm="$(sed -n 's/^[[:space:]]*cmake[[:space:]]*=[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$_cf" 2>/dev/null | head -n1)"
             [ -n "$req_cm" ] && break
         done
-        if [ -L "$SDK/cmake/3.22.1/bin/cmake" ]; then
+        if [ -L "$SDK/cmake/3.22.1/bin/cmake" ] || [ -x "$SDK/cmake/3.22.1/bin/cmake" ]; then
             actual_3221="$("$SDK/cmake/3.22.1/bin/cmake" --version 2>&1 | sed -n 's/^cmake version //p' | head -n1)"
         fi
         if [ "$rc" -eq 0 ]; then
@@ -7145,7 +7145,7 @@ free_mb = 0
 try: free_mb = int(shutil.disk_usage(str(home)).free / (1024 * 1024))
 except Exception: pass
 info = {
-    "appVersion": "3.2.8",
+    "appVersion": "3.2.9",
     "androidRelease": run_one(["getprop", "ro.build.version.release"]),
     "abi": run_one(["uname", "-m"]),
     "coreSha16": core_sha16,
@@ -7219,7 +7219,17 @@ exec "$loader" --library-path "$HOME/runtime/lib" "$kw/bin/$t" "\$@"
 EOF
         chmod 755 "$dst/bin/$t"
     done
-    [ -x "$PREFIX/bin/ninja" ] && ln -sf "$PREFIX/bin/ninja" "$dst/bin/ninja"
+    if [ -x "$PREFIX/bin/ninja" ]; then
+        rm -f "$dst/bin/ninja"
+        cat > "$dst/bin/ninja" <<EOF
+#!/system/bin/sh
+# AGY Ninja wrapper (preserves Bionic LD_LIBRARY_PATH when invoked by glibc CMake)
+unset LD_PRELOAD
+export LD_LIBRARY_PATH="$PREFIX/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+exec "$PREFIX/bin/ninja" "\$@"
+EOF
+        chmod 755 "$dst/bin/ninja"
+    fi
     printf '%s\n' "$ver" > "$HOME/.gemini/config/agy-cmake.state"
     local out
     out="$("$dst/bin/cmake" --version 2>&1 | head -n1)"

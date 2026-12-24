@@ -4,7 +4,7 @@
 
 Откройте проект на телефоне и опишите задачу в чате. Leostryx работает на базе Antigravity: агент может изменить код, запустить команду в терминале и собрать приложение прямо на Android. Выберите Gemini или подключите своего ИИ-провайдера.
 
-**Стабильный релиз · 3.2.8 · сборка 3208**<br>
+**Стабильный релиз · 3.2.9 · сборка 3209**<br>
 Android 8.0 и выше · ARM64
 
 - **[Скачать Standard APK][standard]** — основной вариант для Gemini и пользовательских провайдеров.
@@ -34,14 +34,13 @@ Android 8.0 и выше · ARM64
 
 </details>
 
-## Что нового в 3.2.8
+## Что нового в 3.2.9
 
-- **Встроенный браузер агента (`agy-browser`) и голосовая запись.** Агент может открывать и читать страницы, нажимать элементы и делать скриншоты через встроенный MCP-браузер (`/web`), а в поле ввода появилась запись голосовых сообщений.
-- **Быстрый селектор моделей и выбор мышления.** Кэш по ревизии убрал сотни лишних чтений моста и перерисовок DOM — меню моделей и усилий мышления открывается плавно.
-- **Холодный старт окружения, `CMake 3.22.1` (ARM64) и фикс `npx`/PATH.** Все 10 переменных Android/NDK/Java/Gradle видны с первого вызова терминала; обёртка `bash` сохраняет унаследованный `PATH` (работают `npx`, `modern-web-guidance`, `npm run`, `.venv`); в «Инструменты» добавлен настоящий Kitware `CMake 3.22.1` ARM64 и улучшена диагностика Shizuku.
-- **Гифки/звуки ошибок, «Оформление» и русские метки времени.** Настройки гифок и звука возвращены в «Оформление», при ошибке задачи корректно проигрываются гифка и звук ошибки (через события ядра UI `wEd`/`Bmb` и DOM-фолбэк), а относительное время сообщений переведено на русский с правильными склонениями.
+- **Доступ к `agy-browser` и `exa` для всех моделей и провайдеров.** Промпт `/web` теперь явно использует `call_mcp_tool` (`agy-browser`: `browser_open` / `browser_read`; `exa`: `web_search_exa` / `web_fetch_exa`), чтобы пользовательские модели не получали ошибку `unknown tool`.
+- **Фикс совместимости `CMake 3.22.1` (glibc) и `Ninja` (bionic).** В каталоге SDK создаётся корректная обёртка `ninja` (с `unset LD_PRELOAD` и `LD_LIBRARY_PATH`), а `op_verify` проверяет как симлинки, так и исполняемые обёртки.
+- **База `3.2.8` сохранена полностью:** ядро `2.41.2`, чистый 15-байтный `bypass`-патч, быстрый селектор моделей, холодный старт окружения, фикс `npx`/PATH, гифки/звуки ошибок и русские метки времени.
 
-[Все изменения 3.2.8][release] · [История версий](CHANGELOG.md)
+[Все изменения 3.2.9][release] · [История версий](CHANGELOG.md)
 
 ## Установка и обновление
 
@@ -60,7 +59,7 @@ Android 8.0 и выше · ARM64
 <details>
 <summary><strong>Исходники и сборка</strong></summary>
 
-[Архив исходников релиза][source] — единый zip-архив `Leostryx-3.2.8-source.zip` со всем деревом исходников проекта (включая `smali/com/agy/*`, без `.git`, `dist` и ключей подписи). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
+[Архив исходников релиза][source] — единый zip-архив `Leostryx-3.2.9-source.zip` со всем деревом исходников проекта (включая `smali/com/agy/*`, без `.git`, `dist` и ключей подписи). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
 
 ```sh
 python3 rebuild.py both
@@ -75,7 +74,7 @@ python3 rebuild.py both
 
 Leostryx is an Android build of Antigravity for working with an AI coding agent on your phone. Open a project, choose a provider and use the chat to edit files or run commands.
 
-**Stable release 3.2.8, build 3208** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. Building on the `2.41.2` core, Swarm, Remote Control, and isolated localhost preview from `3.2.7`, this release adds the built-in `agy-browser` MCP browser (`/web`), voice recording, real ARM64 Kitware `CMake 3.22.1` in Tools, and `fix18` error diagnostic cards; fixes model-selector lag, cold-start Android environment variables (10/10), child-`bash` `PATH` preservation (`npx`/`npm`/`.venv`), Shizuku diagnostics, Russian relative timestamps, Appearance GIF/sound settings placement, reliable error vs completion GIF/sound detection, and cleans up the `bypass` core patch to 15 bytes. See the [release notes][release] for details.
+**Stable release 3.2.9, build 3209** requires Android 8.0 or later on ARM64. Download [Standard][standard] for the default core or [Bypass][bypass] for the alternative Gemini region check. Building on `3.2.8` (`2.41.2` core, 15-byte `bypass` patch, `agy-browser`, fast model selector, cold-start Android env, `npx`/`PATH` fix, error GIF/sound handling, Russian relative timestamps), this release fixes `/web` lazy MCP tool routing via `call_mcp_tool` for custom models/providers and fixes `CMake 3.22.1` (glibc) ↔ `Ninja` (bionic) wrapper execution and verification. See the [release notes][release] for details.
 
 </details>
 
@@ -83,9 +82,9 @@ Leostryx is an Android build of Antigravity for working with an AI coding agent 
 
 Leostryx основан на [Antigravity для Android](https://github.com/werdio325-png/antigravity-android). Сборку поддерживает [Leostrange](https://github.com/Leostrange). Код проекта распространяется по [Apache License 2.0](LICENSE). Для сторонних компонентов действуют лицензии их авторов.
 
-[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.8/Leostryx-3.2.8-standard.apk
-[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.8/Leostryx-3.2.8-bypass.apk
-[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.8
-[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.8/SHA256SUMS-3.2.8.txt
-[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.8
+[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.9/Leostryx-3.2.9-standard.apk
+[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.9/Leostryx-3.2.9-bypass.apk
+[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.9
+[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.2.9/SHA256SUMS-3.2.9.txt
+[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.2.9
 [telegram]: https://t.me/+qji9jQ68cWRmZDky

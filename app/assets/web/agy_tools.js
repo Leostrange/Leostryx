@@ -2948,7 +2948,7 @@
       var ep = "";
       try { ep = String((window.__AG_ENDPOINTS__ && window.__AG_ENDPOINTS__.enginePort) || ""); } catch (_) {}
       var obj = Object.assign({
-        appVersion: "3.2.8",
+        appVersion: "3.2.9",
         locale: (window.__APP_CONFIG__ && window.__APP_CONFIG__.locale) || navigator.language || "",
         coreMode: mode,
         enginePort: ep,

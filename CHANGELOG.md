@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.2.8)
-# Changelog — Leostryx (3.2.8)
+# Список изменений — Leostryx (3.2.9)
+# Changelog — Leostryx (3.2.9)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,36 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.2.9 — 2026-12-24 (build 3209: вызов `agy-browser` / `exa` через `call_mcp_tool` для всех моделей и фикс обёртки Ninja для CMake 3.22.1)
+
+<!-- RU -->
+### Исправлено
+- **Доступ к `agy-browser` и `exa` для пользовательских моделей и провайдеров** (`agy_web_action.js`): обновлён `buildPrompt()` для быстрого действия `/web` — теперь промпт явно указывает вызывать lazy MCP-инструменты через `call_mcp_tool` (`ServerName: "agy-browser"`, `ToolName: "browser_open"` / `"browser_read"`, и `ServerName: "exa"`, `ToolName: "web_search_exa"` / `"web_fetch_exa"`), чтобы сторонние модели (DeepSeek и др.) не пытались звать их напрямую с ошибкой `unknown tool`.
+- **Совместимость `CMake 3.22.1` (glibc) и `Ninja` (bionic)** (`agy_tools.sh`):
+  - вместо симлинка на `$PREFIX/bin/ninja` создаётся обёртка `#!/system/bin/sh` (`unset LD_PRELOAD` и восстановление `LD_LIBRARY_PATH="$PREFIX/lib..."`), чтобы glibc-сборка Kitware CMake корректно запускала bionic `ninja`;
+  - в `op_verify()` проверка `$SDK/cmake/$ver/bin/cmake` (включая `3.22.1`) принимает как симлинк (`-L`), так и исполняемую обёртку (`-x`), а `ninja --version` проверяется с `env -u LD_LIBRARY_PATH`.
+- **Обновлена версия и кэш-бастинг WebView**: `versionName = 3.2.9`, `versionCode = 3209`, обновлены `?v=<sha8>` в `agy_lazy.js` и `index.html`.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.2.9-standard.apk`: `7bfd13756d329f3bb84e2f14ddb054b429d8abad9b2f537b98f4453dc9dcc94d`
+- `Leostryx-3.2.9-bypass.apk`: `7d85eea6eaca96d13960c1998c3ad13dcd56c01b37a4abcf5ad622d71d30bccc`
+- Полный список (включая `Leostryx-3.2.9-source.zip`) — в `SHA256SUMS-3.2.9.txt`.
+<!-- /RU -->
+
+<!-- EN -->
+### Fixed
+- **`agy-browser` & `exa` access for custom models and providers** (`agy_web_action.js`): updated `buildPrompt()` for `/web` to explicitly instruct models to invoke lazy MCP tools via `call_mcp_tool` (`ServerName: "agy-browser"`, `ToolName: "browser_open"` / `"browser_read"`, and `ServerName: "exa"`, `ToolName: "web_search_exa"` / `"web_fetch_exa"`), preventing custom models from calling them as top-level tools and failing with `unknown tool`.
+- **`CMake 3.22.1` (glibc) and `Ninja` (bionic) compatibility** (`agy_tools.sh`):
+  - replaced the `$PREFIX/bin/ninja` symlink inside the CMake SDK bin directory with a `#!/system/bin/sh` wrapper (`unset LD_PRELOAD`, restores `LD_LIBRARY_PATH="$PREFIX/lib..."`) so glibc Kitware CMake cleanly launches bionic `ninja`;
+  - updated `op_verify()` to accept either a symlink (`-L`) or an executable wrapper (`-x`) for `$SDK/cmake/$ver/bin/cmake` (including `3.22.1`) and run `ninja --version` with `env -u LD_LIBRARY_PATH`.
+- **Version bump & WebView cache-busting**: `versionName = 3.2.9`, `versionCode = 3209`, refreshed `?v=<sha8>` hashes in `agy_lazy.js` and `index.html`.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.2.9-standard.apk`: `7bfd13756d329f3bb84e2f14ddb054b429d8abad9b2f537b98f4453dc9dcc94d`
+- `Leostryx-3.2.9-bypass.apk`: `7d85eea6eaca96d13960c1998c3ad13dcd56c01b37a4abcf5ad622d71d30bccc`
+- Full checksum list (including `Leostryx-3.2.9-source.zip`) is in `SHA256SUMS-3.2.9.txt`.
+<!-- /EN -->
 
 ## v3.2.8 — 2026-12-23 (встроенный браузер агента, быстрый селектор моделей, холодный старт окружения, CMake 3.22.1, фикс `npx`/PATH, гифки/звуки ошибок и русские метки времени)
 
