@@ -41,12 +41,14 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Передача файлов через `termrun`:** устранены `ERR:arg` (лимит `op_termrun` 4000 символов), гонка перезаписи `agy-tools.sh` (очередь `pcTermQueue` + пауза `pollSteps` во время загрузки), обрезка больших ответов (`@@PCFILE` / `@@PCPART` чанками по `12 КБ`), а также отправка медиа в верном формате `payload["media"]` с `inlineData` (до 10 файлов, включая отправку без текста).
 - **Кнопка отправки:** явное снятие `disabled` и `type="button"` с прямым вызовом `doSend()` при прикреплённых файлах.
 - **`AgyResponses.java` (`classes7.dex`):** обновлён `XINGCHI_USER_AGENT` для `api.xingchiapi.com` на `"codex_cli_rs/0.177.3"`; пересобраны `classes6.dex` и `classes7.dex`.
-- **Версия и кэш-бастинг:** `versionName = 3.3.1`, `versionCode = 3301`, обновлены `?v=<sha8>` в `app/assets/web/index.html`.
+- **Кнопка «Отправить отзыв» на экране сбоя ErrorBoundary (`agy_lazy.js`):** перехват клика в фазе capture при упавшем дереве React (`Что-то пошло не так` / `Something went wrong`); текст ошибки копируется в буфер обмена и отправляется через `mailto:xmetalcore@outlook.com` (с резервным `am start -a android.intent.action.SENDTO` через `rish`).
+- **Пустая вкладка «Инструменты» (`agy_tools.js`):** `render()` больше не выходит раньше времени при первом монтировании до присоединения к DOM (`!root.isConnected && root.children.length > 0`), `__agyToolsMount` не пропускает повторный вызов для пустого контейнера и довызывает `render()` в `requestAnimationFrame`.
+- **Версия и кэш-бастинг:** `versionName = 3.3.1`, `versionCode = 3301`, обновлены `?v=<sha8>` в `app/assets/web/agy_lazy.js` (`197ae5ff`) и `app/assets/web/index.html` (`2e378fc0`).
 
 ### Контрольные суммы сборки (SHA-256)
-- `Leostryx-3.3.1-standard.apk`: `ec753ef957a64cbfde70ce5e31b70cc4a6c4d2f8254ecae7d0a59efdd3f971c3`
-- `Leostryx-3.3.1-bypass.apk`: `fd27b1a9a6fabffe1b492521f7587571068b7b1146faf75818876194703d77a5`
-- `Leostryx-3.3.1-source.zip`: `2c356e4ad2bd058e9302f08e9aa410b979f6cbfc9f7a24316fa72fd0a967006e`
+- `Leostryx-3.3.1-standard.apk`: `6bd3da1b1a6301c1baf3969878bca7a0c9736cbb294e64361662525c2a389ea8`
+- `Leostryx-3.3.1-bypass.apk`: `a44850c445123f7e71aa5e3ceb84110cab9a854e2aed9fa3836fdb287b1a3a2b`
+- `Leostryx-3.3.1-source.zip`: `c032a1facfe4bfd47063a0a12866fa4c868fcc07c84f1526ad5b0f302ca28fc1`
 - `LeostryxBridge.exe`: `78141ee5d2fc3fa45da624b9f4e25cd136ef12a68ff519b91097bff6010def0f`
 - Полный список — в `SHA256SUMS-3.3.1.txt`.
 <!-- /RU -->
@@ -82,12 +84,14 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **`termrun` file transport:** fixed `ERR:arg` (4000-char `op_termrun` limit), `agy-tools.sh` rewrite race (`pcTermQueue` + paused polling), large response truncation (`@@PCFILE` / `@@PCPART` 12 KB chunks), and proper `payload["media"]` (`inlineData`) format (up to 10 files, including media-only sends).
 - **Send button:** explicit `disabled` attribute removal and `type="button"` direct `doSend()` binding when files are attached.
 - **`AgyResponses.java` (`classes7.dex`):** updated `XINGCHI_USER_AGENT` for `api.xingchiapi.com` to `"codex_cli_rs/0.177.3"`; rebuilt `classes6.dex` and `classes7.dex`.
-- **Version & cache-busting:** `versionName = 3.3.1`, `versionCode = 3301`, refreshed `?v=<sha8>` hashes in `app/assets/web/index.html`.
+- **ErrorBoundary "Send feedback" button (`agy_lazy.js`):** capture-phase click interceptor when the React tree has crashed (`Something went wrong` / `Что-то пошло не так`); copies the crash report to the clipboard and opens `mailto:xmetalcore@outlook.com` (with `rish` `am start -a android.intent.action.SENDTO` fallback).
+- **Empty "Tools" tab (`agy_tools.js`):** `render()` no longer bails out on initial mount before DOM attachment (`!root.isConnected && root.children.length > 0`), `__agyToolsMount` no longer short-circuits an empty container, and re-runs `render()` in `requestAnimationFrame` if still empty.
+- **Version & cache-busting:** `versionName = 3.3.1`, `versionCode = 3301`, refreshed `?v=<sha8>` hashes in `app/assets/web/agy_lazy.js` (`197ae5ff`) and `app/assets/web/index.html` (`2e378fc0`).
 
 ### Build checksums (SHA-256)
-- `Leostryx-3.3.1-standard.apk`: `ec753ef957a64cbfde70ce5e31b70cc4a6c4d2f8254ecae7d0a59efdd3f971c3`
-- `Leostryx-3.3.1-bypass.apk`: `fd27b1a9a6fabffe1b492521f7587571068b7b1146faf75818876194703d77a5`
-- `Leostryx-3.3.1-source.zip`: `2c356e4ad2bd058e9302f08e9aa410b979f6cbfc9f7a24316fa72fd0a967006e`
+- `Leostryx-3.3.1-standard.apk`: `6bd3da1b1a6301c1baf3969878bca7a0c9736cbb294e64361662525c2a389ea8`
+- `Leostryx-3.3.1-bypass.apk`: `a44850c445123f7e71aa5e3ceb84110cab9a854e2aed9fa3836fdb287b1a3a2b`
+- `Leostryx-3.3.1-source.zip`: `c032a1facfe4bfd47063a0a12866fa4c868fcc07c84f1526ad5b0f302ca28fc1`
 - `LeostryxBridge.exe`: `78141ee5d2fc3fa45da624b9f4e25cd136ef12a68ff519b91097bff6010def0f`
 - Full checksum list is in `SHA256SUMS-3.3.1.txt`.
 <!-- /EN -->

@@ -1006,7 +1006,8 @@
   }
 
   function render() {
-    if (!root || !root.isConnected) return;
+    if (!root) return;
+    if (!root.isConnected && root.children.length > 0) return;
     var busy = !!job || queue.length > 0;
     Object.keys(selected).forEach(function (k) { if (ITEMS[k] && installed(ITEMS[k])) delete selected[k]; });
     var nsel = Object.keys(selected).filter(function (k) { return selected[k]; }).length;
@@ -3171,7 +3172,7 @@
   window.__agyToolsMount = function (el) {
     if (!el) return;
     host = el;
-    if (root && root.parentElement === el && el.children.length === 1) return;
+    if (root && root.parentElement === el && el.children.length === 1 && root.children.length > 0) return;
     el.innerHTML = "";
     root = document.createElement("div");
     root.className = "agy-tools";
@@ -3196,6 +3197,9 @@
     // Opening the catalog uses the saved snapshot; checks are user initiated.
     if (!loaded) loadCache();
     render();
+    requestAnimationFrame(function () {
+      if (root && root.isConnected && root.children.length === 0) render();
+    });
   };
   var openToolsHost = document.querySelector(".agy-tools-host");
   if (openToolsHost) window.__agyToolsMount(openToolsHost);

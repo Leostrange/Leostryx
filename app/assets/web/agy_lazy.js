@@ -8,7 +8,7 @@
 
   // Hashes are refreshed automatically by rebuild.py (refresh_index_cache_bust).
   var FILES = {
-    tools: "./agy_tools.js?v=1ab53a55",
+    tools: "./agy_tools.js?v=197ae5ff",
     customizations: "./agy_customizations.js?v=9f3f8c6b",
     mcp: "./agy_mcp.js?v=bde7f68c",
     exportSession: "./agy_export_session.js?v=1d0506bd"
@@ -181,6 +181,54 @@
     if (remountObserver) { remountObserver.disconnect(); remountObserver = null; }
     if (remountTimer) { clearInterval(remountTimer); remountTimer = 0; }
   }
+
+  // ErrorBoundary "Send feedback" / "Отправить отзыв" handler:
+  // When the React tree has already crashed, main.js tries to open the "Provide Feedback"
+  // settings screen inside the dead tree (no-op). Intercept clicks here and send via email.
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+    if (!btn) return;
+    var label = String(btn.textContent || "").trim().toLowerCase();
+    if (label !== "отправить отзыв" && label !== "send feedback") return;
+    var wrap = btn.closest("div.max-w-2xl, div.h-\\[100dvh\\]");
+    var h1 = wrap ? wrap.querySelector("h1") : null;
+    var h1Text = h1 ? String(h1.textContent || "").trim().toLowerCase() : "";
+    if (!h1Text || (h1Text.indexOf("что-то пошло не так") === -1 && h1Text.indexOf("something went wrong") === -1)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    var pre = wrap ? wrap.querySelector("pre") : null;
+    var errText = pre ? String(pre.textContent || "").trim() : "Unknown crash";
+    var subject = "[Leostryx] Crash Report";
+    var body = "Ошибка в приложении Leostryx:\n" + errText +
+      "\n\n---\nURL: " + String(location.href || "") +
+      "\nUA: " + String(navigator.userAgent || "") +
+      "\nВремя: " + new Date().toISOString();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(subject + "\n\n" + body).catch(function () {});
+      }
+    } catch (_) {}
+    var mailto = "mailto:xmetalcore@outlook.com?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
+    try {
+      var a = document.createElement("a");
+      a.href = mailto;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (_) {}
+    setTimeout(function () {
+      try {
+        var b = window.AgyTools;
+        if (b && typeof b.start === "function") {
+          var cmd = "rish -c \"am start -a android.intent.action.SENDTO -d '" + mailto.replace(/'/g, "'\\''") + "'\"";
+          b.start("termrun", btoa(cmd));
+        }
+      } catch (_) {}
+    }, 350);
+    var prev = btn.textContent;
+    btn.textContent = isRu() ? "Открываем почту…" : "Opening mail…";
+    setTimeout(function () { btn.textContent = prev; }, 2200);
+  }, true);
 
   // Manual/debug entry: re-run pending mounts (also useful after a
   // desktop-mode reload remounts the settings tree).
