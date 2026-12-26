@@ -191,6 +191,7 @@
     var vids = document.querySelectorAll("video");
     for (var i = 0; i < vids.length; i++) {
       try {
+        if (vids[i].hasAttribute("data-agy-no-player") || vids[i].classList.contains("agy-qr-video") || vids[i].closest("#agy-qr-modal-bg")) continue;
         if (vids[i].preload === "metadata" && !vids[i].controls && !vids[i].closest('[data-testid="media-modal-video-player"]')) continue;
         enhance(vids[i]);
       } catch (e) {}

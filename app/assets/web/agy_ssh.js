@@ -438,7 +438,7 @@
     header.append(back, title);
     const tabs = el("nav", "", "agy-ssh-tabs");
     tabs.setAttribute("aria-label", t("Подключения", "Connections"));
-    const entries = tab === "local" ? [] : [["ssh", t("Серверы SSH", "SSH servers")], ["browser", t("Аккаунты VPS", "VPS accounts")]];
+    const entries = tab === "local" ? [] : [["ssh", t("Серверы SSH", "SSH servers")], ["browser", t("Аккаунты VPS", "VPS accounts")], ["pc", t("ПК · Antigravity", "PC · Antigravity")]];
     for (const [key, label] of entries) {
       const item = button(label, () => changeTab(key));
       item.setAttribute("aria-pressed", String(tab === key));
@@ -452,6 +452,10 @@
     if (tab === "ssh") renderSsh(body);
     else if (tab === "browser") renderLogin(body);
     else if (tab === "local") renderLocal(body);
+    else if (tab === "pc") {
+      if (typeof window.__agyRemoteControlMount === "function") window.__agyRemoteControlMount(body);
+      else body.append(el("p", t("Модуль подключения к ПК загружается…", "PC connection module is loading…"), "agy-rc-muted"));
+    }
     else renderChat(body);
   }
 
@@ -1016,19 +1020,131 @@
   function renderHome() {
     if (!homeHost?.isConnected) return;
     clearTimeout(timer);
+
+    // If a PC Bridge session is already active, switching to Remote Control shows that connected chat directly!
+    if (!window.__agyPcHomeShowDevices) {
+      try {
+        const lastRaw = localStorage.getItem("leostryx.pcBridge.last.v1");
+        const last = lastRaw ? JSON.parse(lastRaw) : null;
+        if (last && last.url) {
+          const list = (typeof window.__agyLoadPcList === "function") ? window.__agyLoadPcList() : JSON.parse(localStorage.getItem("leostryx.companion.v1") || "[]");
+          const match = Array.isArray(list) ? list.find(x => x && !x.revoked && x.token && String(x.url || "").replace(/\/+$/, "") === String(last.url || "").replace(/\/+$/, "")) : null;
+          if (match && typeof window.__agyRemoteControlMount === "function") {
+            homeHost.replaceChildren();
+            window.__agyRemoteControlMount(homeHost);
+            return;
+          }
+          if (match && typeof window.__agyRemoteControlMount !== "function") {
+            if (!document.querySelector('link[href*="agy_remote_control.css"]')) {
+              const lk = document.createElement("link");
+              lk.rel = "stylesheet";
+              lk.href = "/agy_remote_control.css";
+              document.head.appendChild(lk);
+            }
+            const sc = document.createElement("script");
+            sc.src = "/agy_remote_control.js";
+            sc.onload = () => renderHome();
+            document.head.appendChild(sc);
+            return;
+          }
+        }
+      } catch {}
+    }
+
     homeHost.replaceChildren();
     const container = el("section", "", "agy-rc agy-ssh-home");
     const list = el("section", "", "agy-ssh-home-list");
-    const title = el("strong", t("Чаты по SSH", "SSH chats"));
+    const title = el("strong", t("Удалённое управление", "Remote Control"));
     const add = button(t("Новый чат", "New chat"), () => { activeThread = undefined; render(); });
     list.append(title, add);
+
+    // Quick-connect PC Antigravity directly from chat (compact card, no need to go into Settings!)
+    const pcCard = el("div", "", "agy-rc-card");
+    pcCard.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--foreground,#fff) 5%,transparent);border:1px solid color-mix(in srgb,var(--foreground,#fff) 10%,transparent);box-sizing:border-box;";
+    const pcTop = el("div", "", "");
+    pcTop.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;";
+    const pcTitle = el("strong", t("Antigravity на ПК", "Antigravity on PC"));
+    pcTitle.style.cssText = "font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+    pcTop.append(
+      pcTitle,
+      (() => {
+        const qr = button(t("QR / Ссылка", "QR / Link"), () => {
+          const openScan = () => {
+            if (typeof window.__agyOpenQrScanner !== "function") {
+              window.__agyOpenSsh?.("pc");
+              return;
+            }
+            window.__agyOpenQrScanner((parsed, entry) => {
+              if (parsed && parsed.kind === "companion" && entry && entry.token && typeof window.__agyOpenPcBridgeDirect === "function") {
+                window.__agyOpenPcBridgeDirect(homeHost, entry);
+              } else if (parsed && parsed.kind === "companion") {
+                if (typeof window.__agyOpenInLeostryx === "function") window.__agyOpenInLeostryx(parsed.url);
+                else if (typeof window.__agyOpenRemoteUrl === "function") window.__agyOpenRemoteUrl(parsed.url);
+                renderHome();
+              } else if (parsed && parsed.kind === "ssh") {
+                window.__agyOpenSsh?.("ssh");
+              } else {
+                renderHome();
+              }
+            });
+          };
+          if (typeof window.__agyOpenQrScanner === "function") {
+            openScan();
+            return;
+          }
+          // Lazy-load agy_remote_control.js/css when invoked straight from the chat home screen
+          if (!document.querySelector('link[href*="agy_remote_control.css"]')) {
+            const lk = document.createElement("link");
+            lk.rel = "stylesheet";
+            lk.href = "/agy_remote_control.css";
+            document.head.appendChild(lk);
+          }
+          const sc = document.createElement("script");
+          sc.src = "/agy_remote_control.js";
+          sc.onload = openScan;
+          sc.onerror = () => window.__agyOpenSsh?.("pc");
+          document.head.appendChild(sc);
+        });
+        qr.classList.add("agy-rc-primary");
+        qr.style.cssText = "flex:0 0 auto;min-height:34px;padding:0 12px;border-radius:10px;font-size:0.82rem;white-space:nowrap;";
+        return qr;
+      })()
+    );
+    pcCard.append(pcTop);
+    const pcList = (typeof window.__agyLoadPcList === "function")
+      ? window.__agyLoadPcList().filter(x => x && !x.revoked)
+      : [];
+    if (pcList.length) {
+      const pcRow = el("div", "", "agy-rc-actions agy-rc-actions-wrap");
+      for (const dev of pcList.slice(0, 4)) {
+        const label = (dev.token ? "🖥 " : "🌐 ") + (dev.name || t("Компьютер", "PC"));
+        const devBtn = button(label, () => {
+          if (dev.token && typeof window.__agyOpenPcBridgeDirect === "function") {
+            window.__agyOpenPcBridgeDirect(homeHost, dev);
+          } else if (typeof window.__agyOpenInLeostryx === "function") {
+            window.__agyOpenInLeostryx(dev.url);
+          } else {
+            window.__agyOpenRemoteUrl?.(dev.url);
+          }
+        });
+        devBtn.style.cssText = "min-height:32px;padding:0 10px;font-size:0.8rem;border-radius:9px;";
+        pcRow.append(devBtn);
+      }
+      pcCard.append(pcRow);
+    } else {
+      const hint = el("small", t("start_windows.bat → QR или leostryx://pair?…", "start_windows.bat → QR or leostryx://pair?…"), "agy-rc-muted");
+      hint.style.cssText = "font-size:0.75rem;line-height:1.25;";
+      pcCard.append(hint);
+    }
+    list.append(pcCard);
+
     const profile = current();
     const head = el("div", "", "agy-ssh-server-head");
     head.style.cssText = "display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--agy-glass-border,rgba(255,255,255,.14));border-radius:14px;background:var(--agy-glass-surface,transparent);";
     const dot = el("span", "●", "");
     dot.style.cssText = profile ? "color:#3ddc84;" : "color:#888;";
-    head.append(dot, el("strong", profile ? profile.name : t("Сервер не выбран", "No server selected")),
-      el("span", profile ? t("Online · агент работает на VPS", "Online · agent runs on the VPS") : t("Добавьте сервер в настройках удалённого управления", "Add a server in Remote Control settings")));
+    head.append(dot, el("strong", profile ? profile.name : t("SSH-сервер не выбран", "No SSH server selected")),
+      el("span", profile ? t("Online · агент работает на VPS", "Online · agent runs on the VPS") : t("Добавьте VPS или подключитесь к ПК выше", "Add a VPS or connect to PC above")));
     list.append(head);
     for (const thread of state.threads.filter(item => item.profile === profile?.id)) {
       const item = button(thread.title || t("Чат", "Chat"), () => { activeThread = thread.id; render(); });
@@ -1061,8 +1177,8 @@
     }
     if (!modal.open) modal.showModal();
     selectedEdit = undefined;
-    if (initial !== "chat" && initial !== "ssh") localAgent = "codex";
-    changeTab(initial === "chat" ? "chat" : initial === "ssh" ? "ssh" : initial === "browser" ? "browser" : "local");
+    if (initial !== "chat" && initial !== "ssh" && initial !== "pc") localAgent = "codex";
+    changeTab(initial === "chat" ? "chat" : initial === "ssh" ? "ssh" : initial === "browser" ? "browser" : initial === "pc" ? "pc" : "local");
     if (tab === "local" && port) syncLocalAccount();
   };
 })();

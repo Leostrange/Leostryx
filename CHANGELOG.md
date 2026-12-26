@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.2.9)
-# Changelog — Leostryx (3.2.9)
+# Список изменений — Leostryx (3.3.0)
+# Changelog — Leostryx (3.3.0)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,74 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.3.0 — 2026-12-26 (build 3300: нативное удалённое управление ПК, список «Диалоги», окно ввода как в основном чате, подтверждения/вопросы агента и мост `leostryx-pc-bridge-3.3.0.zip`)
+
+<!-- RU -->
+### Добавлено
+- **Нативное удалённое управление ПК (`agy_remote_control.js`, `agy_remote_control.css`, `tools/pc_bridge/`):**
+  - полнофункциональный чат Leostryx ↔ Antigravity Desktop по локальной Wi-Fi сети без браузера Google и `X-Frame-Options` (запросы через `termrun` + Python `urllib`, обход CSP/mixed-content WebView);
+  - локальный мост `leostryx_pc_bridge.py` + `start_windows.bat` + `tools/pc_bridge/README.md` (упакован в `leostryx-pc-bridge-3.3.0.zip`);
+  - обнаружение `language_server` через `~/.gemini/antigravity/daemon/hub_*.json`, автоустановка `qrcode` для ASCII QR в консоли Windows, выбор реального Wi-Fi IP (пропуск TUN/VPN/Docker), Bearer-токен в `.bridge_token`.
+- **Список чатов «Диалоги» вместо выпадающего `<select>`:** открытие, создание (`+`), переименование (`✎`) и удаление (`🗑`) чатов на ПК с видимыми кнопками на каждой строке и в верхней строке активного чата.
+- **Панель ввода в стиле основного чата:**
+  - монохромные SVG-иконки (`+`, `✦`, робот, кольцо контекста, щит, микрофон/волна, отправка/стоп);
+  - карточка **«Модель»** с группировкой моделей ПК по семейству, кнопкой `↻` и выбором уровня мышления (`Low / Medium / High / XHigh`) прямо в строке;
+  - карточка **«Профиль безопасности»** (3 режима: «Запрашивать подтверждение», «С помощью агента», «Турборежим») с передачей `autoExecutionPolicy` (`OFF` / `AUTO` / `EAGER`) на ПК;
+  - меню **`+` («Добавить контекст»)**, список **«Субагенты»** (`@self`, `@research`, `@android-debugger` и др.), карточка **«Контекст и статус»** (ориентировочный подсчёт токенов по длине диалога);
+  - подсказки `/` и `@`, вставка изображений из буфера (`paste`), превью-миниатюры вложений, отправка фото без текста, живой голосовой ввод (`onPartial` в `window.AgyDictation`).
+- **Интерактивные карточки агента:** подтверждения команд/доступа к файлам («Разрешить» / «Отклонить») и вопросы агента (`askQuestion` с вариантами ответа и полем «Свой ответ…») через `HandleCascadeUserInteraction`.
+- **QR-сканер и сессии (`agy_ssh.js`, `agy_player.js`, `agy_remote_control.js`):** редизайн видоискателя (исключение из `agy_player.js`), автоподключение по `leostryx://pair?...`, сохранение сессии в `leostryx.pcBridge.last.v1`, автоматический показ подключённого ПК-чата по кнопке удалённого управления в шапке.
+- **Документация:** гайд по удалённому управлению добавлен на главную `README.md` (RU и EN).
+
+### Исправлено
+- **Переименование и удаление чатов:** исправлен формат `UpdateConversationAnnotations` (передача `cascadeIds: [cid]` массивом вместо `cascadeId: cid`), добавлено чтение `annotations.title` в `normalize_cascades`; убрана старая обёртка `__agyThemeSelect`, скрывавшая кнопки действий.
+- **Узкие выпадающие меню:** заменены на собственные полноширинные карточки над полем ввода (устранено вертикальное сворачивание по одной букве).
+- **Определение модели по умолчанию:** добавлен `resolve_default_model()` (`GetUserStatus` → конфиги → последний чат) и явная ошибка вместо отправки пустого `planModel`.
+- **Вложения и «Повторить»:** при ошибке отправки картинки не теряются, после успеха чипы очищаются, кнопка «Повторить» не затрагивает черновые вложения.
+- **Интерфейс:** прокрутка экрана «Устройства», корректная работа вкладки `ПК · Antigravity`, сброс сессии только по кнопке `✕`, поднятие композера через `visualViewport`, защита от двойной рамки поля ввода, обработка `Unauthorized` с кнопкой «Сканировать новый QR».
+- **Версия и кэш-бастинг:** `versionName = 3.3.0`, `versionCode = 3300`, обновлены `?v=<sha8>` в `app/assets/web/index.html`.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.3.0-standard.apk`: `7a2d3c25bab2f5f6ce7452fbd2d059b23636138190e2c7c470a48b10716aaa63`
+- `Leostryx-3.3.0-bypass.apk`: `c5039581b1a0eaf8077fde0e494433800f320d4582bcab93345d064d8e4e0da4`
+- `Leostryx-3.3.0-source.zip`: `68caec978058704a874c845a8fdd182904d0a5b616b8c78ea68fe5558bffbec8`
+- `leostryx-pc-bridge-3.3.0.zip`: `938d57d520bb3d15472ff5a2a3d0c02532bc72963f099e464b9f9cff97fb1b30`
+- Полный список — в `SHA256SUMS-3.3.0.txt`.
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+- **Native PC Remote Control (`agy_remote_control.js`, `agy_remote_control.css`, `tools/pc_bridge/`):**
+  - native Leostryx ↔ Antigravity Desktop chat over local Wi-Fi without the Google web page or `X-Frame-Options` (requests routed via `termrun` + Python `urllib` to bypass WebView CSP/mixed content);
+  - local bridge `leostryx_pc_bridge.py` + `start_windows.bat` + `tools/pc_bridge/README.md` (packaged as `leostryx-pc-bridge-3.3.0.zip`);
+  - `language_server` discovery via `~/.gemini/antigravity/daemon/hub_*.json`, automatic `qrcode` install for console ASCII QR on Windows, real Wi-Fi IP selection (skips TUN/VPN/Docker), Bearer token persisted in `.bridge_token`.
+- **Full Conversations list instead of `<select>` dropdown:** open, create (`+`), rename (`✎`), and delete (`🗑`) PC chats with visible action buttons on each row and in the active chat bar.
+- **Composer matching the main chat:**
+  - monochrome SVG icons (`+`, `✦`, robot, context ring, shield, mic/waveform, send/stop);
+  - **Model** sheet grouping PC models by family with `↻` refresh and inline thinking level selection (`Low / Medium / High / XHigh`);
+  - **Security profile** sheet (3 modes: Request review / Agent-assisted / Turbo mode) forwarding `autoExecutionPolicy` (`OFF` / `AUTO` / `EAGER`) to PC;
+  - **`+` Add context** menu, **Subagents** list (`@self`, `@research`, `@android-debugger`, etc.), **Context & status** sheet (approximate token estimate);
+  - `/` and `@` autocomplete, clipboard image paste, attachment thumbnails, image-only send, live voice dictation (`onPartial` via `window.AgyDictation`).
+- **Interactive agent cards:** command/file permission confirmations (Allow / Deny) and `askQuestion` cards (options + write-in input) via `HandleCascadeUserInteraction`.
+- **QR scanner & session persistence (`agy_ssh.js`, `agy_player.js`, `agy_remote_control.js`):** redesigned viewfinder (excluded from `agy_player.js`), auto-connect on `leostryx://pair?...`, session persistence in `leostryx.pcBridge.last.v1`, top-bar remote button opens the active connected PC chat directly.
+- **Documentation:** Remote Control setup guide added to the main `README.md` (RU and EN).
+
+### Fixed
+- **Chat rename & delete:** fixed `UpdateConversationAnnotations` payload (`cascadeIds: [cid]` array instead of singular `cascadeId`), read `annotations.title` first in `normalize_cascades`, removed the old `__agyThemeSelect` wrapper that hid action buttons.
+- **Narrow dropdown menus:** replaced with full-width custom popover sheets above the composer (fixes single-letter vertical wrapping).
+- **Default model resolution:** added `resolve_default_model()` (`GetUserStatus` → model configs → latest chat) and explicit error instead of sending an empty `planModel`.
+- **Attachments & Retry:** images are preserved on send failure, chips clear on success, Retry no longer touches queued composer attachments.
+- **UI/UX:** scrollable Devices panel, `PC · Antigravity` tab routing, session ends only on `✕`, `visualViewport` keyboard lift, single textarea border, `Unauthorized` banner with "Scan new QR" button.
+- **Version & cache-busting:** `versionName = 3.3.0`, `versionCode = 3300`, refreshed `?v=<sha8>` hashes in `app/assets/web/index.html`.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.3.0-standard.apk`: `7a2d3c25bab2f5f6ce7452fbd2d059b23636138190e2c7c470a48b10716aaa63`
+- `Leostryx-3.3.0-bypass.apk`: `c5039581b1a0eaf8077fde0e494433800f320d4582bcab93345d064d8e4e0da4`
+- `Leostryx-3.3.0-source.zip`: `68caec978058704a874c845a8fdd182904d0a5b616b8c78ea68fe5558bffbec8`
+- `leostryx-pc-bridge-3.3.0.zip`: `938d57d520bb3d15472ff5a2a3d0c02532bc72963f099e464b9f9cff97fb1b30`
+- Full checksum list is in `SHA256SUMS-3.3.0.txt`.
+<!-- /EN -->
 
 ## v3.2.9 — 2026-12-24 (build 3209: вызов `agy-browser` / `exa` через `call_mcp_tool` для всех моделей и фикс обёртки Ninja для CMake 3.22.1)
 
