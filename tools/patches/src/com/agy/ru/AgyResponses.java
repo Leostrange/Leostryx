@@ -17,7 +17,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class AgyResponses {
-    private static final String XINGCHI_USER_AGENT = "deepseek-harness/0.2.2-rc.1 (Leostryx/43; Android; Responses compatibility)";
+    private static final String XINGCHI_USER_AGENT = "codex_cli_rs/0.177.3";
 
     private AgyResponses() {
     }

@@ -491,16 +491,51 @@ def normalize_steps(raw: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
                 if isinstance(item, dict) and item.get("text"):
                     parts.append(str(item["text"]))
             text = "".join(parts).strip() or str(ui.get("userResponse") or "").strip()
-            if text:
-                messages.append({"id": f"u_{idx}", "role": "user", "text": text, "status": status})
+            raw_media = ui.get("media") if isinstance(ui.get("media"), list) else (st.get("media") if isinstance(st.get("media"), list) else [])
+            media_out = []
+            for mi, m_item in enumerate(raw_media):
+                if not isinstance(m_item, dict):
+                    continue
+                mime = str(m_item.get("mimeType") or "application/octet-stream")
+                inline = str(m_item.get("inlineData") or "")
+                uri = str(m_item.get("uri") or "")
+                desc = str(m_item.get("description") or m_item.get("name") or "")
+                if inline or uri or desc:
+                    entry_m: dict[str, Any] = {"mimeType": mime, "stepIndex": idx, "mediaIndex": mi}
+                    # Keep /api/cascades/steps compact so termrun never truncates; full images load via /api/cascades/media.
+                    if inline:
+                        entry_m["size"] = len(inline)
+                        if len(inline) <= 12000:
+                            entry_m["inlineData"] = inline
+                        else:
+                            entry_m["omitted"] = True
+                    if uri:
+                        entry_m["hasUri"] = True
+                    if desc:
+                        entry_m["name"] = desc
+                    elif uri:
+                        entry_m["name"] = uri.replace("\\", "/").rsplit("/", 1)[-1]
+                    media_out.append(entry_m)
+            if text or media_out:
+                msg_obj: dict[str, Any] = {"id": f"u_{idx}", "role": "user", "text": text, "status": status}
+                if media_out:
+                    msg_obj["media"] = media_out
+                messages.append(msg_obj)
             continue
 
         # Assistant response
         pr = st.get("plannerResponse")
         if isinstance(pr, dict):
             text = str(pr.get("modifiedResponse") or pr.get("response") or "").strip()
-            if text:
-                messages.append({"id": f"a_{idx}", "role": "assistant", "text": text, "status": status})
+            thinking = str(pr.get("rawThinking") or pr.get("thinking") or "").strip()
+            thinking_dur = str(pr.get("thinkingDuration") or "").strip()
+            if text or thinking:
+                msg_a: dict[str, Any] = {"id": f"a_{idx}", "role": "assistant", "text": text, "status": status}
+                if thinking:
+                    msg_a["thinking"] = thinking
+                if thinking_dur:
+                    msg_a["thinkingDuration"] = thinking_dur
+                messages.append(msg_a)
             continue
 
         # Error message
@@ -711,13 +746,14 @@ def make_handler(target: DesktopTarget, token: str):
                 if path == "/api/cascades/send":
                     cid = str(body.get("cascadeId") or "").strip()
                     text = str(body.get("text") or "").strip()
-                    imgs = body.get("images")
-                    clean_imgs = (
-                        [{"base64Data": str(i.get("base64Data") or ""), "mimeType": str(i.get("mimeType") or "image/png")}
-                         for i in imgs[:6] if isinstance(i, dict) and i.get("base64Data")]
+                    imgs = body.get("media") if isinstance(body.get("media"), list) else body.get("images")
+                    clean_media = (
+                        [{"mimeType": str(i.get("mimeType") or "application/octet-stream"),
+                          "inlineData": str(i.get("inlineData") or i.get("base64Data") or "")}
+                         for i in imgs[:10] if isinstance(i, dict) and (i.get("inlineData") or i.get("base64Data"))]
                         if isinstance(imgs, list) else []
                     )
-                    if not text and not clean_imgs:
+                    if not text and not clean_media:
                         self._json(400, {"ok": False, "error": "Empty message"})
                         return
                     if not cid:
@@ -729,8 +765,8 @@ def make_handler(target: DesktopTarget, token: str):
                         "cascadeId": cid,
                         "items": [{"text": text}] if text else [],
                     }
-                    if clean_imgs:
-                        payload["images"] = clean_imgs
+                    if clean_media:
+                        payload["media"] = clean_media
                     cc = body.get("cascadeConfig")
                     if not isinstance(cc, dict):
                         cc = {}
@@ -757,20 +793,77 @@ def make_handler(target: DesktopTarget, token: str):
                     if not model_id:
                         self._json(400, {"ok": False, "error": "Не удалось определить модель на ПК. Выберите модель вручную в списке (✦ Авто → конкретная) и повторите."})
                         return
-                    sys.stdout.write(f"[SEND] cid={cid[:8]} model={model_id or 'NONE'} thinking={thinking or 'auto'}\n")
+                    sys.stdout.write(f"[SEND] cid={cid[:8]} model={model_id or 'NONE'} thinking={thinking or 'auto'} media={len(clean_media)}\n")
                     sys.stdout.flush()
                     target.call_rpc("SendUserCascadeMessage", payload)
                     self._json(200, {"ok": True, "cascadeId": cid})
                     return
 
                 if path == "/api/cascades/steps":
+                    import hashlib as _hl
                     cid = str(body.get("cascadeId") or "").strip()
                     if not cid:
                         self._json(400, {"ok": False, "error": "Missing cascadeId"})
                         return
                     raw = target.call_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
                     messages, running = normalize_steps(raw)
-                    self._json(200, {"ok": True, "cascadeId": cid, "messages": messages, "running": running})
+                    encoded = json.dumps({"messages": messages, "running": running}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                    rev = _hl.sha1(encoded).hexdigest()[:16]
+                    if str(body.get("rev") or "") == rev:
+                        self._json(200, {"ok": True, "cascadeId": cid, "unchanged": True, "rev": rev, "running": running})
+                        return
+                    self._json(200, {"ok": True, "cascadeId": cid, "rev": rev, "messages": messages, "running": running})
+                    return
+
+                if path == "/api/cascades/media":
+                    import base64 as _b64
+                    cid = str(body.get("cascadeId") or "").strip()
+                    try:
+                        step_idx = int(body.get("stepIndex"))
+                        media_idx = int(body.get("mediaIndex") or 0)
+                    except Exception:
+                        self._json(400, {"ok": False, "error": "Invalid stepIndex/mediaIndex"})
+                        return
+                    if not cid or step_idx < 0 or media_idx < 0:
+                        self._json(400, {"ok": False, "error": "Missing cascadeId/stepIndex"})
+                        return
+                    raw = target.call_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
+                    steps = raw.get("steps") or []
+                    if step_idx >= len(steps) or not isinstance(steps[step_idx], dict):
+                        self._json(404, {"ok": False, "error": "Step not found"})
+                        return
+                    st = steps[step_idx]
+                    ui = st.get("userInput") if isinstance(st.get("userInput"), dict) else {}
+                    raw_media = ui.get("media") if isinstance(ui.get("media"), list) else (st.get("media") if isinstance(st.get("media"), list) else [])
+                    if media_idx >= len(raw_media) or not isinstance(raw_media[media_idx], dict):
+                        self._json(404, {"ok": False, "error": "Media not found"})
+                        return
+                    m_item = raw_media[media_idx]
+                    mime = str(m_item.get("mimeType") or "application/octet-stream")
+                    inline = str(m_item.get("inlineData") or "")
+                    if inline:
+                        self._json(200, {"ok": True, "mimeType": mime, "inlineData": inline})
+                        return
+                    uri = str(m_item.get("uri") or "")
+                    if not uri:
+                        self._json(404, {"ok": False, "error": "No media data or uri"})
+                        return
+                    parsed_u = urllib.parse.urlparse(uri)
+                    if parsed_u.scheme == "file":
+                        fpath = urllib.parse.unquote(parsed_u.path or "")
+                        if os.name == "nt" and len(fpath) >= 3 and fpath[0] == "/" and fpath[2] == ":":
+                            fpath = fpath[1:]
+                    else:
+                        fpath = uri
+                    if not os.path.isfile(fpath):
+                        self._json(404, {"ok": False, "error": f"File not found on PC: {os.path.basename(fpath)}"})
+                        return
+                    if os.path.getsize(fpath) > 6 * 1024 * 1024:
+                        self._json(413, {"ok": False, "error": "Media too large (>6 MB)"})
+                        return
+                    with open(fpath, "rb") as mf:
+                        data_b64 = _b64.b64encode(mf.read()).decode("ascii")
+                    self._json(200, {"ok": True, "mimeType": mime, "inlineData": data_b64, "name": os.path.basename(fpath)})
                     return
 
                 if path == "/api/cascades/cancel":

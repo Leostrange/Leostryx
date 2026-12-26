@@ -130,8 +130,16 @@
     }
 
     function pcImagesPayload() {
-      const imgs = pcState.attachments.filter(a => a.image).map(a => ({ mimeType: a.mime, base64Data: a.b64 }));
-      return imgs.length ? imgs : undefined;
+      const media = pcState.attachments
+        .filter(a => a.b64 && (a.image || a.kind === "media"))
+        .map(a => ({ mimeType: a.mime || "application/octet-stream", inlineData: a.b64, base64Data: a.b64 }));
+      return media.length ? media : undefined;
+    }
+    function pcTextAttachmentsSuffix() {
+      const parts = pcState.attachments
+        .filter(a => a.kind === "text" && a.text)
+        .map(a => "`" + (a.name || "file") + "`:\n```\n" + a.text + "\n```");
+      return parts.length ? parts.join("\n\n") : "";
     }
     const PC_SESSION_KEY = "leostryx.pcBridge.last.v1";
     function saveLastPcSession() {
@@ -151,7 +159,83 @@
     }
 
     let pcPollTimer = 0;
-    const pcState = { cascadeId: "", cascades: [], models: [], model: "", thinking: "auto", access: "ask", showList: false, attachments: [], messages: [], running: false, statusText: "", errText: "", busy: false, draft: "" };
+    const pcLocalMedia = new Map();
+    const pcMediaFetching = new Set();
+    const pcOpenThinking = new Set();
+    const pcLastRev = new Map();
+    const pcInteractDrafts = new Map();
+    const pcDismissedInteracts = new Map(); // dKey -> expiresAtMs
+    const pcState = { cascadeId: "", cascades: [], models: [], defaultModel: "", model: "", thinking: "auto", access: "ask", showList: false, attachments: [], messages: [], running: false, statusText: "", errText: "", busy: false, draft: "" };
+    function openPcImageLightbox(src, alt) {
+      const ov = document.createElement("div");
+      ov.className = "agy-pc-lightbox";
+      const im = document.createElement("img");
+      im.src = src;
+      im.alt = alt || "image";
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "agy-pc-lightbox-close";
+      x.textContent = "✕";
+      x.addEventListener("click", () => ov.remove());
+      ov.addEventListener("click", ev => { if (ev.target === ov) ov.remove(); });
+      ov.append(im, x);
+      document.body.append(ov);
+    }
+    function b64ToUtf8(b64) {
+      try {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+      } catch {
+        return "";
+      }
+    }
+    function openPcFileViewer(title, mime, content, isBinary, sizeBytes) {
+      const ov = document.createElement("div");
+      ov.className = "agy-pc-lightbox agy-pc-fileview";
+      const box = document.createElement("div");
+      box.className = "agy-pc-fv-box";
+      const head = document.createElement("div");
+      head.className = "agy-pc-fv-head";
+      const ttl = document.createElement("strong");
+      ttl.textContent = title || "file";
+      const acts = document.createElement("div");
+      acts.className = "agy-pc-fv-acts";
+      if (!isBinary && content) {
+        const cp = document.createElement("button");
+        cp.type = "button";
+        cp.className = "agy-pc-fv-btn";
+        cp.textContent = t("Копировать", "Copy");
+        cp.addEventListener("click", () => {
+          try { navigator.clipboard.writeText(content); cp.textContent = t("Скопировано", "Copied"); setTimeout(() => { cp.textContent = t("Копировать", "Copy"); }, 1200); } catch {}
+        });
+        acts.append(cp);
+      }
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "agy-pc-fv-btn";
+      x.textContent = "✕";
+      x.addEventListener("click", () => ov.remove());
+      acts.append(x);
+      head.append(ttl, acts);
+      const body = document.createElement("div");
+      body.className = "agy-pc-fv-body";
+      if (isBinary) {
+        const p = document.createElement("p");
+        const kb = sizeBytes ? " · " + Math.max(1, Math.round(sizeBytes / 1024)) + " KB" : "";
+        p.textContent = t("Бинарный файл (", "Binary file (") + (mime || "application/octet-stream") + kb + t(") — текстовый предпросмотр недоступен.", ") — text preview unavailable.");
+        body.append(p);
+      } else {
+        const pre = document.createElement("pre");
+        pre.textContent = content || t("(пустой файл)", "(empty file)");
+        body.append(pre);
+      }
+      box.append(head, body);
+      ov.addEventListener("click", ev => { if (ev.target === ov) ov.remove(); });
+      ov.append(box);
+      document.body.append(ov);
+    }
 
     function save(next) {
       localStorage.setItem(storageKey, JSON.stringify(next));
@@ -1271,8 +1355,61 @@
       return String((entry && entry.url) || "").replace(/\/+$/, "");
     }
 
-    function pcApiViaTermrun(entry, method, path, body) {
-      return new Promise((resolve, reject) => {
+    // Compress camera/large photos on-device so base64 upload over termrun chunks takes seconds, not minutes.
+    function compressImageFile(file) {
+      return new Promise((resolve) => {
+        const mime = String(file.type || "image/jpeg").toLowerCase();
+        // Keep tiny images (< 120 KB) and GIF/SVG untouched.
+        if (file.size < 120 * 1024 || mime.includes("gif") || mime.includes("svg")) {
+          const r = new FileReader();
+          r.onload = () => resolve({ b64: String(r.result || "").split(",")[1] || "", mime: mime || "image/png" });
+          r.onerror = () => resolve({ b64: "", mime: mime || "image/png" });
+          r.readAsDataURL(file);
+          return;
+        }
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          try {
+            const MAX_DIM = 1280;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > MAX_DIM || h > MAX_DIM) {
+              const s = MAX_DIM / Math.max(w, h);
+              w = Math.max(1, Math.round(w * s));
+              h = Math.max(1, Math.round(h * s));
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+            resolve({ b64: dataUrl.split(",")[1] || "", mime: "image/jpeg" });
+          } catch {
+            const r = new FileReader();
+            r.onload = () => resolve({ b64: String(r.result || "").split(",")[1] || "", mime });
+            r.readAsDataURL(file);
+          }
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          const r = new FileReader();
+          r.onload = () => resolve({ b64: String(r.result || "").split(",")[1] || "", mime });
+          r.readAsDataURL(file);
+        };
+        img.src = url;
+      });
+    }
+
+    // Global FIFO queue + in-flight counter so two termrun jobs never overlap
+    // (avoiding agy-tools.sh rewrite races) and background polling never builds a backlog.
+    let pcTermQueue = Promise.resolve();
+    let pcTermInFlight = 0;
+    function pcApiViaTermrun(entry, method, path, body, onProgress) {
+      pcTermInFlight++;
+      const task = () => new Promise((resolve, reject) => {
         const b = window.AgyTools;
         if (!b || typeof b.start !== "function" || typeof b.read !== "function") {
           reject(new Error("AgyTools bridge unavailable"));
@@ -1285,87 +1422,209 @@
           body: body !== undefined ? body : null
         };
         const reqB64 = utf8ToB64(JSON.stringify(reqObj));
-        const pyScript = [
-          "import base64,json,urllib.request,urllib.error",
-          "req_d=json.loads(base64.b64decode('" + reqB64 + "').decode('utf-8'))",
-          "hdr={'Authorization':'Bearer '+req_d['token'],'X-Leostryx-Token':req_d['token']}",
-          "data=None",
-          "if req_d['body'] is not None:",
-          "    hdr['Content-Type']='application/json'",
-          "    data=json.dumps(req_d['body']).encode('utf-8')",
-          "r=urllib.request.Request(req_d['url'],data=data,method=req_d['method'],headers=hdr)",
-          "try:",
-          "    with urllib.request.urlopen(r,timeout=25) as resp:",
-          "        out={'http':resp.status,'body':resp.read().decode('utf-8','replace')}",
-          "except urllib.error.HTTPError as e:",
-          "    out={'http':e.code,'body':e.read().decode('utf-8','replace')}",
-          "except Exception as e:",
-          "    out={'http':0,'body':str(e)}",
-          "print('@@PCBRIDGE ' + base64.b64encode(json.dumps(out).encode('utf-8')).decode('ascii'))"
-        ].join("\n");
-        const scriptB64 = utf8ToB64(pyScript);
-        const cmd = "python3 -c \"import base64;exec(base64.b64decode('" + scriptB64 + "').decode('utf-8'))\"";
-        let jobId = "";
-        try { jobId = b.start("termrun", utf8ToB64(cmd)); } catch (e) { reject(e); return; }
-        if (!jobId || /^ERR/.test(String(jobId))) { reject(new Error(String(jobId || "ERR:start"))); return; }
-        let tries = 0;
-        const poll = () => {
-          let r = {};
-          try { r = JSON.parse(b.read(jobId) || "{}"); } catch {}
-          if (r.rc !== undefined && r.rc !== "") {
-            const log = String(r.log || "");
-            const m = /@@PCBRIDGE ([A-Za-z0-9+/=]+)/.exec(log);
-            if (!m) { reject(new Error("Bridge call failed (rc=" + r.rc + ")")); return; }
-            try {
-              const out = JSON.parse(atob(m[1]));
-              if (!out.http) { reject(new Error(out.body || "Network error")); return; }
-              let data = {};
-              try { data = JSON.parse(out.body || "{}"); } catch {}
-              if (out.http < 200 || out.http >= 300 || data.ok === false) {
-                reject(new Error(data.error || ("HTTP " + out.http)));
-                return;
-              }
-              resolve(data);
-            } catch (e) {
-              reject(e);
+        const runTerm = (cmdStr, maxTries = 80) => new Promise((res, rej) => {
+          let jobId = "";
+          try { jobId = b.start("termrun", utf8ToB64(cmdStr)); } catch (e) { rej(e); return; }
+          if (!jobId || /^ERR/.test(String(jobId))) { rej(new Error(String(jobId || "ERR:start"))); return; }
+          let tries = 0;
+          const poll = () => {
+            let r = {};
+            try { r = JSON.parse(b.read(jobId) || "{}"); } catch {}
+            if (r.rc !== undefined && r.rc !== "") { res(r); return; }
+            if (++tries > maxTries) { rej(new Error("PC bridge timeout")); return; }
+            setTimeout(poll, 150);
+          };
+          setTimeout(poll, 70);
+        });
+        const finishWithB64 = (b64Str) => {
+          try {
+            const out = JSON.parse(atob(b64Str));
+            if (!out.http) { reject(new Error(out.body || "Network error")); return; }
+            let data = {};
+            try { data = JSON.parse(out.body || "{}"); } catch {}
+            if (out.http < 200 || out.http >= 300 || data.ok === false) {
+              reject(new Error(data.error || ("HTTP " + out.http)));
+              return;
             }
+            resolve(data);
+          } catch (e) {
+            reject(e);
+          }
+        };
+        const finishFromLog = async (r) => {
+          const log = String((r && r.log) || "");
+          const mf = /@@PCFILE (\d+) (\S+)/.exec(log);
+          if (mf) {
+            const total = parseInt(mf[1], 10) || 0;
+            const respPath = mf[2];
+            const RCHUNK = 12000;
+            let acc = "";
+            try {
+              for (let off = 0; off < total; off += RCHUNK) {
+                const rr = await runTerm("python3 -c \"import sys;f=open(sys.argv[1],'r');f.seek(" + off + ");print('@@PCPART '+f.read(" + RCHUNK + "))\" \"" + respPath + "\"");
+                const pm = /@@PCPART ([A-Za-z0-9+/=]+)/.exec(String((rr && rr.log) || ""));
+                if (!pm) throw new Error("Response chunk read failed (off=" + off + ")");
+                acc += pm[1];
+              }
+            } finally {
+              runTerm("rm -f \"" + respPath + "\"").catch(() => {});
+            }
+            finishWithB64(acc);
             return;
           }
-          if (++tries > 120) { reject(new Error("PC bridge timeout")); return; }
-          setTimeout(poll, 250);
+          const m = /@@PCBRIDGE ([A-Za-z0-9+/=]+)/.exec(log);
+          if (!m) {
+            const detail = log.replace(/\(exit\s+\d+\)\s*$/i, "").trim().slice(-160);
+            reject(new Error("Bridge call failed (rc=" + (r ? r.rc : "?") + ")" + (detail ? ": " + detail : "")));
+            return;
+          }
+          finishWithB64(m[1]);
         };
-        setTimeout(poll, 120);
+
+        // Fast path for small requests (op_termrun enforces len(cmd) <= 4000, so keep reqB64 <= 1800)
+        if (reqB64.length <= 1400) {
+          const pyScript = [
+            "import base64,json,os,time,urllib.request,urllib.error",
+            "req_d=json.loads(base64.b64decode('" + reqB64 + "').decode('utf-8'))",
+            "hdr={'Authorization':'Bearer '+req_d['token'],'X-Leostryx-Token':req_d['token']}",
+            "data=None",
+            "if req_d['body'] is not None:",
+            "    hdr['Content-Type']='application/json'",
+            "    data=json.dumps(req_d['body']).encode('utf-8')",
+            "r=urllib.request.Request(req_d['url'],data=data,method=req_d['method'],headers=hdr)",
+            "try:",
+            "    with urllib.request.urlopen(r,timeout=25) as resp:",
+            "        out={'http':resp.status,'body':resp.read().decode('utf-8','replace')}",
+            "except urllib.error.HTTPError as e:",
+            "    out={'http':e.code,'body':e.read().decode('utf-8','replace')}",
+            "except Exception as e:",
+            "    out={'http':0,'body':str(e)}",
+            "b=base64.b64encode(json.dumps(out).encode('utf-8')).decode('ascii')",
+            "if len(b)<=12000:",
+            "    print('@@PCBRIDGE '+b)",
+            "else:",
+            "    d=os.path.expanduser('~/.cache');os.makedirs(d,exist_ok=True)",
+            "    p=f'{d}/pcbridge_resp_{int(time.time()*1000)}_{os.getpid()}.b64'",
+            "    open(p,'w',encoding='ascii').write(b)",
+            "    print(f'@@PCFILE {len(b)} {p}')"
+          ].join("\n");
+          const scriptB64 = utf8ToB64(pyScript);
+          const cmd = "python3 -c \"import base64;exec(base64.b64decode('" + scriptB64 + "').decode('utf-8'))\"";
+          runTerm(cmd).then(r => finishFromLog(r).catch(reject), reject);
+          return;
+        }
+
+        // Chunked temp-file path for large payloads (images / files); each command stays strictly < 4000 chars
+        (async () => {
+          const tmp = "$HOME/.cache/pcbridge_req_" + Date.now() + "_" + Math.floor(Math.random() * 1e6) + ".b64";
+          const CHUNK = 3200;
+          const totalChunks = Math.ceil(reqB64.length / CHUNK);
+          const initR = await runTerm('mkdir -p "$HOME/.cache" && : > "' + tmp + '"');
+          if (String(initR.rc) !== "0") throw new Error("Temp init failed (rc=" + initR.rc + "): " + String(initR.log || "").trim().slice(-120));
+          for (let i = 0, idx = 1; i < reqB64.length; i += CHUNK, idx++) {
+            const part = reqB64.slice(i, i + CHUNK);
+            if (typeof onProgress === "function") onProgress(idx, totalChunks);
+            const r = await runTerm("printf '%s' '" + part + "' >> \"" + tmp + "\"");
+            if (String(r.rc) !== "0") throw new Error("Chunk write failed (rc=" + r.rc + "): " + String(r.log || "").trim().slice(-120));
+          }
+          const pyFile = [
+            "import base64,json,os,sys,urllib.request,urllib.error",
+            "p=sys.argv[1]",
+            "try:",
+            "    with open(p,'r',encoding='ascii') as f: raw=f.read()",
+            "    req_d=json.loads(base64.b64decode(raw).decode('utf-8'))",
+            "    hdr={'Authorization':'Bearer '+req_d['token'],'X-Leostryx-Token':req_d['token']}",
+            "    data=None",
+            "    if req_d['body'] is not None:",
+            "        hdr['Content-Type']='application/json'",
+            "        data=json.dumps(req_d['body']).encode('utf-8')",
+            "    r=urllib.request.Request(req_d['url'],data=data,method=req_d['method'],headers=hdr)",
+            "    try:",
+            "        with urllib.request.urlopen(r,timeout=60) as resp:",
+            "            out={'http':resp.status,'body':resp.read().decode('utf-8','replace')}",
+            "    except urllib.error.HTTPError as e:",
+            "        out={'http':e.code,'body':e.read().decode('utf-8','replace')}",
+            "    except Exception as e:",
+            "        out={'http':0,'body':str(e)}",
+            "    print('@@PCBRIDGE ' + base64.b64encode(json.dumps(out).encode('utf-8')).decode('ascii'))",
+            "finally:",
+            "    try: os.remove(p)",
+            "    except Exception: pass"
+          ].join("\n");
+          const scriptB64 = utf8ToB64(pyFile);
+          const r = await runTerm("python3 -c \"import base64;exec(base64.b64decode('" + scriptB64 + "').decode('utf-8'))\" \"" + tmp + "\"", 180);
+          await finishFromLog(r);
+        })().catch(reject);
       });
+      const next = pcTermQueue.then(task, task).finally(() => { pcTermInFlight = Math.max(0, pcTermInFlight - 1); });
+      pcTermQueue = next.then(() => undefined, () => undefined);
+      return next;
     }
 
-    async function pcApi(entry, method, path, body) {
-      // Use termrun loopback Python bridge when available so WebView CSP / Mixed Content never blocks LAN http://192.168.x.x.
-      if (window.AgyTools && typeof window.AgyTools.start === "function" && typeof window.AgyTools.read === "function") {
-        return pcApiViaTermrun(entry, method, path, body);
-      }
+    // Cache whether direct LAN fetch() works (bypasses termrun entirely for 10-50x faster P2P LAN file uploads).
+    let pcDirectFetchState = "unknown"; // "unknown" | "ok" | "blocked"
+    async function pcApiDirectFetch(entry, method, path, body, timeoutMs = 45000) {
       const headers = {
         "Authorization": "Bearer " + (entry.token || ""),
         "X-Leostryx-Token": entry.token || ""
       };
       if (body !== undefined) headers["Content-Type"] = "application/json";
-      const resp = await fetch(pcBridgeBase(entry) + path, {
-        method,
-        headers,
-        body: body !== undefined ? JSON.stringify(body) : undefined
-      });
-      let data = {};
-      try { data = await resp.json(); } catch {}
-      if (!resp.ok || data.ok === false) {
-        throw new Error(data.error || ("HTTP " + resp.status));
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : 0;
+      try {
+        const resp = await fetch(pcBridgeBase(entry) + path, {
+          method,
+          headers,
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        let data = {};
+        try { data = await resp.json(); } catch {}
+        if (!resp.ok || data.ok === false) {
+          const err = new Error(data.error || ("HTTP " + resp.status));
+          err.pcHttp = true;
+          throw err;
+        }
+        return data;
+      } finally {
+        if (timer) clearTimeout(timer);
       }
-      return data;
+    }
+
+    async function pcApi(entry, method, path, body, onProgress) {
+      // Fast direct LAN/HTTPS path when WebView allows it (bypasses termrun on clicks and uploads).
+      const hasTermrun = window.AgyTools && typeof window.AgyTools.start === "function" && typeof window.AgyTools.read === "function";
+      const isHttps = /^https:\/\//i.test(pcBridgeBase(entry));
+      const isLargeSend = path === "/api/cascades/send" && body && Array.isArray(body.media) && body.media.length > 0;
+      const tryDirect = pcDirectFetchState !== "blocked" && (
+        pcDirectFetchState === "ok" || isHttps || isLargeSend || path === "/api/cascades/steps" || !hasTermrun
+      );
+      if (tryDirect) {
+        try {
+          const res = await pcApiDirectFetch(entry, method, path, body, isLargeSend ? 60000 : 15000);
+          pcDirectFetchState = "ok";
+          return res;
+        } catch (e) {
+          // Real server error (401/400/502) should surface directly; network/CSP/mixed-content falls back to termrun.
+          if (e && e.pcHttp) throw e;
+          if (!hasTermrun) throw e;
+          pcDirectFetchState = "blocked";
+        }
+      }
+      // Fallback: serialized termrun Python bridge (never blocked by WebView CSP / Mixed Content).
+      if (hasTermrun) {
+        return pcApiViaTermrun(entry, method, path, body, onProgress);
+      }
+      return pcApiDirectFetch(entry, method, path, body);
     }
 
     function openPcBridgeChat(entry, restoreState) {
       activePc = entry;
+      pcDirectFetchState = "unknown";
       pcState.cascadeId = (restoreState && restoreState.cascadeId) || "";
       pcState.cascades = [];
       pcState.models = [];
+      pcState.defaultModel = "";
       pcState.model = (restoreState && restoreState.model) || "";
       pcState.thinking = (restoreState && restoreState.thinking) || "auto";
       pcState.access = (restoreState && restoreState.access) || "ask";
@@ -1613,6 +1872,169 @@
         syncChatView();
       });
 
+      // Dedicated interactive dock right above the composer (never wiped by polling, never scrolls away)
+      const interactDock = node("div", undefined, "agy-pc-idock");
+      interactDock.hidden = true;
+      let lastDockSig = "";
+      function drawInteractDock() {
+        const now = Date.now();
+        for (const [k, exp] of pcDismissedInteracts.entries()) {
+          if (exp <= now) pcDismissedInteracts.delete(k);
+        }
+        const pending = (pcState.messages || []).filter(m => {
+          if (!m || (m.role !== "question" && m.role !== "confirm")) return false;
+          const k = String(pcState.cascadeId || "") + ":" + m.stepIndex + ":" + m.role;
+          return !pcDismissedInteracts.has(k);
+        });
+        const sig = pending.map(m => m.id + ":" + m.role + ":" + m.stepIndex).join("|");
+        if (sig === lastDockSig) return;
+        lastDockSig = sig;
+        interactDock.replaceChildren();
+        interactDock.hidden = !pending.length;
+        if (!pending.length) return;
+        const m = pending[pending.length - 1];
+        const dKey = String(pcState.cascadeId || "") + ":" + m.stepIndex + ":" + m.role;
+        if (m.role === "question") {
+          const qs = Array.isArray(m.questions) && m.questions.length ? m.questions : [{ question: "?", options: [], multi: false }];
+          let draft = pcInteractDrafts.get(dKey);
+          if (!draft) {
+            draft = { activeIdx: 0, picks: qs.map(() => ({ ids: new Set(), writeIn: "" })) };
+            pcInteractDrafts.set(dKey, draft);
+          }
+          const card = node("div", undefined, "agy-pc-confirm agy-pc-idock-card");
+          const renderQ = () => {
+            card.replaceChildren();
+            const qIdx = Math.min(Math.max(0, draft.activeIdx), qs.length - 1);
+            draft.activeIdx = qIdx;
+            const q = qs[qIdx];
+            const st = draft.picks[qIdx] || (draft.picks[qIdx] = { ids: new Set(), writeIn: "" });
+            const head = node("div", undefined, "agy-pc-confirm-head agy-pc-idock-head");
+            head.append(node("strong", t("Вопрос агента", "Agent question")));
+            if (qs.length > 1) {
+              const pager = node("div", undefined, "agy-pc-qpager");
+              const prevB = node("button", "‹", "agy-pc-qpager-btn");
+              prevB.type = "button";
+              prevB.disabled = qIdx === 0;
+              prevB.addEventListener("click", () => { draft.activeIdx--; renderQ(); });
+              const nextB = node("button", "›", "agy-pc-qpager-btn");
+              nextB.type = "button";
+              nextB.disabled = qIdx === qs.length - 1;
+              nextB.addEventListener("click", () => { draft.activeIdx++; renderQ(); });
+              pager.append(prevB, node("span", (qIdx + 1) + " / " + qs.length), nextB);
+              head.append(pager);
+            }
+            card.append(head);
+            card.append(node("p", q.question, "agy-pc-q-text"));
+            const optsWrap = node("div", undefined, "agy-pc-q-opts");
+            (q.options || []).forEach((o, oi) => {
+              const b = node("button", undefined, "agy-pc-q-opt" + (st.ids.has(o.id) ? " sel" : ""));
+              b.type = "button";
+              b.append(node("span", String(oi + 1), "agy-pc-q-num"), node("span", o.text, "agy-pc-q-lbl"));
+              b.addEventListener("click", () => {
+                if (q.multi) {
+                  if (st.ids.has(o.id)) st.ids.delete(o.id); else st.ids.add(o.id);
+                } else {
+                  st.ids.clear();
+                  st.ids.add(o.id);
+                  optsWrap.querySelectorAll(".agy-pc-q-opt").forEach(x => x.classList.remove("sel"));
+                }
+                b.classList.toggle("sel", st.ids.has(o.id));
+              });
+              optsWrap.append(b);
+            });
+            card.append(optsWrap);
+            const inp = node("input", undefined, "agy-pc-q-input");
+            inp.type = "text";
+            inp.value = st.writeIn || "";
+            inp.placeholder = t("Свой ответ…", "Your answer…");
+            inp.addEventListener("input", () => { st.writeIn = inp.value; });
+            card.append(inp);
+            const actions = node("div", undefined, "agy-pc-confirm-actions");
+            const answer = async (ok) => {
+              const cidSnap = pcState.cascadeId;
+              const responses = draft.picks.map(p => ({ selectedOptionIds: [...p.ids], writeIn: String(p.writeIn || "").trim() }));
+              pcDismissedInteracts.set(dKey, Date.now() + 8000);
+              pcInteractDrafts.delete(dKey);
+              pcState.messages = (pcState.messages || []).filter(x => x.id !== m.id);
+              lastDockSig = "";
+              drawInteractDock();
+              try {
+                await pcApi(entry, "POST", "/api/cascades/interact", { cascadeId: cidSnap, stepIndex: m.stepIndex, kind: m.kind, allow: ok, responses });
+                pcLastRev.delete(cidSnap);
+                pollSteps(true);
+              } catch (e) {
+                pcDismissedInteracts.delete(dKey);
+                pcInteractDrafts.set(dKey, draft);
+                if (pcState.cascadeId === cidSnap) {
+                  pcState.messages = [...(pcState.messages || []), m];
+                  lastDockSig = "";
+                  drawInteractDock();
+                }
+                showError(error, String((e && e.message) || e));
+              }
+            };
+            const isLast = qIdx === qs.length - 1;
+            const okBtn = node("button", isLast ? t("Ответить", "Submit") : t("Далее →", "Next →"), "agy-pc-confirm-ok");
+            okBtn.type = "button";
+            okBtn.addEventListener("click", () => {
+              if (!isLast) { draft.activeIdx++; renderQ(); }
+              else answer(true);
+            });
+            const noBtn = node("button", t("Пропустить", "Skip"), "agy-pc-confirm-no");
+            noBtn.type = "button";
+            noBtn.addEventListener("click", () => answer(false));
+            actions.append(noBtn, okBtn);
+            card.append(actions);
+          };
+          renderQ();
+          interactDock.append(card);
+        } else {
+          const card = node("div", undefined, "agy-pc-confirm agy-pc-idock-card");
+          const head = node("div", undefined, "agy-pc-confirm-head agy-pc-idock-head");
+          head.append(node("strong", t("Требуется подтверждение", "Confirmation required")));
+          if (m.kind) head.append(node("span", String(m.kind), "agy-pc-confirm-kind"));
+          card.append(head);
+          if (m.description) card.append(node("p", m.description, "agy-pc-confirm-desc"));
+          if (m.text) card.append(node("pre", m.text));
+          const actions = node("div", undefined, "agy-pc-confirm-actions agy-pc-confirm-grid");
+          const answer = async (allow, scope = "once") => {
+            const cidSnap = pcState.cascadeId;
+            pcDismissedInteracts.set(dKey, Date.now() + 8000);
+            pcState.messages = (pcState.messages || []).filter(x => x.id !== m.id);
+            lastDockSig = "";
+            drawInteractDock();
+            try {
+              await pcApi(entry, "POST", "/api/cascades/interact", { cascadeId: cidSnap, stepIndex: m.stepIndex, kind: m.kind, allow, scope });
+              pcLastRev.delete(cidSnap);
+              pollSteps(true);
+            } catch (e) {
+              pcDismissedInteracts.delete(dKey);
+              if (pcState.cascadeId === cidSnap) {
+                pcState.messages = [...(pcState.messages || []), m];
+                lastDockSig = "";
+                drawInteractDock();
+              }
+              showError(error, String((e && e.message) || e));
+            }
+          };
+          const denyBtn = node("button", t("Отклонить", "Deny"), "agy-pc-confirm-no");
+          denyBtn.type = "button";
+          denyBtn.addEventListener("click", () => answer(false, "once"));
+          const onceBtn = node("button", t("Разрешить 1 раз", "Allow once"), "agy-pc-confirm-ok");
+          onceBtn.type = "button";
+          onceBtn.addEventListener("click", () => answer(true, "once"));
+          const convBtn = node("button", t("Для чата", "This chat"), "agy-pc-confirm-scope");
+          convBtn.type = "button";
+          convBtn.addEventListener("click", () => answer(true, "conversation"));
+          const alwaysBtn = node("button", t("Всегда", "Always"), "agy-pc-confirm-scope");
+          alwaysBtn.type = "button";
+          alwaysBtn.addEventListener("click", () => answer(true, "always"));
+          actions.append(denyBtn, onceBtn, convBtn, alwaysBtn);
+          card.append(actions);
+          interactDock.append(card);
+        }
+      }
+
       // Scrollable message feed
       const conversation = node("section", undefined, "agy-pc-feed");
       const error = errorBox();
@@ -1630,187 +2052,310 @@
       rescanBtn.style.cssText = "flex-shrink:0;min-height:38px;border-radius:12px;font-size:.86rem;";
       if (pcState.errText) showError(error, pcState.errText);
 
+      let feedCacheCid = null;
+      const feedNodeCache = new Map(); // id -> { sig, el }
+      let feedShowingEmpty = false;
+
+      const sendPromptText = async (promptText) => {
+        const text = String(promptText || "").trim();
+        if (!text || pcState.busy) return;
+        pcState.busy = true;
+        updateStatus();
+        try {
+          const res = await pcApi(entry, "POST", "/api/cascades/send", {
+            cascadeId: pcState.cascadeId || "",
+            text,
+            model: pcState.model || undefined,
+            thinking: pcState.thinking || undefined,
+            access: pcState.access || undefined
+          });
+          pcState.cascadeId = res.cascadeId || pcState.cascadeId;
+          saveLastPcSession();
+          pcState.running = true;
+          pcState.statusText = t("Выполняется на ПК…", "Running on PC…");
+          error.hidden = true;
+          await pollSteps(true);
+          loadPcHealthAndCascades();
+        } catch (e) {
+          showError(error, t("Ошибка отправки на ПК: ", "Send failed: ") + String(e && e.message || e));
+        } finally {
+          pcState.busy = false;
+          updateStatus();
+        }
+      };
+
+      const makeMsgActions = (textToCopy, retryPrompt) => {
+        const bar = node("div", undefined, "agy-pc-msg-actions");
+        const cpBtn = button("📋 " + t("Копировать", "Copy"), async () => {
+          const ok = await copyText(textToCopy);
+          const prev = cpBtn.textContent;
+          cpBtn.textContent = ok ? ("✓ " + t("Скопировано", "Copied")) : t("Ошибка", "Error");
+          setTimeout(() => { cpBtn.textContent = prev; }, 1400);
+        }, "agy-pc-msg-btn");
+        bar.append(cpBtn);
+        if (retryPrompt) {
+          const rtBtn = button("↻ " + t("Повторить", "Retry"), () => sendPromptText(retryPrompt), "agy-pc-msg-btn");
+          bar.append(rtBtn);
+        }
+        return bar;
+      };
+
+      function feedItemSig(m, lastUserText) {
+        const txt = String(m.text || "");
+        const th = String(m.thinking || "");
+        let mSig = "";
+        if (Array.isArray(m.media) && m.media.length) {
+          mSig = m.media.map(mm => {
+            const mKey = (mm.stepIndex !== undefined) ? (String(pcState.cascadeId || "") + ":s" + mm.stepIndex + ":m" + (mm.mediaIndex || 0)) : "";
+            const cachedSingle = mKey ? pcLocalMedia.get(mKey) : null;
+            const hasB64 = (mm.inlineData || mm.b64 || (cachedSingle && cachedSingle.inlineData)) ? 1 : 0;
+            return (mm.mimeType || mm.mime || "") + ":" + (mm.name || "") + ":" + hasB64 + ":" + (mm.size || 0);
+          }).join(",");
+        }
+        const retrySig = (m.role === "assistant" || m.role === "error") ? String(lastUserText || "").length + ":" + String(lastUserText || "").slice(0, 24) : "";
+        return [
+          m.role || "",
+          m.status || "",
+          txt.length,
+          txt.slice(0, 32),
+          txt.slice(-32),
+          th.length,
+          m.thinkingDuration || "",
+          m.errorCode || "",
+          mSig,
+          retrySig
+        ].join("|");
+      }
+
+      function buildFeedItem(m, lastUserText) {
+        if (m.role === "user") {
+          const row = node("div", undefined, "agy-pc-row agy-pc-row-user");
+          const bubble = node("div", undefined, "agy-pc-bubble agy-pc-bubble-user");
+          if (Array.isArray(m.media) && m.media.length) {
+            const mGrid = node("div", undefined, "agy-pc-msg-media");
+            for (const mm of m.media) {
+              const mime = String(mm.mimeType || mm.mime || "").toLowerCase();
+              const mKey = (mm.stepIndex !== undefined) ? (String(pcState.cascadeId || "") + ":s" + mm.stepIndex + ":m" + (mm.mediaIndex || 0)) : "";
+              const cachedSingle = mKey ? pcLocalMedia.get(mKey) : null;
+              const b64 = mm.inlineData || mm.b64 || (cachedSingle && cachedSingle.inlineData) || "";
+              const mName = mm.name || (cachedSingle && cachedSingle.name) || "";
+              if (mime.startsWith("image/")) {
+                if (b64) {
+                  const src = "data:" + mime + ";base64," + b64;
+                  const im = document.createElement("img");
+                  im.src = src;
+                  im.alt = mName || "image";
+                  im.className = "agy-pc-msg-img";
+                  im.addEventListener("click", () => openPcImageLightbox(src, mName || "image"));
+                  mGrid.append(im);
+                } else if (mm.stepIndex !== undefined && (mm.hasUri || mm.omitted)) {
+                  const ph = node("div", t("Загрузка фото…", "Loading photo…"), "agy-pc-msg-img-ph");
+                  mGrid.append(ph);
+                  if (mKey && !pcMediaFetching.has(mKey)) {
+                    pcMediaFetching.add(mKey);
+                    const cidSnap = pcState.cascadeId;
+                    pcApi(entry, "POST", "/api/cascades/media", {
+                      cascadeId: cidSnap,
+                      stepIndex: mm.stepIndex,
+                      mediaIndex: mm.mediaIndex || 0
+                    }).then(res => {
+                      if (res && res.inlineData) {
+                        pcLocalMedia.set(mKey, { mimeType: res.mimeType || mime, inlineData: res.inlineData, name: res.name || mName });
+                        if (pcState.cascadeId === cidSnap && root.isConnected) drawMessages();
+                      } else {
+                        ph.textContent = mName || t("Фото недоступно", "Photo unavailable");
+                      }
+                    }).catch(() => {
+                      ph.textContent = mName || t("Фото недоступно", "Photo unavailable");
+                    }).finally(() => { pcMediaFetching.delete(mKey); });
+                  }
+                } else {
+                  const card = node("div", undefined, "agy-pc-msg-file");
+                  card.append(node("span", "IMG", "agy-pc-attach-ext"), node("span", mName || mime || "image", "agy-pc-msg-fname"));
+                  mGrid.append(card);
+                }
+              } else {
+                const card = node("button", undefined, "agy-pc-msg-file agy-pc-msg-file-btn");
+                card.type = "button";
+                const extM = /\.([a-z0-9]{1,5})$/i.exec(mName);
+                const extLbl = extM ? extM[1].toUpperCase() : (mime.split("/")[1] || "FILE").slice(0, 5).toUpperCase();
+                card.append(node("span", extLbl, "agy-pc-attach-ext"), node("span", mName || mime || "file", "agy-pc-msg-fname"));
+                card.addEventListener("click", async () => {
+                  const localText = mm.text || (cachedSingle && cachedSingle.text) || "";
+                  if (localText) {
+                    openPcFileViewer(mName || "file", mime, localText, false, localText.length);
+                    return;
+                  }
+                  let rawB64 = b64;
+                  if (!rawB64 && mm.stepIndex !== undefined && (mm.hasUri || mm.omitted)) {
+                    const cidSnap = pcState.cascadeId;
+                    const fnameEl = card.querySelector(".agy-pc-msg-fname");
+                    const prevLbl = fnameEl ? fnameEl.textContent : "";
+                    if (fnameEl) fnameEl.textContent = t("Загрузка…", "Loading…");
+                    try {
+                      const res = await pcApi(entry, "POST", "/api/cascades/media", {
+                        cascadeId: cidSnap,
+                        stepIndex: mm.stepIndex,
+                        mediaIndex: mm.mediaIndex || 0
+                      });
+                      if (res && res.inlineData) {
+                        rawB64 = res.inlineData;
+                        pcLocalMedia.set(mKey, { mimeType: res.mimeType || mime, inlineData: rawB64, name: res.name || mName });
+                      }
+                    } catch (err) {
+                      showError(error, String((err && err.message) || err));
+                      return;
+                    } finally {
+                      if (fnameEl) fnameEl.textContent = prevLbl;
+                    }
+                  }
+                  if (!rawB64) {
+                    openPcFileViewer(mName || "file", mime, "", true, mm.size || 0);
+                    return;
+                  }
+                  const txt = b64ToUtf8(rawB64);
+                  const looksBinary = txt.slice(0, 2000).indexOf("\u0000") !== -1;
+                  openPcFileViewer(mName || "file", mime, txt, looksBinary, Math.round(rawB64.length * 0.75));
+                });
+                mGrid.append(card);
+              }
+            }
+            bubble.append(mGrid);
+          }
+          if (m.text) bubble.append(node("p", m.text));
+          row.append(bubble);
+          return row;
+        }
+        if (m.role === "error") {
+          const row = node("div", undefined, "agy-pc-row agy-pc-row-agent");
+          const card = node("div", undefined, "agy-pc-msg-error");
+          const head = node("div", undefined, "agy-pc-msg-error-head");
+          head.append(node("span", "⚠"), node("strong", t("Ошибка на ПК", "PC error")));
+          card.append(head, node("p", m.text));
+          const details = [m.errorCode && `Code: ${m.errorCode}`, m.shortError, m.fullError]
+            .filter((value, index, values) => value && values.indexOf(value) === index);
+          if (details.length) card.append(node("pre", details.join("\n")));
+          const fullCopy = [m.text, ...details].filter(Boolean).join("\n");
+          card.append(makeMsgActions(fullCopy, lastUserText));
+          row.append(card);
+          return row;
+        }
+        if (m.role === "tool") {
+          const chip = node("div", undefined, "agy-pc-tool");
+          const stLow = String(m.status || "").toLowerCase();
+          const isRun = stLow.includes("run") || stLow.includes("pend") || stLow.includes("progress");
+          const isErr = stLow.includes("err") || stLow.includes("fail");
+          const tdot = node("span", undefined, "agy-pc-tool-dot" + (isRun ? " run" : (isErr ? " err" : " ok")));
+          chip.append(tdot, node("span", m.text, "agy-pc-tool-name"));
+          if (m.status) chip.append(node("span", m.status.replace("CORTEX_STEP_STATUS_", "").toLowerCase(), "agy-pc-tool-st"));
+          return chip;
+        }
+        const row = node("div", undefined, "agy-pc-row agy-pc-row-agent");
+        const bubble = node("div", undefined, "agy-pc-bubble agy-pc-bubble-agent");
+        const head = node("div", undefined, "agy-pc-agent-head");
+        head.append(node("span", "✦", "agy-pc-spark"), node("strong", t("Antigravity · ПК", "Antigravity · PC")));
+        bubble.append(head);
+        if (m.thinking) {
+          const det = document.createElement("details");
+          det.className = "agy-pc-think";
+          const tKey = String(pcState.cascadeId || "") + ":" + String(m.id || "");
+          if (pcOpenThinking.has(tKey)) det.open = true;
+          const sum = document.createElement("summary");
+          const durRaw = String(m.thinkingDuration || "").replace(/s$/i, "");
+          const durNum = parseFloat(durRaw);
+          const durLbl = Number.isFinite(durNum) && durNum > 0 ? " · " + (durNum >= 10 ? Math.round(durNum) : durNum.toFixed(1)) + t(" с", " s") : "";
+          const isStillThinking = !m.text && /run|progress|pend/i.test(String(m.status || ""));
+          sum.textContent = (isStillThinking ? t("Думает…", "Thinking…") : t("Размышления", "Thoughts")) + durLbl;
+          const tBody = node("div", undefined, "agy-pc-think-body");
+          tBody.textContent = String(m.thinking);
+          det.append(sum, tBody);
+          det.addEventListener("toggle", () => {
+            if (det.open) pcOpenThinking.add(tKey);
+            else pcOpenThinking.delete(tKey);
+          });
+          bubble.append(det);
+        }
+        if (m.text) {
+          const body = node("div", undefined, "agy-pc-md");
+          safeMessage(String(m.text || ""), body);
+          bubble.append(body, makeMsgActions(String(m.text || ""), lastUserText));
+        }
+        row.append(bubble);
+        return row;
+      }
+
       function drawMessages() {
         const atBottom = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 90;
-        conversation.replaceChildren();
-        if (!pcState.messages.length) {
-          const empty = node("div", undefined, "agy-pc-empty");
-          empty.append(
-            node("div", "🖥", "agy-pc-empty-icon"),
-            node("strong", pcState.cascadeId
-              ? t("В этом чате пока пусто", "No messages yet")
-              : t("Прямая связь с ПК", "Direct PC link")),
-            node("p", pcState.cascadeId
-              ? t("Напишите сообщение, чтобы продолжить диалог на ПК.", "Send a message to continue on your PC.")
-              : t("Опишите задачу — агент выполнит её в Antigravity Desktop на компьютере.", "Describe a task — the agent will run it in Antigravity Desktop on your PC."))
-          );
-          conversation.append(empty);
+        const cid = String(pcState.cascadeId || "");
+        if (feedCacheCid !== cid) {
+          feedCacheCid = cid;
+          feedNodeCache.clear();
+          feedShowingEmpty = false;
+          conversation.replaceChildren();
+        }
+        const renderable = (pcState.messages || []).filter(m => m && m.role !== "question" && m.role !== "confirm");
+        if (!renderable.length) {
+          if (!feedShowingEmpty) {
+            feedNodeCache.clear();
+            conversation.replaceChildren();
+            const empty = node("div", undefined, "agy-pc-empty");
+            empty.append(
+              node("div", "🖥", "agy-pc-empty-icon"),
+              node("strong", cid
+                ? t("В этом чате пока пусто", "No messages yet")
+                : t("Прямая связь с ПК", "Direct PC link")),
+              node("p", cid
+                ? t("Напишите сообщение, чтобы продолжить диалог на ПК.", "Send a message to continue on your PC.")
+                : t("Опишите задачу — агент выполнит её в Antigravity Desktop на компьютере.", "Describe a task — the agent will run it in Antigravity Desktop on your PC."))
+            );
+            conversation.append(empty);
+            feedShowingEmpty = true;
+          }
           return;
         }
+        if (feedShowingEmpty) {
+          conversation.replaceChildren();
+          feedShowingEmpty = false;
+        }
         let lastUserText = "";
-        const sendPromptText = async (promptText) => {
-          const text = String(promptText || "").trim();
-          if (!text || pcState.busy) return;
-          pcState.busy = true;
-          updateStatus();
-          try {
-            const res = await pcApi(entry, "POST", "/api/cascades/send", {
-              cascadeId: pcState.cascadeId || "",
-              text,
-              model: pcState.model || undefined,
-              thinking: pcState.thinking || undefined,
-              access: pcState.access || undefined
-            });
-            pcState.cascadeId = res.cascadeId || pcState.cascadeId;
-            saveLastPcSession();
-            pcState.running = true;
-            pcState.statusText = t("Выполняется на ПК…", "Running on PC…");
-            error.hidden = true;
-            await pollSteps();
-            loadPcHealthAndCascades();
-          } catch (e) {
-            showError(error, t("Ошибка отправки на ПК: ", "Send failed: ") + String(e && e.message || e));
-          } finally {
-            pcState.busy = false;
-            updateStatus();
+        let changed = false;
+        const desiredNodes = [];
+        const activeIds = new Set();
+        for (const m of renderable) {
+          if (m.role === "user") lastUserText = String(m.text || "");
+          const mid = String(m.id || "");
+          activeIds.add(mid);
+          const sig = feedItemSig(m, lastUserText);
+          let entryNode = feedNodeCache.get(mid);
+          if (!entryNode || entryNode.sig !== sig) {
+            const el = buildFeedItem(m, lastUserText);
+            entryNode = { sig, el };
+            feedNodeCache.set(mid, entryNode);
+            changed = true;
           }
-        };
-        const makeMsgActions = (textToCopy, retryPrompt) => {
-          const bar = node("div", undefined, "agy-pc-msg-actions");
-          const cpBtn = button("📋 " + t("Копировать", "Copy"), async () => {
-            const ok = await copyText(textToCopy);
-            const prev = cpBtn.textContent;
-            cpBtn.textContent = ok ? ("✓ " + t("Скопировано", "Copied")) : t("Ошибка", "Error");
-            setTimeout(() => { cpBtn.textContent = prev; }, 1400);
-          }, "agy-pc-msg-btn");
-          bar.append(cpBtn);
-          if (retryPrompt) {
-            const rtBtn = button("↻ " + t("Повторить", "Retry"), () => sendPromptText(retryPrompt), "agy-pc-msg-btn");
-            bar.append(rtBtn);
-          }
-          return bar;
-        };
-        for (const m of pcState.messages) {
-          if (m.role === "user") {
-            lastUserText = String(m.text || "");
-            const row = node("div", undefined, "agy-pc-row agy-pc-row-user");
-            const bubble = node("div", undefined, "agy-pc-bubble agy-pc-bubble-user");
-            bubble.append(node("p", m.text));
-            row.append(bubble);
-            conversation.append(row);
-          } else if (m.role === "error") {
-            const row = node("div", undefined, "agy-pc-row agy-pc-row-agent");
-            const card = node("div", undefined, "agy-pc-msg-error");
-            const head = node("div", undefined, "agy-pc-msg-error-head");
-            head.append(node("span", "⚠"), node("strong", t("Ошибка на ПК", "PC error")));
-            card.append(head, node("p", m.text));
-            const details = [m.errorCode && `Code: ${m.errorCode}`, m.shortError, m.fullError]
-              .filter((value, index, values) => value && values.indexOf(value) === index);
-            if (details.length) card.append(node("pre", details.join("\n")));
-            const fullCopy = [m.text, ...details].filter(Boolean).join("\n");
-            card.append(makeMsgActions(fullCopy, lastUserText));
-            row.append(card);
-            conversation.append(row);
-          } else if (m.role === "question") {
-            const card = node("div", undefined, "agy-pc-confirm");
-            const head = node("div", undefined, "agy-pc-confirm-head");
-            head.append(node("span", "❓"), node("strong", t("Вопрос агента", "Agent question")));
-            card.append(head);
-            const picks = [];
-            (m.questions || []).forEach((q, qi) => {
-              const box = node("div", undefined, "agy-pc-q");
-              box.append(node("p", q.question, "agy-pc-q-text"));
-              const st = { ids: new Set(), input: null };
-              picks[qi] = st;
-              for (const o of q.options || []) {
-                const b = node("button", o.text, "agy-pc-q-opt");
-                b.type = "button";
-                b.addEventListener("click", () => {
-                  if (q.multi) {
-                    if (st.ids.has(o.id)) st.ids.delete(o.id); else st.ids.add(o.id);
-                  } else { st.ids.clear(); st.ids.add(o.id); box.querySelectorAll(".agy-pc-q-opt").forEach(x => x.classList.remove("sel")); }
-                  b.classList.toggle("sel", st.ids.has(o.id));
-                });
-                box.append(b);
-              }
-              const inp = node("input", undefined, "agy-pc-q-input");
-              inp.type = "text";
-              inp.placeholder = t("Свой ответ…", "Your answer…");
-              st.input = inp;
-              box.append(inp);
-              card.append(box);
-            });
-            const actions = node("div", undefined, "agy-pc-confirm-actions");
-            const answer = async (ok) => {
-              actions.querySelectorAll("button").forEach(b => { b.disabled = true; });
-              try {
-                const responses = picks.map(p => ({ selectedOptionIds: [...p.ids], writeIn: p.input.value.trim() }));
-                await pcApi(entry, "POST", "/api/cascades/interact", { cascadeId: pcState.cascadeId, stepIndex: m.stepIndex, kind: m.kind, allow: ok, responses });
-                card.remove();
-                pollSteps();
-              } catch (e) {
-                actions.querySelectorAll("button").forEach(b => { b.disabled = false; });
-                showError(error, String((e && e.message) || e));
-              }
-            };
-            const okBtn = node("button", t("Ответить", "Answer"), "agy-pc-confirm-ok");
-            okBtn.type = "button";
-            okBtn.addEventListener("click", () => answer(true));
-            const noBtn = node("button", t("Пропустить", "Skip"), "agy-pc-confirm-no");
-            noBtn.type = "button";
-            noBtn.addEventListener("click", () => answer(false));
-            actions.append(okBtn, noBtn);
-            card.append(actions);
-            conversation.append(card);
-          } else if (m.role === "confirm") {
-            const card = node("div", undefined, "agy-pc-confirm");
-            const head = node("div", undefined, "agy-pc-confirm-head");
-            head.append(node("span", "🔐"), node("strong", t("Требуется подтверждение", "Confirmation required")));
-            card.append(head);
-            if (m.text) card.append(node("pre", m.text));
-            const actions = node("div", undefined, "agy-pc-confirm-actions");
-            const answer = async (allow) => {
-              actions.querySelectorAll("button").forEach(b => { b.disabled = true; });
-              try {
-                await pcApi(entry, "POST", "/api/cascades/interact", { cascadeId: pcState.cascadeId, stepIndex: m.stepIndex, kind: m.kind, allow });
-                card.remove();
-                pollSteps();
-              } catch (e) {
-                actions.querySelectorAll("button").forEach(b => { b.disabled = false; });
-                showError(error, String((e && e.message) || e));
-              }
-            };
-            const okBtn = node("button", t("Разрешить", "Allow"), "agy-pc-confirm-ok");
-            okBtn.type = "button";
-            okBtn.addEventListener("click", () => answer(true));
-            const noBtn = node("button", t("Отклонить", "Deny"), "agy-pc-confirm-no");
-            noBtn.type = "button";
-            noBtn.addEventListener("click", () => answer(false));
-            actions.append(okBtn, noBtn);
-            card.append(actions);
-            conversation.append(card);
-          } else if (m.role === "tool") {
-            const chip = node("div", undefined, "agy-pc-tool");
-            const stLow = String(m.status || "").toLowerCase();
-            const isRun = stLow.includes("run") || stLow.includes("pend") || stLow.includes("progress");
-            const isErr = stLow.includes("err") || stLow.includes("fail");
-            const tdot = node("span", undefined, "agy-pc-tool-dot" + (isRun ? " run" : (isErr ? " err" : " ok")));
-            chip.append(tdot, node("span", m.text, "agy-pc-tool-name"));
-            if (m.status) chip.append(node("span", m.status.replace("CORTEX_STEP_STATUS_", "").toLowerCase(), "agy-pc-tool-st"));
-            conversation.append(chip);
-          } else {
-            const row = node("div", undefined, "agy-pc-row agy-pc-row-agent");
-            const bubble = node("div", undefined, "agy-pc-bubble agy-pc-bubble-agent");
-            const head = node("div", undefined, "agy-pc-agent-head");
-            head.append(node("span", "✦", "agy-pc-spark"), node("strong", t("Antigravity · ПК", "Antigravity · PC")));
-            const body = node("div", undefined, "agy-pc-md");
-            safeMessage(String(m.text || ""), body);
-            bubble.append(head, body, makeMsgActions(String(m.text || ""), lastUserText));
-            row.append(bubble);
-            conversation.append(row);
+          desiredNodes.push(entryNode.el);
+        }
+        for (const k of feedNodeCache.keys()) {
+          if (!activeIds.has(k)) {
+            feedNodeCache.delete(k);
+            changed = true;
           }
         }
-        if (atBottom) conversation.scrollTop = conversation.scrollHeight;
+        for (let i = 0; i < desiredNodes.length; i++) {
+          const want = desiredNodes[i];
+          const cur = conversation.children[i];
+          if (cur !== want) {
+            conversation.insertBefore(want, cur || null);
+            changed = true;
+          }
+        }
+        while (conversation.children.length > desiredNodes.length) {
+          conversation.removeChild(conversation.lastElementChild);
+          changed = true;
+        }
+        if (changed && atBottom) {
+          conversation.scrollTop = conversation.scrollHeight;
+        }
       }
 
       // Sleek 2-row composer matching the main Leostryx chat (attachments/autocomplete, input on top, + / model / thinking / access / mic / send on bottom)
@@ -1820,9 +2365,32 @@
       input.maxLength = 10000;
       input.placeholder = t("Спросите что-нибудь; @ — упомянуть, / — действ…", "Ask anything; @ to mention, / for commands…");
       input.value = pcState.draft || "";
-      const autoResize = () => {
+      let lastInputH = 38;
+      let resizeTimer = 0;
+      let prevLen = (input.value || "").length;
+      let lastTypedAt = 0;
+      const autoResize = (mayShrink = true) => {
+        if (!input.value) {
+          if (lastInputH !== 38) { lastInputH = 38; input.style.height = "38px"; }
+          return;
+        }
+        if (!mayShrink) {
+          // Grow without resetting height="auto" — zero layout reflow while still on the same line
+          const sh = input.scrollHeight;
+          if (sh > lastInputH + 2) {
+            const nextH = Math.min(140, Math.max(38, sh));
+            if (nextH !== lastInputH) { lastInputH = nextH; input.style.height = nextH + "px"; }
+          }
+          return;
+        }
         input.style.height = "auto";
-        input.style.height = Math.min(140, Math.max(38, input.scrollHeight)) + "px";
+        const nextH = Math.min(140, Math.max(38, input.scrollHeight));
+        if (nextH !== lastInputH) { lastInputH = nextH; input.style.height = nextH + "px"; }
+      };
+      const scheduleAutoResize = (mayShrink) => {
+        if (!mayShrink && input.value.length < 30 && !input.value.includes("\n")) return;
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { resizeTimer = 0; autoResize(mayShrink); }, mayShrink ? 120 : 60);
       };
 
       // Autocomplete popup for "/" commands and "@" mentions
@@ -1843,7 +2411,10 @@
         ["@terminal ", t("Вывод последнего терминала", "Recent terminal output")]
       ];
       let acMatch = null;
-      const hideAc = () => { acPopup.hidden = true; acMatch = null; };
+      const hideAc = () => {
+        if (!acPopup.hidden) acPopup.hidden = true;
+        acMatch = null;
+      };
       const applyAc = (insertText) => {
         if (!acMatch) return;
         const val = input.value;
@@ -1954,7 +2525,18 @@
       const modelBtnCaret = node("span", "▾", "agy-pc-caret");
       modelBtn.append(modelBtnIcon, modelBtnText, modelBtnCaret);
 
-      const levelRu = (lv) => ({ Low: t("Низк.", "Low"), Medium: t("Сред.", "Med"), High: t("Высок.", "High"), XHigh: "XHigh" }[lv] || lv);
+      const levelRu = (lv) => ({ Low: t("Низк.", "Low"), Medium: t("Сред.", "Med"), High: t("Высок.", "High"), XHigh: "XHigh", auto: t("Авто", "Auto"), low: t("Низк.", "Low"), medium: t("Сред.", "Med"), high: t("Высок.", "High"), xhigh: "XHigh" }[lv] || lv);
+      const findModelById = (id) => {
+        if (!id) return null;
+        return (pcState.models || []).find(m => m && m.id === id) || null;
+      };
+      const shortModelLabel = (raw) => {
+        const s = String(raw || "").trim();
+        const match = s.match(/^(.+?)\s*\((Low|Medium|High|XHigh|Auto)\)\s*$/i);
+        if (!match) return s;
+        const lv = (match[2][0].toUpperCase() + match[2].slice(1).toLowerCase()).replace("Xhigh", "XHigh");
+        return match[1].trim() + " " + levelRu(lv);
+      };
 
       const updateModelBtn = () => {
         const info = findActiveModelInfo();
@@ -1962,13 +2544,24 @@
           modelBtnIcon.textContent = info.group.icon;
           modelBtnIcon.classList.toggle("is-claude", info.group.isClaude);
           modelBtnIcon.classList.toggle("is-gemini", info.group.isGemini);
-          const lv = info.variant.level ? " " + levelRu(info.variant.level) : "";
+          let lv = info.variant.level ? " " + levelRu(info.variant.level) : "";
+          if (!lv && pcState.thinking && pcState.thinking !== "auto") {
+            lv = " " + levelRu(pcState.thinking);
+          }
           modelBtnText.textContent = info.group.base + lv;
         } else {
           modelBtnIcon.textContent = "✦";
           modelBtnIcon.classList.remove("is-claude");
           modelBtnIcon.classList.add("is-gemini");
-          modelBtnText.textContent = pcState.model ? pcState.model.replace(/^MODEL_/, "") : t("Авто (ПК)", "Auto (PC)");
+          if (pcState.model) {
+            const extra = (pcState.thinking && pcState.thinking !== "auto") ? (" " + levelRu(pcState.thinking)) : "";
+            modelBtnText.textContent = pcState.model.replace(/^MODEL_/, "") + extra;
+          } else {
+            const defItem = findModelById(pcState.defaultModel);
+            const defTxt = defItem ? shortModelLabel(defItem.label || defItem.id) : "";
+            const thTxt = (pcState.thinking && pcState.thinking !== "auto") ? (" · " + levelRu(pcState.thinking)) : "";
+            modelBtnText.textContent = defTxt ? (t("Авто · ", "Auto · ") + defTxt + thTxt) : (t("Авто (ПК)", "Auto (PC)") + thTxt);
+          }
         }
       };
       const fillModels = () => { updateModelBtn(); };
@@ -1987,6 +2580,7 @@
             const md = await pcApi(entry, "GET", "/api/models");
             if (md && Array.isArray(md.models)) {
               pcState.models = md.models;
+              if (typeof md.defaultModel === "string") pcState.defaultModel = md.defaultModel;
               updateModelBtn();
               host.replaceChildren();
               buildModelSheet(host);
@@ -1997,16 +2591,19 @@
         host.append(head);
 
         const list = node("div", undefined, "agy-pc-sheet-list");
-        // Auto (PC) row
+        // Auto (PC) row with defaultModel hint
+        const defItem = findModelById(pcState.defaultModel);
+        const autoLabel = defItem
+          ? (t("Авто (ПК) · ", "Auto (PC) · ") + shortModelLabel(defItem.label || defItem.id))
+          : t("Авто (ПК)", "Auto (PC)");
         const autoRow = node("button", undefined, "agy-pc-mrow" + (!pcState.model ? " is-active" : ""));
         autoRow.type = "button";
         const autoLeft = node("div", undefined, "agy-pc-mrow-left");
-        autoLeft.append(node("span", "✦", "agy-pc-spark-ic is-gemini"), node("span", t("Авто (ПК)", "Auto (PC)"), "agy-pc-mrow-name"));
+        autoLeft.append(node("span", "✦", "agy-pc-spark-ic is-gemini"), node("span", autoLabel, "agy-pc-mrow-name"));
         autoRow.append(autoLeft);
         if (!pcState.model) autoRow.append(node("span", "✓", "agy-pc-check"));
         autoRow.addEventListener("click", () => {
           pcState.model = "";
-          pcState.thinking = "auto";
           saveLastPcSession();
           updateModelBtn();
           closeSheet();
@@ -2025,7 +2622,10 @@
             const pref = g.variants.find(x => x.level === "Medium") || g.variants.find(x => x.level === "High") || g.variants[0];
             if (pref) {
               pcState.model = pref.id;
-              pcState.thinking = pref.level ? pref.level.toLowerCase().replace("xhigh", "high") : (pcState.thinking || "auto");
+              if (pref.level) {
+                const lvLow = pref.level.toLowerCase();
+                pcState.thinking = (lvLow === "xhigh") ? "xhigh" : lvLow;
+              }
               saveLastPcSession();
               updateModelBtn();
               closeSheet();
@@ -2033,32 +2633,29 @@
           });
           row.append(left);
           if (activeVar) row.append(node("span", "✓", "agy-pc-check"));
-          if (g.variants.length > 1 || (g.variants[0] && g.variants[0].level)) {
-            const curVar = activeVar || g.variants.find(x => x.level === "Medium") || g.variants[0];
-            const lvlBtn = node("button", (curVar.level || "Auto") + " ▾", "agy-pc-level-pill");
-            lvlBtn.type = "button";
-            lvlBtn.addEventListener("click", (ev) => {
-              ev.stopPropagation();
-              const existing = row.querySelector(".agy-pc-level-strip");
-              if (existing) { existing.remove(); return; }
-              host.querySelectorAll(".agy-pc-level-strip").forEach(el => el.remove());
-              const strip = node("div", undefined, "agy-pc-level-strip");
-              for (const v of g.variants) {
-                const b = node("button", v.level || "Auto", "agy-pc-lv-opt" + (v.id === pcState.model ? " is-active" : ""));
-                b.type = "button";
-                b.addEventListener("click", (e2) => {
-                  e2.stopPropagation();
-                  pcState.model = v.id;
-                  pcState.thinking = v.level ? v.level.toLowerCase().replace("xhigh", "high") : "auto";
-                  saveLastPcSession();
-                  updateModelBtn();
-                  closeSheet();
-                });
-                strip.append(b);
-              }
-              row.append(strip);
-            });
-            row.append(lvlBtn);
+          if (g.variants.length > 1) {
+            const inlineLevels = node("div", undefined, "agy-pc-inline-levels");
+            for (const v of g.variants) {
+              const shortLv = v.level === "Medium" ? "Med" : (v.level === "XHigh" ? "XH" : (v.level || "Auto"));
+              const b = node("button", shortLv, "agy-pc-lv-opt" + (v.id === pcState.model ? " is-active" : ""));
+              b.type = "button";
+              b.title = v.label || v.level || v.id;
+              b.addEventListener("click", (e2) => {
+                e2.stopPropagation();
+                pcState.model = v.id;
+                if (v.level) {
+                  const lvLow = v.level.toLowerCase();
+                  pcState.thinking = (lvLow === "xhigh") ? "xhigh" : lvLow;
+                }
+                saveLastPcSession();
+                updateModelBtn();
+                closeSheet();
+              });
+              inlineLevels.append(b);
+            }
+            row.append(inlineLevels);
+          } else if (g.variants[0] && g.variants[0].level) {
+            row.append(node("span", g.variants[0].level, "agy-pc-level-pill"));
           }
           list.append(row);
         }
@@ -2067,6 +2664,31 @@
         if (!groups.length) {
           host.append(node("div", t("Список моделей с ПК пока пуст — нажмите ↻ или выберите «Авто (ПК)».", "No models loaded from PC yet — tap ↻ or keep Auto (PC)."), "agy-pc-sheet-empty"));
         }
+
+        // Explicit thinking selector strip (for Auto (PC) and models without level suffix like Orchestrator)
+        const thinkBar = node("div", undefined, "agy-pc-thinkbar");
+        thinkBar.append(node("span", t("Мышление", "Thinking"), "agy-pc-thinkbar-lbl"));
+        const thinkOpts = node("div", undefined, "agy-pc-thinkbar-opts");
+        for (const [val, lbl] of [
+          ["auto", t("Авто", "Auto")],
+          ["low", "Low"],
+          ["medium", "Medium"],
+          ["high", "High"]
+        ]) {
+          const isCur = (pcState.thinking || "auto") === val || (val === "high" && pcState.thinking === "xhigh");
+          const b = node("button", lbl, "agy-pc-lv-opt" + (isCur ? " is-active" : ""));
+          b.type = "button";
+          b.addEventListener("click", () => {
+            pcState.thinking = val;
+            saveLastPcSession();
+            updateModelBtn();
+            thinkOpts.querySelectorAll("button").forEach(el => el.classList.remove("is-active"));
+            b.classList.add("is-active");
+          });
+          thinkOpts.append(b);
+        }
+        thinkBar.append(thinkOpts);
+        host.append(thinkBar);
       };
 
       modelBtn.addEventListener("click", () => openSheet("model", modelBtn, buildModelSheet));
@@ -2156,13 +2778,17 @@
         ["auto", "🛡", t("С помощью агента", "Agent-assisted"), t("Баланс: автовыполнение безопасных шагов", "Balanced auto execution"), t("Авто", "Auto"), "AUTO"],
         ["turbo", "⚡", t("Турборежим", "Turbo mode"), t("Выполнять команды терминала без подтверждения", "Run commands without asking"), t("Не спрашивать", "Always proceed"), "EAGER"]
       ];
-      const accessBtn = node("button", undefined, "agy-pc-tool-btn agy-pc-icon-ctl");
+      const accessBtn = node("button", undefined, "agy-pc-tool-btn agy-pc-icon-ctl agy-pc-access-btn");
       accessBtn.type = "button";
-      accessBtn.title = t("Профиль безопасности", "Security profile");
-      accessBtn.setAttribute("aria-label", t("Профиль безопасности", "Security profile"));
       const updateAccessBtn = () => {
-        accessBtn.replaceChildren(pcIcon(pcState.access === "turbo" ? "bolt" : "shield", 18));
-        accessBtn.classList.toggle("is-turbo", pcState.access === "turbo");
+        const mode = pcState.access || "ask";
+        accessBtn.replaceChildren(pcIcon(mode === "turbo" ? "bolt" : "shield", 17));
+        accessBtn.classList.toggle("is-turbo", mode === "turbo");
+        accessBtn.classList.toggle("is-auto", mode === "auto");
+        accessBtn.classList.toggle("is-ask", mode === "ask");
+        const modeLbl = mode === "turbo" ? t("Турбо", "Turbo") : (mode === "auto" ? t("Авто", "Auto") : t("Спрашивать", "Ask"));
+        accessBtn.title = t("Профиль безопасности: ", "Security profile: ") + modeLbl;
+        accessBtn.setAttribute("aria-label", accessBtn.title);
       };
       updateAccessBtn();
       accessBtn.addEventListener("click", () => openSheet("access", accessBtn, (host) => {
@@ -2202,7 +2828,7 @@
       }));
 
       const sendBtn = node("button", undefined, "agy-pc-send");
-      sendBtn.type = "submit";
+      sendBtn.type = "button";
       sendBtn.append(pcIcon("send", 18));
       sendBtn.title = t("Отправить", "Send");
       sendBtn.setAttribute("aria-label", t("Отправить", "Send"));
@@ -2229,36 +2855,47 @@
         attachRow.replaceChildren();
         attachRow.hidden = !pcState.attachments.length;
         pcState.attachments.forEach((a, i) => {
-          const chip = node("span", undefined, "agy-pc-attach-chip" + (a.image ? " is-img" : ""));
+          const tile = node("div", undefined, "agy-pc-attach-tile" + (a.image ? " is-img" : " is-file"));
+          tile.title = a.name || "file";
           if (a.image && a.b64) {
             const thumb = document.createElement("img");
             thumb.src = "data:" + (a.mime || "image/png") + ";base64," + a.b64;
             thumb.alt = a.name || "image";
             thumb.className = "agy-pc-attach-thumb";
-            chip.append(thumb);
+            tile.append(thumb);
+          } else {
+            const extMatch = /\.([a-z0-9]{1,5})$/i.exec(a.name || "");
+            const badge = node("span", extMatch ? extMatch[1].toUpperCase() : "FILE", "agy-pc-attach-ext");
+            const fname = node("span", a.name || "file", "agy-pc-attach-name");
+            tile.append(badge, fname);
           }
-          chip.append(node("span", (a.image ? "" : "📄 ") + (a.name || "image")));
-          const x = node("button", "✕");
+          const x = node("button", "✕", "agy-pc-attach-rm");
           x.type = "button";
+          x.title = t("Убрать вложение", "Remove attachment");
+          x.setAttribute("aria-label", t("Убрать вложение", "Remove attachment"));
           x.addEventListener("click", () => { pcState.attachments.splice(i, 1); drawAttach(); updateStatus(); });
-          chip.append(x);
-          attachRow.append(chip);
+          tile.append(x);
+          attachRow.append(tile);
         });
       };
       drawAttach();
       const addFiles = async (files) => {
+        const TEXT_EXT = /\.(txt|md|json|py|js|mjs|cjs|ts|tsx|jsx|java|kt|kts|xml|yml|yaml|csv|log|sh|bash|html|htm|css|scss|c|cc|cpp|h|hpp|go|rs|sql|ini|conf|cfg|toml|gradle|properties|env|diff|patch|svg)$/i;
         for (const f of Array.from(files || [])) {
-          if (f.size > 8 * 1024 * 1024) { showError(error, t("Файл больше 8 МБ: ", "File over 8 MB: ") + f.name); continue; }
-          if ((f.type || "").startsWith("image/")) {
-            const b64 = await new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.readAsDataURL(f); });
-            pcState.attachments.push({ image: true, name: f.name || "image.png", mime: f.type || "image/png", b64 });
-          } else {
+          if (f.size > 10 * 1024 * 1024) { showError(error, t("Файл больше 10 МБ: ", "File over 10 MB: ") + f.name); continue; }
+          const mime = String(f.type || "").toLowerCase();
+          const name = f.name || "file";
+          if (mime.startsWith("image/")) {
+            const compressed = await compressImageFile(f);
+            if (compressed.b64) {
+              pcState.attachments.push({ kind: "media", image: true, name, mime: compressed.mime, b64: compressed.b64 });
+            }
+          } else if (mime.startsWith("text/") || mime === "application/json" || mime === "application/xml" || TEXT_EXT.test(name)) {
             const txt = await f.text();
-            const cur = input.value ? input.value + "\n\n" : "";
-            input.value = cur + "`" + f.name + "`:\n```\n" + txt.slice(0, 60000) + "\n```\n";
-            pcState.draft = input.value;
-            pcState.attachments.push({ image: false, name: f.name });
-            autoResize();
+            pcState.attachments.push({ kind: "text", image: false, name, mime: mime || "text/plain", text: txt.slice(0, 120000) });
+          } else {
+            const b64 = await new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.readAsDataURL(f); });
+            pcState.attachments.push({ kind: "media", image: false, name, mime: mime || "application/octet-stream", b64 });
           }
         }
         drawAttach();
@@ -2267,7 +2904,6 @@
       const fileInput = document.createElement("input");
       fileInput.type = "file";
       fileInput.multiple = true;
-      fileInput.accept = "image/*,text/*,.md,.json,.py,.js,.ts,.java,.kt,.xml,.yml,.yaml,.csv,.log,.sh,.html,.css";
       fileInput.hidden = true;
       fileInput.addEventListener("change", async () => {
         await addFiles(fileInput.files);
@@ -2393,31 +3029,82 @@
       toolbar.append(leftTools, rightTools);
       composer.append(sheet, acPopup, attachRow, dictStatus, input, toolbar, fileInput);
 
-      function updateStatus() {
-        const txt = pcState.statusText || t("Мост ПК", "PC Bridge");
-        statusLabel.textContent = txt;
-        const low = txt.toLowerCase();
-        dot.classList.remove("ok", "run", "err");
-        if (pcState.running || low.includes("выполняет") || low.includes("running")) dot.classList.add("run");
-        else if (low.includes("нет связи") || low.includes("unreachable") || low.includes("не запущен") || low.includes("not running") || low.includes("устарел") || low.includes("expired")) dot.classList.add("err");
-        else if (low.includes("онлайн") || low.includes("online") || low.includes("подключ") || low.includes("connected") || low.includes("найден") || low.includes("ready")) dot.classList.add("ok");
-        stopBtn.hidden = !pcState.running;
-        sendBtn.hidden = pcState.running;
-        const hasImgs = pcState.attachments.some(a => a.image && a.b64);
-        sendBtn.disabled = pcState.busy || (!input.value.trim() && !hasImgs);
+      let lastStatusText = null;
+      let lastDotCls = null;
+      let lastRunning = null;
+      let lastSendDisabled = null;
+
+      function updateSendReady() {
+        const hasAttach = pcState.attachments.length > 0;
+        const shouldDisable = pcState.busy || (!input.value.trim() && !hasAttach);
+        if (shouldDisable === lastSendDisabled) return;
+        lastSendDisabled = shouldDisable;
+        sendBtn.disabled = shouldDisable;
+        if (shouldDisable) sendBtn.setAttribute("disabled", "");
+        else sendBtn.removeAttribute("disabled");
+        sendBtn.classList.toggle("is-ready", !shouldDisable);
       }
 
-      async function pollSteps() {
+      function updateStatus() {
+        const txt = pcState.statusText || t("Мост ПК", "PC Bridge");
+        if (txt !== lastStatusText) {
+          lastStatusText = txt;
+          statusLabel.textContent = txt;
+        }
+        const low = txt.toLowerCase();
+        let nextDot = "";
+        if (pcState.running || low.includes("выполняет") || low.includes("running")) nextDot = "run";
+        else if (low.includes("нет связи") || low.includes("unreachable") || low.includes("не запущен") || low.includes("not running") || low.includes("устарел") || low.includes("expired")) nextDot = "err";
+        else if (low.includes("онлайн") || low.includes("online") || low.includes("подключ") || low.includes("connected") || low.includes("найден") || low.includes("ready")) nextDot = "ok";
+        if (nextDot !== lastDotCls) {
+          lastDotCls = nextDot;
+          dot.classList.remove("ok", "run", "err");
+          if (nextDot) dot.classList.add(nextDot);
+        }
+        if (pcState.running !== lastRunning) {
+          lastRunning = pcState.running;
+          stopBtn.hidden = !pcState.running;
+          sendBtn.hidden = pcState.running;
+        }
+        updateSendReady();
+      }
+
+      async function pollSteps(force) {
         if (!activePc || activePc !== entry || !pcState.cascadeId || !root.isConnected) return;
+        if (!force && (pcState.busy || pcTermInFlight > 0)) return;
         try {
-          const data = await pcApi(entry, "POST", "/api/cascades/steps", { cascadeId: pcState.cascadeId });
-          if (activePc !== entry || !root.isConnected) return;
-          pcState.messages = Array.isArray(data.messages) ? data.messages : [];
+          const cidSnap = pcState.cascadeId;
+          const prevRev = force ? "" : (pcLastRev.get(cidSnap) || "");
+          const data = await pcApi(entry, "POST", "/api/cascades/steps", prevRev ? { cascadeId: cidSnap, rev: prevRev } : { cascadeId: cidSnap });
+          if (activePc !== entry || !root.isConnected || pcState.cascadeId !== cidSnap) return;
+          if (data && data.unchanged) {
+            pcState.running = !!data.running;
+            pcState.statusText = pcState.running
+              ? t("Выполняется на ПК…", "Running on PC…")
+              : t("Онлайн · ПК", "Online · PC");
+            error.hidden = true;
+            updateStatus();
+            return;
+          }
+          if (data && data.rev) pcLastRev.set(cidSnap, String(data.rev));
+          const fresh = Array.isArray(data.messages) ? data.messages : [];
+          // Re-attach locally cached previews for media whose inlineData was omitted by the bridge to keep steps compact.
+          for (const msg of fresh) {
+            if (msg && msg.role === "user" && Array.isArray(msg.media) && msg.media.some(x => x && !x.inlineData)) {
+              const key = String(pcState.cascadeId || "") + "\n" + String(msg.text || "").trim().slice(0, 120);
+              const cached = pcLocalMedia.get(key);
+              if (cached && cached.length) {
+                msg.media = msg.media.map((x, idx) => (x && !x.inlineData && cached[idx]) ? { ...x, inlineData: cached[idx].inlineData || "", name: x.name || cached[idx].name || "" } : x);
+              }
+            }
+          }
+          pcState.messages = fresh;
           pcState.running = !!data.running;
           pcState.statusText = pcState.running
             ? t("Выполняется на ПК…", "Running on PC…")
             : t("Онлайн · ПК", "Online · PC");
           error.hidden = true;
+          drawInteractDock();
           drawMessages();
           updateStatus();
         } catch (e) {
@@ -2440,6 +3127,7 @@
             const md = await pcApi(entry, "GET", "/api/models");
             if (md && Array.isArray(md.models)) {
               pcState.models = md.models;
+              if (typeof md.defaultModel === "string") pcState.defaultModel = md.defaultModel;
               fillModels();
             }
           } catch {}
@@ -2472,33 +3160,49 @@
         }
       }
 
-      input.addEventListener("input", () => {
-        pcState.draft = input.value;
-        autoResize();
-        updateAc();
-        updateStatus();
+      input.addEventListener("input", (ev) => {
+        lastTypedAt = Date.now();
+        const val = input.value;
+        const shrank = val.length < prevLen;
+        prevLen = val.length;
+        pcState.draft = val;
+        updateSendReady();
+        if (ev && ev.isComposing) return;
+        scheduleAutoResize(shrank);
+        if (val.includes("/") || val.includes("@")) updateAc();
+        else if (!acPopup.hidden) hideAc();
       });
       input.addEventListener("click", updateAc);
       input.addEventListener("blur", () => { setTimeout(hideAc, 120); });
-      input.addEventListener("keydown", ev => {
-        if (ev.key === "Escape" && !acPopup.hidden) {
-          ev.preventDefault();
-          hideAc();
-          return;
-        }
-        if (ev.key === "Enter" && !ev.shiftKey) {
-          ev.preventDefault();
-          hideAc();
-          composer.requestSubmit ? composer.requestSubmit() : composer.dispatchEvent(new Event("submit", { cancelable: true }));
-        }
-      });
-      composer.addEventListener("submit", async ev => {
-        ev.preventDefault();
+      const doSend = async () => {
         hideAc();
-        const text = input.value.trim();
-        const images = pcImagesPayload();
-        if ((!text && !images) || pcState.busy) return;
+        const rawText = input.value.trim();
+        const attachText = pcTextAttachmentsSuffix();
+        const text = [rawText, attachText].filter(Boolean).join("\n\n");
+        const media = pcImagesPayload();
+        if ((!text && !media) || pcState.busy) return;
+        const prevAttachments = pcState.attachments.slice();
+        const optMedia = prevAttachments.map(a => ({
+          mimeType: a.mime || (a.image ? "image/png" : "application/octet-stream"),
+          inlineData: a.b64 || "",
+          text: a.text || "",
+          name: a.name || ""
+        }));
+        const optMsg = { id: "opt_" + Date.now(), role: "user", text: rawText, media: optMedia.length ? optMedia : undefined, status: "SENDING" };
+        if (optMedia.length) {
+          const cacheKey = String(pcState.cascadeId || "") + "\n" + rawText.slice(0, 120);
+          pcLocalMedia.set(cacheKey, optMedia);
+        }
+        pcState.messages = [...(pcState.messages || []), optMsg];
+        pcState.draft = "";
+        pcState.attachments = [];
+        drawAttach();
+        input.value = "";
+        autoResize();
+        try { drawMessages(); } catch {}
         pcState.busy = true;
+        pcState.running = true;
+        pcState.statusText = t("Отправка на ПК…", "Sending to PC…");
         updateStatus();
         try {
           const res = await pcApi(entry, "POST", "/api/cascades/send", {
@@ -2507,33 +3211,58 @@
             model: pcState.model || undefined,
             thinking: pcState.thinking || undefined,
             access: pcState.access || undefined,
-            images
+            media
+          }, (idx, total) => {
+            pcState.statusText = t("Отправка ", "Sending ") + idx + "/" + total + "…";
+            updateStatus();
           });
           pcState.cascadeId = res.cascadeId || pcState.cascadeId;
-          pcState.draft = "";
-          pcState.attachments = [];
-          drawAttach();
-          input.value = "";
-          autoResize();
-          pcState.running = true;
+          if (optMedia.length && pcState.cascadeId) {
+            pcLocalMedia.set(String(pcState.cascadeId) + "\n" + rawText.slice(0, 120), optMedia);
+          }
           pcState.showList = false;
           syncChatView();
           pcState.statusText = t("Выполняется на ПК…", "Running on PC…");
           error.hidden = true;
-          await pollSteps();
+          await pollSteps(true);
           loadPcHealthAndCascades();
         } catch (e) {
+          pcState.messages = (pcState.messages || []).filter(m => m.id !== optMsg.id);
+          pcState.attachments = prevAttachments;
+          input.value = rawText;
+          pcState.draft = rawText;
+          pcState.running = false;
+          drawAttach();
+          autoResize();
+          try { drawMessages(); } catch {}
           showError(error, t("Ошибка отправки на ПК: ", "Send failed: ") + String(e && e.message || e));
         } finally {
           pcState.busy = false;
           updateStatus();
         }
+      };
+      sendBtn.addEventListener("click", (ev) => { ev.preventDefault(); doSend(); });
+      input.addEventListener("keydown", ev => {
+        if (ev.key === "Escape" && !acPopup.hidden) {
+          ev.preventDefault();
+          hideAc();
+          return;
+        }
+        if (ev.key === "Enter" && !ev.shiftKey) {
+          ev.preventDefault();
+          doSend();
+        }
+      });
+      composer.addEventListener("submit", ev => {
+        ev.preventDefault();
+        doSend();
       });
 
-      wrap.append(topBar, pickerBar, chatListPane, conversation, error, rescanBtn, composer);
+      wrap.append(topBar, pickerBar, chatListPane, conversation, error, rescanBtn, interactDock, composer);
       root.append(wrap);
       root.classList.add("agy-rc-demo", "agy-pc-active");
       syncChatView();
+      drawInteractDock();
       drawMessages();
       autoResize();
       updateStatus();
@@ -2541,10 +3270,13 @@
 
       // Smoothly lift/lower the composer with the soft keyboard via visualViewport.
       const vv = window.visualViewport;
+      let lastKbInset = -1;
       const syncKeyboard = () => {
         if (!wrap.isConnected || !vv) return;
         const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
         const activeKb = inset > 80 ? inset : 0;
+        if (activeKb === lastKbInset) return;
+        lastKbInset = activeKb;
         wrap.style.paddingBottom = activeKb ? (activeKb + "px") : "0px";
         if (activeKb) {
           requestAnimationFrame(() => { conversation.scrollTop = conversation.scrollHeight; });
@@ -2556,10 +3288,12 @@
       }
 
       clearInterval(pcPollTimer);
+      let idleTick = 0;
       pcPollTimer = setInterval(() => {
         if (!root.isConnected || page !== "pcChat") {
           clearInterval(pcPollTimer);
           pcPollTimer = 0;
+          if (resizeTimer) { clearTimeout(resizeTimer); resizeTimer = 0; }
           if (vv) {
             vv.removeEventListener("resize", syncKeyboard);
             vv.removeEventListener("scroll", syncKeyboard);
@@ -2567,7 +3301,16 @@
           document.removeEventListener("pointerdown", onDocDown, true);
           return;
         }
-        if (pcState.cascadeId) pollSteps();
+        if (!pcState.cascadeId) return;
+        // Skip polling while the user is actively typing so WebView/Gboard stays smooth.
+        if (Date.now() - lastTypedAt < 1200) return;
+        if (!pcState.running) {
+          idleTick = (idleTick + 1) % 3;
+          if (idleTick !== 0) return; // Poll every ~4.5s when idle instead of 1.5s
+        } else {
+          idleTick = 0;
+        }
+        pollSteps();
       }, 1500);
     }
 

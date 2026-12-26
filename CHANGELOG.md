@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.3.0)
-# Changelog — Leostryx (3.3.0)
+# Список изменений — Leostryx (3.3.1)
+# Changelog — Leostryx (3.3.1)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,90 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.3.1 — 2026-12-26 (build 3301: `LeostryxBridge.exe` для Windows, ускорение чата и клавиатуры WebView, фото/документы/размышления, модели/мышление, локальные разрешения и фикс `AgyResponses`)
+
+<!-- RU -->
+### Добавлено
+- **Настольное приложение `LeostryxBridge.exe` для Windows** (заменяет консольный zip-архив моста в релизе): единый исполняемый файл без установки Python, системный трей с индикатором статуса, компактное тёмное окно `760×510` с чётким QR-кодом, single-instance mutex, автозапуск с Windows, кнопка правила Брандмауэра (UAC) и 3 режима подключения (`Wi-Fi`, `Tailscale`, `HTTPS (4G)` через Cloudflare Tunnel с HTTP/2 и поддержкой Named Tunnel). Скриншот (`assets/screenshots/leostryx-bridge.jpg`) и полное описание добавлены в `tools/pc_bridge/README.md` и `README.md`.
+- **Полноценная работа с фото и документами в удалённом чате (`agy_remote_control.js`, `agy_remote_control.css`, `leostryx_pc_bridge.py`):**
+  - квадратные плитки вложений `68×68 px` с кнопкой открепления `✕` по нижнему краю;
+  - сжатие крупных фото с камеры на устройстве (`1280 px`, JPEG `0.78`) с живым прогрессом отправки;
+  - ленивая загрузка фотографий из истории через `POST /api/cascades/media` и полноэкранный Lightbox;
+  - встроенный просмотрщик текстовых документов/кода (кнопка «Копировать» и «✕») прямо в чате;
+  - оптимистичный мгновенный вывод текста и вложений в пузырьке пользователя при отправке.
+- **Размышления агента и интерактивная панель вопросов:**
+  - разворачиваемый блок **«Размышления»** (`rawThinking` / `thinking` + `thinkingDuration`) с сохранением открытого состояния (`pcOpenThinking`);
+  - закреплённая над композером панель `interactDock` для `askQuestion` (нумерованные варианты, множественный выбор, пагинация `‹ 1 / N ›`, поле «Свой ответ…», сохранение черновика `pcInteractDrafts`).
+- **Модели, мышление и локальные разрешения (`agy_remote_control.js`, `agy_remote_control.css`):**
+  - отображение `defaultModel` в режиме «Авто (ПК)» на кнопке модели и в списке;
+  - компактные кнопки уровней (`Low / Med / High / XH`) прямо в строках сгруппированных моделей и отдельная полоса **«Мышление»** (`Авто | Low | Medium | High`) внизу поповера;
+  - наглядное состояние профиля безопасности на кнопке щита (`Спрашивать` / `Авто` / `Турбо`) и 4 кнопки области разрешения в карточке `confirm`: **Отклонить** (`once`), **Разрешить 1 раз** (`once`), **Для чата** (`conversation`), **Всегда** (`always`).
+
+### Исправлено
+- **Задержка сети и отклика в `agy_remote_control.js`:**
+  - прямой `fetch()` теперь используется для всех эндпоинтов по `https://` или после успешной проверки `pcDirectFetchState === "ok"` (с сохранением fallback на `termrun` и проброса `e.pcHttp`); сброс `pcDirectFetchState = "unknown"` при открытии чата;
+  - ревизии `rev`/`unchanged` на `POST /api/cascades/steps`;
+  - мгновенное оптимистичное скрытие карточек `question`/`confirm` (`pcDismissedInteracts`) с откатом при ошибке сети.
+- **Лаги клавиатуры и печати в Android WebView (`agy_remote_control.js`, `agy_remote_control.css`):**
+  - `autoResize` больше не сбрасывает `height = "auto"` при росте текста (`scrollHeight > lastInputH + 2`), сжатие с debounce `120 мс`, игнор `ev.isComposing`;
+  - `updateAc()` вызывается только если в тексте есть `/` или `@` (не трогает `selectionStart` при обычном наборе);
+  - `updateSendReady()` с кэшем `lastSendDisabled`, мемоизация `updateStatus()`, кэш `lastKbInset` в `syncKeyboard()`, пауза поллинга на `1200 мс` во время печати и интервал `4.5 с` в простое;
+  - инкрементальный рендер ленты `drawMessages()` (`feedNodeCache`, `feedItemSig`);
+  - CSS-изоляция: `contain: layout style paint` на `.agy-pc-feed`, `content-visibility: auto; contain-intrinsic-size: 72px` на `.agy-pc-row`, `backdrop-filter: none !important` на `.agy-pc-composer`.
+- **Передача файлов через `termrun`:** устранены `ERR:arg` (лимит `op_termrun` 4000 символов), гонка перезаписи `agy-tools.sh` (очередь `pcTermQueue` + пауза `pollSteps` во время загрузки), обрезка больших ответов (`@@PCFILE` / `@@PCPART` чанками по `12 КБ`), а также отправка медиа в верном формате `payload["media"]` с `inlineData` (до 10 файлов, включая отправку без текста).
+- **Кнопка отправки:** явное снятие `disabled` и `type="button"` с прямым вызовом `doSend()` при прикреплённых файлах.
+- **`AgyResponses.java` (`classes7.dex`):** обновлён `XINGCHI_USER_AGENT` для `api.xingchiapi.com` на `"codex_cli_rs/0.177.3"`; пересобраны `classes6.dex` и `classes7.dex`.
+- **Версия и кэш-бастинг:** `versionName = 3.3.1`, `versionCode = 3301`, обновлены `?v=<sha8>` в `app/assets/web/index.html`.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.3.1-standard.apk`: `ec753ef957a64cbfde70ce5e31b70cc4a6c4d2f8254ecae7d0a59efdd3f971c3`
+- `Leostryx-3.3.1-bypass.apk`: `fd27b1a9a6fabffe1b492521f7587571068b7b1146faf75818876194703d77a5`
+- `Leostryx-3.3.1-source.zip`: `2c356e4ad2bd058e9302f08e9aa410b979f6cbfc9f7a24316fa72fd0a967006e`
+- `LeostryxBridge.exe`: `78141ee5d2fc3fa45da624b9f4e25cd136ef12a68ff519b91097bff6010def0f`
+- Полный список — в `SHA256SUMS-3.3.1.txt`.
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+- **Standalone `LeostryxBridge.exe` for Windows** (replaces the bridge zip archive in the release): single executable without Python, system tray with status dot, compact dark `760×510` window with crisp QR code, single-instance mutex, Windows autostart toggle, one-click Firewall rule (UAC), and 3 modes (`Wi-Fi`, `Tailscale`, `HTTPS (4G)` via Cloudflare Tunnel HTTP/2 with Named Tunnel support). Screenshot (`assets/screenshots/leostryx-bridge.jpg`) and full documentation added to `tools/pc_bridge/README.md` and `README.md`.
+- **Full photo & document experience in remote chat (`agy_remote_control.js`, `agy_remote_control.css`, `leostryx_pc_bridge.py`):**
+  - `68×68 px` square attachment tiles with bottom `✕` remove button;
+  - on-device camera photo compression (`1280 px`, JPEG `0.78`) with live upload progress;
+  - lazy photo loading from history via `POST /api/cascades/media` and fullscreen Lightbox;
+  - built-in inline viewer for text/code documents with Copy and Close buttons;
+  - optimistic instant display of text and attachments inside the user bubble on send.
+- **Agent thoughts & docked interactive questions:**
+  - collapsible **Thoughts** block (`rawThinking` / `thinking` + `thinkingDuration`) preserving open state across polls (`pcOpenThinking`);
+  - sticky `interactDock` above the composer for `askQuestion` (numbered options, multi-select, `‹ 1 / N ›` pager, write-in field, draft persistence `pcInteractDrafts`).
+- **Models, thinking & local permissions (`agy_remote_control.js`, `agy_remote_control.css`):**
+  - displays `defaultModel` under Auto (PC) on the model button and list row;
+  - inline level buttons (`Low / Med / High / XH`) on grouped model rows plus an explicit **Thinking** strip (`Auto | Low | Medium | High`);
+  - visual security mode indicator on the shield button (`Ask` / `Auto` / `Turbo`) and 4 permission scope buttons on `confirm` cards: **Deny** (`once`), **Allow once** (`once`), **This chat** (`conversation`), **Always** (`always`).
+
+### Fixed
+- **Network latency & click responsiveness (`agy_remote_control.js`):**
+  - direct `fetch()` enabled for all endpoints over `https://` or when `pcDirectFetchState === "ok"` (keeps `termrun` fallback and `e.pcHttp` propagation); resets `pcDirectFetchState = "unknown"` on chat open;
+  - `rev`/`unchanged` support on `POST /api/cascades/steps`;
+  - instant optimistic dismissal for `question`/`confirm` cards (`pcDismissedInteracts`) with rollback on network error.
+- **Android WebView keyboard typing lag (`agy_remote_control.js`, `agy_remote_control.css`):**
+  - `autoResize` no longer resets `height = "auto"` when growing (`scrollHeight > lastInputH + 2`), debounced shrink (`120 ms`), skips `ev.isComposing`;
+  - `updateAc()` only runs when `/` or `@` is present (avoids `selectionStart` interference during IME typing);
+  - cached `updateSendReady()`, memoized `updateStatus()`, cached `lastKbInset` in `syncKeyboard()`, polling paused for `1200 ms` while typing and slowed to `4.5 s` when idle;
+  - incremental `drawMessages()` feed rendering (`feedNodeCache`, `feedItemSig`);
+  - CSS isolation: `contain: layout style paint` on `.agy-pc-feed`, `content-visibility: auto; contain-intrinsic-size: 72px` on `.agy-pc-row`, `backdrop-filter: none !important` on `.agy-pc-composer`.
+- **`termrun` file transport:** fixed `ERR:arg` (4000-char `op_termrun` limit), `agy-tools.sh` rewrite race (`pcTermQueue` + paused polling), large response truncation (`@@PCFILE` / `@@PCPART` 12 KB chunks), and proper `payload["media"]` (`inlineData`) format (up to 10 files, including media-only sends).
+- **Send button:** explicit `disabled` attribute removal and `type="button"` direct `doSend()` binding when files are attached.
+- **`AgyResponses.java` (`classes7.dex`):** updated `XINGCHI_USER_AGENT` for `api.xingchiapi.com` to `"codex_cli_rs/0.177.3"`; rebuilt `classes6.dex` and `classes7.dex`.
+- **Version & cache-busting:** `versionName = 3.3.1`, `versionCode = 3301`, refreshed `?v=<sha8>` hashes in `app/assets/web/index.html`.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.3.1-standard.apk`: `ec753ef957a64cbfde70ce5e31b70cc4a6c4d2f8254ecae7d0a59efdd3f971c3`
+- `Leostryx-3.3.1-bypass.apk`: `fd27b1a9a6fabffe1b492521f7587571068b7b1146faf75818876194703d77a5`
+- `Leostryx-3.3.1-source.zip`: `2c356e4ad2bd058e9302f08e9aa410b979f6cbfc9f7a24316fa72fd0a967006e`
+- `LeostryxBridge.exe`: `78141ee5d2fc3fa45da624b9f4e25cd136ef12a68ff519b91097bff6010def0f`
+- Full checksum list is in `SHA256SUMS-3.3.1.txt`.
+<!-- /EN -->
 
 ## v3.3.0 — 2026-12-26 (build 3300: нативное удалённое управление ПК, список «Диалоги», окно ввода как в основном чате, подтверждения/вопросы агента и мост `leostryx-pc-bridge-3.3.0.zip`)
 
