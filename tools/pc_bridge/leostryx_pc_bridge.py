@@ -356,6 +356,14 @@ class DesktopTarget:
 
         try:
             return _do(url, csrf or "")
+        except urllib.error.HTTPError as http_err:
+            # HTTP 4xx/5xx means the server IS reachable — never stall re-scanning all ports.
+            detail = ""
+            try:
+                detail = http_err.read().decode("utf-8", errors="replace").strip()
+            except Exception:
+                pass
+            raise RuntimeError(f"HTTP {http_err.code}: {detail or http_err.reason}") from http_err
         except Exception as first_err:
             if not self.explicit_url:
                 url2, csrf2 = self.discover(force=True)
@@ -916,27 +924,51 @@ def make_handler(target: DesktopTarget, token: str):
                         return
                     allow = bool(body.get("allow"))
                     kind = str(body.get("kind") or "permission")
-                    traj = _find_key(target.call_rpc("GetCascadeTrajectory", {"cascadeId": cid}), ("trajectoryId",))
-                    steps_raw = target.call_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid})
-                    step = (steps_raw.get("steps") or [{}] * (step_index + 1))[step_index] if step_index < len(steps_raw.get("steps") or []) else {}
-                    path_uri = _find_key(step, ("absolutePathUri",))
+                    scope_raw = str(body.get("scope") or "once").strip().lower()
+                    traj_cache = getattr(target, "_traj_cache", None)
+                    if not isinstance(traj_cache, dict):
+                        traj_cache = {}
+                        setattr(target, "_traj_cache", traj_cache)
+                    traj = traj_cache.get(cid)
+                    if not traj:
+                        traj = _find_key(target.call_rpc("GetCascadeTrajectory", {"cascadeId": cid}), ("trajectoryId",))
+                        if traj:
+                            traj_cache[cid] = traj
                     if kind == "askQuestion":
                         resp = []
                         for r in body.get("responses") or []:
                             r = r if isinstance(r, dict) else {}
-                            resp.append({"selectedOptionIds": [str(x) for x in (r.get("selectedOptionIds") or [])],
-                                         "writeIn": str(r.get("writeIn") or "")})
+                            write_in = str(r.get("writeInResponse") if r.get("writeInResponse") is not None else (r.get("writeIn") or ""))
+                            sel_ids = [str(x) for x in (r.get("selectedOptionIds") or [])]
+                            skipped = bool(r.get("skipped", False))
+                            if not allow:
+                                skipped = True
+                            resp.append({
+                                "selectedOptionIds": sel_ids,
+                                "writeInResponse": write_in,
+                                "skipped": skipped,
+                            })
                         val = {"responses": resp, "cancelled": not allow}
                         payload = {"cascadeId": cid, "interaction": {"trajectoryId": traj, "stepIndex": step_index, kind: val}}
                         sys.stdout.write(f"[INTERACT] cid={cid[:8]} step={step_index} askQuestion cancelled={not allow}\n")
                         target.call_rpc("HandleCascadeUserInteraction", payload)
                         self._json(200, {"ok": True})
                         return
-                    val: dict[str, Any] = {"allow": allow, "scope": "PERMISSION_SCOPE_ONCE"}
-                    if kind == "filePermission" and path_uri:
-                        val["absolutePathUri"] = path_uri
+                    scope_map = {
+                        "once": "PERMISSION_SCOPE_ONCE",
+                        "conversation": "PERMISSION_SCOPE_CONVERSATION",
+                        "always": "PERMISSION_SCOPE_ALWAYS",
+                    }
+                    val: dict[str, Any] = {"allow": allow, "scope": scope_map.get(scope_raw, "PERMISSION_SCOPE_ONCE")}
+                    if kind == "filePermission":
+                        steps_raw = target.call_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid, "startIndex": step_index, "endIndex": step_index + 1})
+                        steps_list = steps_raw.get("steps") or []
+                        step = steps_list[0] if len(steps_list) == 1 else (steps_list[step_index] if step_index < len(steps_list) else {})
+                        path_uri = _find_key(step, ("absolutePathUri",))
+                        if path_uri:
+                            val["absolutePathUri"] = path_uri
                     payload = {"cascadeId": cid, "interaction": {"trajectoryId": traj, "stepIndex": step_index, kind: val}}
-                    sys.stdout.write(f"[INTERACT] cid={cid[:8]} step={step_index} kind={kind} allow={allow}\n")
+                    sys.stdout.write(f"[INTERACT] cid={cid[:8]} step={step_index} kind={kind} allow={allow} scope={val['scope']}\n")
                     target.call_rpc("HandleCascadeUserInteraction", payload)
                     self._json(200, {"ok": True})
                     return

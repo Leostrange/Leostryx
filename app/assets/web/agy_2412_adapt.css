@@ -18,6 +18,35 @@ body[data-agy-theme] .surface-composer > .surface-composer-card,
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+/* Compact, smoothly scrollable interactive folder picker / fastpick on mobile */
+[data-testid="fastpick"] {
+  max-height: min(56dvh, 420px) !important;
+  height: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+[data-testid="fastpick"] > div:nth-child(1) {
+  flex: 0 0 auto !important;
+}
+[data-testid="fastpick"] > div:nth-child(2) {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  height: auto !important;
+}
+[data-testid="fastpick"] [class*="overflow-y-auto"] {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: min(44dvh, 330px) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch !important;
+  touch-action: pan-y !important;
+  overscroll-behavior: contain !important;
+}
 /* 1. No dimming, no blur: every overlay scrim stays fully transparent
       (3.2.8 "чистая прозрачность") - the page behind an open overlay is
       never darkened or frosted. Covers Base UI backdrops plus the

@@ -260,43 +260,102 @@
   }
   window.__agyLightboxClose = closeLightbox;
 
-  function resolveFullImageSrc(imgEl) {
-    var fallback = (imgEl && (imgEl.currentSrc || imgEl.src)) || "";
-    if (!imgEl) return { src: fallback, isBlob: false };
+  function resolveMediaFromFiber(el) {
+    var out = { src: "", isBlob: false, originalFilePath: "", mimeType: "" };
+    if (!el) return out;
     try {
       var fiberKey = null;
-      for (var k in imgEl) {
+      for (var k in el) {
         if (k.indexOf("__reactFiber$") === 0 || k.indexOf("__reactInternalInstance$") === 0) {
           fiberKey = k;
           break;
         }
       }
-      if (fiberKey) {
-        var fiber = imgEl[fiberKey];
-        for (var depth = 0; fiber && depth < 14; depth++, fiber = fiber.return) {
-          var props = fiber.memoizedProps;
-          if (!props || typeof props !== "object") continue;
-          // Обёртка kP в main.js передаёт src: () => zB(media, resolveUri, thumb),
-          // которая возвращает полноразмерный оригинал вместо 320px thumbnail.
-          if (typeof props.src === "function" && ("originalFilePath" in props || "disabled" in props)) {
-            try {
-              var full = props.src();
-              if (typeof full === "string" && full.length > 0 && full.indexOf("data:video/") !== 0) {
-                return { src: full, isBlob: false };
-              }
-            } catch (_) {}
-          }
-          // Запасной путь: прямой доступ к media/mediaItem.payload.value (Uint8Array)
-          var m = props.media || props.mediaItem;
-          if (m && typeof m === "object" && m.payload && m.payload.case === "inlineData" &&
-              m.payload.value && m.payload.value.length > 0 && /^image\//i.test(String(m.mimeType || ""))) {
-            var blob = new Blob([m.payload.value], { type: m.mimeType || "image/png" });
-            return { src: URL.createObjectURL(blob), isBlob: true };
+      if (!fiberKey) return out;
+      var fiber = el[fiberKey];
+      for (var depth = 0; fiber && depth < 16; depth++, fiber = fiber.return) {
+        var props = fiber.memoizedProps;
+        if (!props || typeof props !== "object") continue;
+        if (!out.originalFilePath && typeof props.originalFilePath === "string" && props.originalFilePath) {
+          out.originalFilePath = props.originalFilePath;
+        }
+        if (!out.src && typeof props.src === "function" && ("originalFilePath" in props || "disabled" in props || "mediaType" in props)) {
+          try {
+            var full = props.src();
+            if (typeof full === "string" && full.length > 0) out.src = full;
+          } catch (_) {}
+        } else if (!out.src && typeof props.src === "string" && props.src.length > 0 && ("originalFilePath" in props || "mediaType" in props)) {
+          out.src = props.src;
+        }
+        var m = props.media || props.mediaItem || props.attachment;
+        if (m && typeof m === "object") {
+          if (!out.mimeType && m.mimeType) out.mimeType = String(m.mimeType);
+          if (!out.originalFilePath && typeof m.uri === "string" && m.uri) out.originalFilePath = m.uri;
+          if (!out.src && m.payload && m.payload.case === "inlineData" && m.payload.value && m.payload.value.length > 0) {
+            var blob = new Blob([m.payload.value], { type: m.mimeType || "application/octet-stream" });
+            out.src = URL.createObjectURL(blob);
+            out.isBlob = true;
           }
         }
       }
     } catch (_) {}
-    return { src: fallback, isBlob: false };
+    return out;
+  }
+
+  function resolveFullImageSrc(imgEl) {
+    var fallback = (imgEl && (imgEl.currentSrc || imgEl.src)) || "";
+    var info = resolveMediaFromFiber(imgEl);
+    if (info.src && info.src.indexOf("data:video/") !== 0) {
+      return { src: info.src, isBlob: info.isBlob, originalFilePath: info.originalFilePath };
+    }
+    return { src: fallback, isBlob: false, originalFilePath: info.originalFilePath };
+  }
+
+  function openVideoPlayer(src, title, isBlob) {
+    if (!src) return;
+    closeLightbox();
+    if (isBlob) lbBlobUrl = src;
+    var overlay = document.createElement("div");
+    overlay.id = "agy-img-lightbox";
+    overlay.setAttribute("data-agy-no-translate", "");
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:2147483600;background:rgba(8,10,16,0.95);" +
+      "display:flex;flex-direction:column;align-items:center;justify-content:center;" +
+      "padding:56px 12px 24px;box-sizing:border-box;overflow:hidden;";
+
+    var bar = document.createElement("div");
+    bar.style.cssText =
+      "position:fixed;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;z-index:2;" +
+      "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+    var label = document.createElement("span");
+    label.style.cssText =
+      "padding:5px 10px;border-radius:999px;font:600 12px/1.2 system-ui,sans-serif;" +
+      "background:rgba(24,24,27,0.78);color:#e2e8f0;border:1px solid rgba(255,255,255,0.14);" +
+      "max-width:72vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+    label.textContent = title || "Video";
+    var closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.textContent = "✕";
+    closeBtn.style.cssText =
+      "min-width:34px;height:34px;padding:0 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);" +
+      "background:rgba(24,24,27,0.82);color:#f1f5f9;font:600 14px/1 system-ui,sans-serif;cursor:pointer;";
+    closeBtn.addEventListener("click", function (ev) { ev.stopPropagation(); closeLightbox(); });
+    bar.appendChild(label);
+    bar.appendChild(closeBtn);
+
+    var video = document.createElement("video");
+    video.src = src;
+    video.controls = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.style.cssText = "max-width:96vw;max-height:82vh;border-radius:10px;background:#000;";
+    overlay.addEventListener("click", function (ev) {
+      if (ev.target === overlay) closeLightbox();
+    });
+    overlay.appendChild(bar);
+    overlay.appendChild(video);
+    document.body.appendChild(overlay);
+    lbEl = overlay;
   }
 
   function openLightbox(src, alt, isBlob) {
@@ -525,6 +584,31 @@
     // В поле ввода разрешаем превью прикреплённой картинки ([data-testid="input-attachment-open"]),
     // но не трогаем кнопку удаления (×) и остальные кнопки композера.
     var inComposer = t.closest("[data-testid='agent-input-box']");
+    // 1. Видео-вложения в чате и поле ввода (бейдж .agy-media-badge или video-кнопка)
+    var videoBtn = t.closest("button");
+    if (videoBtn && (isVideoElement(videoBtn) || videoBtn.querySelector(".agy-media-badge"))) {
+      var inScope = inComposer ? !!t.closest("[data-testid='input-attachment-open']") : !!videoBtn.closest('[data-testid="conversation-view"], [data-markdown-root], .prose, [data-testid="aux-full-window"]');
+      if (inScope) {
+        var vInfo = resolveMediaFromFiber(videoBtn.querySelector("img") || videoBtn);
+        if (vInfo.originalFilePath && typeof window.__agyOpenFile === "function") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+          window.__agyOpenFile(vInfo.originalFilePath, "").then(function (r) {
+            if ((!r || !r.ok) && vInfo.src) openVideoPlayer(vInfo.src, videoBtn.getAttribute("aria-label") || "Video", vInfo.isBlob);
+          });
+          return;
+        }
+        if (vInfo.src) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+          openVideoPlayer(vInfo.src, videoBtn.getAttribute("aria-label") || "Video", vInfo.isBlob);
+          return;
+        }
+      }
+    }
+
     var imgEl = null;
     if (inComposer) {
       var attOpen = t.closest("[data-testid='input-attachment-open']");
@@ -537,7 +621,19 @@
         if (btn) imgEl = btn.querySelector("img");
       }
     }
-    if (!imgEl) return;
+    if (!imgEl) {
+      var docBtn = inComposer ? t.closest("[data-testid='input-attachment-open']") : t.closest("button");
+      if (docBtn && (inComposer || docBtn.closest('[data-testid="conversation-view"]'))) {
+        var docInfo = resolveMediaFromFiber(docBtn);
+        if (docInfo.originalFilePath && typeof window.__agyOpenFile === "function") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+          window.__agyOpenFile(docInfo.originalFilePath, "");
+        }
+      }
+      return;
+    }
     if (isVideoElement(imgEl) || (imgEl.parentElement && isVideoElement(imgEl.parentElement))) return;
     if (!inComposer) {
       var inChat = imgEl.closest('[data-testid="conversation-view"], [data-markdown-root], .prose, [data-testid="aux-full-window"]');
@@ -547,6 +643,23 @@
     }
     var resolved = resolveFullImageSrc(imgEl);
     var src = resolved.src || "";
+    if ((!src || imgEl.naturalWidth === 0) && resolved.originalFilePath && typeof window.__agyReadFileBase64 === "function") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      window.__agyReadFileBase64(resolved.originalFilePath, "", 8 * 1024 * 1024).then(function (r) {
+        if (r && r.ok && r.data) {
+          var bin = atob(r.data);
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          var blobUrl = URL.createObjectURL(new Blob([bytes], { type: r.mime || "image/png" }));
+          openLightbox(blobUrl, imgEl.alt, true);
+        } else if (typeof window.__agyOpenFile === "function") {
+          window.__agyOpenFile(resolved.originalFilePath, "");
+        }
+      });
+      return;
+    }
     if (!src || src.indexOf("data:video/") === 0) return;
     ev.preventDefault();
     ev.stopPropagation();

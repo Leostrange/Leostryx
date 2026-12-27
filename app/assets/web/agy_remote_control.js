@@ -1142,38 +1142,49 @@
   }
   window.__agyOpenQrScanner = openQrScannerModal;
 
+    function rcIcon(name, size = 16) {
+      const PATHS = {
+        qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14h1"/>',
+        link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+        clip: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+        copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>',
+        trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>',
+        ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+        shield: '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.4-3.6"/>',
+        chev: '<path d="M6 9l6 6 6-6"/>',
+        ext: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>'
+      };
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("width", String(size));
+      svg.setAttribute("height", String(size));
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.85");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      svg.setAttribute("aria-hidden", "true");
+      svg.innerHTML = PATHS[name] || "";
+      return svg;
+    }
+
     function chat() {
       if (demo.open) { demoChat(); return; }
-      /* fix12 п.9: heading above the block, not inside it. */
       const navSection = node("section", undefined, "agy-rc-section");
-      const navigation = node("div", undefined, "agy-rc-card agy-rc-remote-navigation");
-      navSection.append(heading(t("Удалённое управление", "Remote Control")), navigation);
-      navigation.append(
-        node("p", t("Серверы SSH и подключённые VPS.", "SSH servers and connected VPS."), "agy-rc-muted"));
-      /* fix11 п.13: status line so the screen does not end in a
-         large empty area with no connection state. */
+      const navigation = node("div", undefined, "agy-rc-card agy-rc-remote-navigation agy-rc-ssh-compact");
       const chosenProfile = state.profiles.find(item => item.id === state.selected);
-      navigation.append(node("p", state.profiles.length
-        ? t(`Серверов: ${state.profiles.length}` + (chosenProfile ? ` · выбран: ${chosenProfile.name}` : " · сервер не выбран"),
-            `Servers: ${state.profiles.length}` + (chosenProfile ? ` · selected: ${chosenProfile.name}` : " · none selected"))
-        : t("Серверы не добавлены. Добавьте VPS в настройках серверов.",
-            "No servers yet. Add a VPS in server settings."), "agy-rc-muted agy-rc-status-line"));
-      navigation.append(
-        button(t("Открыть настройки серверов", "Open server settings"), () => window.__agyOpenSsh?.("ssh")),
-        button(t("Подключить по QR-коду", "Pair via QR code"), () => openQrScannerModal((parsed, entry) => {
-          if (parsed && parsed.kind === "companion" && entry && entry.token) {
-            openPcBridgeChat(entry);
-          } else if (parsed && parsed.kind === "companion") {
-            openInLeostryxBrowser(parsed.url) || openExternalUrl(parsed.url);
-            render();
-          } else if (parsed && parsed.kind === "ssh") {
-            render();
-            window.__agyOpenSsh?.("ssh");
-          } else {
-            render();
-          }
-        }))
+      const meta = node("div", undefined, "agy-rc-ssh-meta");
+      meta.append(
+        node("strong", t("Серверы SSH / VPS", "SSH / VPS Servers")),
+        node("small", state.profiles.length
+          ? t(`Серверов: ${state.profiles.length}` + (chosenProfile ? ` · ${chosenProfile.name}` : ""),
+              `Servers: ${state.profiles.length}` + (chosenProfile ? ` · ${chosenProfile.name}` : ""))
+          : t("Серверы не добавлены", "No servers added"))
       );
+      const settingsBtn = button(t("Настройки", "Settings"), () => window.__agyOpenSsh?.("ssh"), "agy-rc-btn-sm");
+      navigation.append(meta, settingsBtn);
+      navSection.append(navigation);
       root.append(navSection);
     }
 
@@ -1303,9 +1314,22 @@
 
     function securityCard() {
       const sec = node("section", undefined, "agy-rc-section");
-      const card = node("div", undefined, "agy-rc-card");
-      const error = errorBox();
+      const details = document.createElement("details");
+      details.className = "agy-rc-card agy-rc-sec-details";
+      const summary = document.createElement("summary");
+      summary.className = "agy-rc-sec-summary";
       const ident = readIdentity();
+      const sumLeft = node("span", undefined, "agy-rc-sec-summary-left");
+      sumLeft.append(rcIcon("shield", 16), node("span", t("Безопасность устройства", "Device security")));
+      const sumSub = node("span", (ident && ident.lockRequired)
+        ? t("PIN / биометрия", "PIN / biometric")
+        : "Keystore", "agy-rc-sec-summary-sub");
+      const chev = node("span", undefined, "agy-rc-sec-chev");
+      chev.append(rcIcon("chev", 15));
+      summary.append(sumLeft, sumSub, chev);
+
+      const body = node("div", undefined, "agy-rc-sec-body");
+      const error = errorBox();
       const lockRow = node("div", undefined, "agy-rc-sec-row");
       const lockLabel = node("span", t("Запрашивать биометрию / PIN перед подключением", "Require biometric / PIN before connecting"));
       const toggle = document.createElement("input");
@@ -1313,7 +1337,7 @@
       toggle.checked = !!(ident && ident.lockRequired);
       const secSettingsBtn = button(t("Открыть настройки безопасности", "Open security settings"), () => {
         try { window.AgyRemoteAuth?.openSecuritySettings?.(); } catch {}
-      });
+      }, "agy-rc-btn-sm");
       secSettingsBtn.hidden = !!(ident && ident.isDeviceSecure !== false);
       toggle.addEventListener("change", () => {
         const b = window.AgyRemoteAuth;
@@ -1330,24 +1354,26 @@
             secSettingsBtn.hidden = false;
           } else {
             error.hidden = true;
+            sumSub.textContent = toggle.checked ? t("PIN / биометрия", "PIN / biometric") : "Keystore";
           }
         } catch { toggle.checked = false; }
       });
       lockRow.append(lockLabel, toggle);
-      card.append(
+      body.append(
         node("p", t("Ключ устройства хранится в Android Keystore (EC P-256).", "Device key is stored in Android Keystore (EC P-256)."), "agy-rc-muted"),
         node("div", ident && ident.ok ? `ID: ${ident.deviceId}\nSHA-256: ${ident.fingerprint}` : t("Android Keystore недоступен в этом окружении.", "Android Keystore unavailable in this environment."), "agy-rc-fp"),
         lockRow, secSettingsBtn, error,
-        button(t("Сбросить ключ и отозвать это устройство", "Reset key & revoke this device"), () => {
+        button(t("Сбросить ключ и отозвать устройство", "Reset key & revoke device"), () => {
           if (!window.confirm(t("Сбросить ключ устройства? Все сопряжения будут помечены как отозванные и потребуют повторного QR-пейринга.", "Reset device key? All pairings will be marked revoked and require re-pairing via QR."))) return;
           try { window.AgyRemoteAuth?.revokeDeviceIdentity?.(); } catch {}
           const revoked = loadCompanionList().map(x => ({ ...x, revoked: true }));
           saveCompanionList(revoked);
           lastAuthOkAt = 0;
           render();
-        }, "agy-rc-danger")
+        }, "agy-rc-danger agy-rc-btn-sm")
       );
-      sec.append(heading(t("Безопасность и ключ устройства", "Security & device key")), card);
+      details.append(summary, body);
+      sec.append(details);
       root.append(sec);
     }
 
@@ -1696,7 +1722,9 @@
         paperclip: '<path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7-7l9-9a3 3 0 0 1 4.2 4.2l-9 9a1.2 1.2 0 0 1-1.7-1.7l8.2-8.2"/>',
         at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a2.5 2.5 0 0 0 5 0v-1a9 9 0 1 0-3.5 7.1"/>',
         slash: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M14 8l-4 8"/>',
-        clip: '<rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v2H9zM9 11h6M9 15h4"/>'
+        clip: '<rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v2H9zM9 11h6M9 15h4"/>',
+        copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        check: '<path d="M5 13l4 4L19 7"/>'
       };
       const pcIcon = (name, size = 18) => {
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1751,6 +1779,7 @@
               pcState.messages = [];
               pcState.running = false;
               saveLastPcSession();
+              drawInteractDock();
               drawMessages();
             }
             syncChatBar();
@@ -1784,6 +1813,7 @@
         pcState.showList = false;
         saveLastPcSession();
         syncChatView();
+        drawInteractDock();
         drawMessages();
         input.focus();
       });
@@ -1840,6 +1870,7 @@
             pcState.showList = false;
             saveLastPcSession();
             syncChatView();
+            drawInteractDock();
             drawMessages();
             pollSteps();
           });
@@ -1875,7 +1906,7 @@
       // Dedicated interactive dock right above the composer (never wiped by polling, never scrolls away)
       const interactDock = node("div", undefined, "agy-pc-idock");
       interactDock.hidden = true;
-      let lastDockSig = "";
+      let lastDockSig = null;
       function drawInteractDock() {
         const now = Date.now();
         for (const [k, exp] of pcDismissedInteracts.entries()) {
@@ -1886,7 +1917,7 @@
           const k = String(pcState.cascadeId || "") + ":" + m.stepIndex + ":" + m.role;
           return !pcDismissedInteracts.has(k);
         });
-        const sig = pending.map(m => m.id + ":" + m.role + ":" + m.stepIndex).join("|");
+        const sig = pending.map(m => String(pcState.cascadeId || "") + ":" + m.id + ":" + m.role + ":" + m.stepIndex).join("|");
         if (sig === lastDockSig) return;
         lastDockSig = sig;
         interactDock.replaceChildren();
@@ -1943,34 +1974,51 @@
               optsWrap.append(b);
             });
             card.append(optsWrap);
-            const inp = node("input", undefined, "agy-pc-q-input");
+            const inp = node("input", undefined, "agy-pc-q-input no-focus-ring");
             inp.type = "text";
             inp.value = st.writeIn || "";
             inp.placeholder = t("Свой ответ…", "Your answer…");
             inp.addEventListener("input", () => { st.writeIn = inp.value; });
             card.append(inp);
             const actions = node("div", undefined, "agy-pc-confirm-actions");
+            let submitting = false;
             const answer = async (ok) => {
+              if (submitting) return;
+              submitting = true;
               const cidSnap = pcState.cascadeId;
-              const responses = draft.picks.map(p => ({ selectedOptionIds: [...p.ids], writeIn: String(p.writeIn || "").trim() }));
-              pcDismissedInteracts.set(dKey, Date.now() + 8000);
+              const responses = draft.picks.map(p => {
+                const w = String(p.writeIn || "").trim();
+                const ids = [...p.ids];
+                return {
+                  selectedOptionIds: ids,
+                  writeInResponse: w,
+                  writeIn: w,
+                  skipped: !ok || (ids.length === 0 && !w)
+                };
+              });
+              pcDismissedInteracts.set(dKey, Date.now() + 30000);
               pcInteractDrafts.delete(dKey);
               pcState.messages = (pcState.messages || []).filter(x => x.id !== m.id);
-              lastDockSig = "";
+              lastDockSig = null;
               drawInteractDock();
+              error.hidden = true;
               try {
                 await pcApi(entry, "POST", "/api/cascades/interact", { cascadeId: cidSnap, stepIndex: m.stepIndex, kind: m.kind, allow: ok, responses });
                 pcLastRev.delete(cidSnap);
                 pollSteps(true);
               } catch (e) {
+                submitting = false;
                 pcDismissedInteracts.delete(dKey);
                 pcInteractDrafts.set(dKey, draft);
                 if (pcState.cascadeId === cidSnap) {
                   pcState.messages = [...(pcState.messages || []), m];
-                  lastDockSig = "";
+                  lastDockSig = null;
                   drawInteractDock();
                 }
-                showError(error, String((e && e.message) || e));
+                const msg = String((e && e.message) || e);
+                showError(error, /502/.test(msg)
+                  ? t("ПК-мост вернул HTTP 502 на ответ агенту. Обновите LeostryxBridge.exe на ПК (исправлен формат ответа askQuestion).", "PC Bridge returned HTTP 502 on agent reply. Update LeostryxBridge.exe on PC (askQuestion response format fixed).")
+                  : msg);
               }
             };
             const isLast = qIdx === qs.length - 1;
@@ -2001,7 +2049,7 @@
             const cidSnap = pcState.cascadeId;
             pcDismissedInteracts.set(dKey, Date.now() + 8000);
             pcState.messages = (pcState.messages || []).filter(x => x.id !== m.id);
-            lastDockSig = "";
+            lastDockSig = null;
             drawInteractDock();
             try {
               await pcApi(entry, "POST", "/api/cascades/interact", { cascadeId: cidSnap, stepIndex: m.stepIndex, kind: m.kind, allow, scope });
@@ -2011,7 +2059,7 @@
               pcDismissedInteracts.delete(dKey);
               if (pcState.cascadeId === cidSnap) {
                 pcState.messages = [...(pcState.messages || []), m];
-                lastDockSig = "";
+                lastDockSig = null;
                 drawInteractDock();
               }
               showError(error, String((e && e.message) || e));
@@ -2086,15 +2134,25 @@
 
       const makeMsgActions = (textToCopy, retryPrompt) => {
         const bar = node("div", undefined, "agy-pc-msg-actions");
-        const cpBtn = button("📋 " + t("Копировать", "Copy"), async () => {
+        const cpBtn = node("button", undefined, "agy-pc-msg-icbtn");
+        cpBtn.type = "button";
+        cpBtn.title = t("Копировать", "Copy");
+        cpBtn.setAttribute("aria-label", cpBtn.title);
+        cpBtn.append(pcIcon("copy", 15));
+        cpBtn.addEventListener("click", async () => {
           const ok = await copyText(textToCopy);
-          const prev = cpBtn.textContent;
-          cpBtn.textContent = ok ? ("✓ " + t("Скопировано", "Copied")) : t("Ошибка", "Error");
-          setTimeout(() => { cpBtn.textContent = prev; }, 1400);
-        }, "agy-pc-msg-btn");
+          cpBtn.replaceChildren(pcIcon(ok ? "check" : "copy", 15));
+          if (ok) cpBtn.classList.add("is-ok");
+          setTimeout(() => { cpBtn.replaceChildren(pcIcon("copy", 15)); cpBtn.classList.remove("is-ok"); }, 1400);
+        });
         bar.append(cpBtn);
         if (retryPrompt) {
-          const rtBtn = button("↻ " + t("Повторить", "Retry"), () => sendPromptText(retryPrompt), "agy-pc-msg-btn");
+          const rtBtn = node("button", undefined, "agy-pc-msg-icbtn");
+          rtBtn.type = "button";
+          rtBtn.title = t("Повторить", "Retry");
+          rtBtn.setAttribute("aria-label", rtBtn.title);
+          rtBtn.append(pcIcon("refresh", 15));
+          rtBtn.addEventListener("click", () => sendPromptText(retryPrompt));
           bar.append(rtBtn);
         }
         return bar;
@@ -2360,7 +2418,7 @@
 
       // Sleek 2-row composer matching the main Leostryx chat (attachments/autocomplete, input on top, + / model / thinking / access / mic / send on bottom)
       const composer = node("form", undefined, "agy-pc-composer");
-      const input = node("textarea", undefined, "agy-pc-input");
+      const input = node("textarea", undefined, "agy-pc-input no-focus-ring");
       input.rows = 1;
       input.maxLength = 10000;
       input.placeholder = t("Спросите что-нибудь; @ — упомянуть, / — действ…", "Ask anything; @ to mention, / for commands…");
@@ -3316,6 +3374,14 @@
 
     function companion() {
       const compSection = node("section", undefined, "agy-rc-section");
+      const secHead = node("div", undefined, "agy-rc-sec-head");
+      secHead.append(heading(t("Antigravity на ПК", "Antigravity on PC")));
+      if (activePc && !activePc.revoked) {
+        secHead.append(button(t("← В чат", "← Back to chat"), () => {
+          page = "pcChat";
+          render();
+        }, "agy-rc-back-pill"));
+      }
       const panel = node("div", undefined, "agy-rc-card");
       panel.dataset.testid = "leostryx-companion-pc";
       const saved = loadCompanionList();
@@ -3325,8 +3391,8 @@
       input.autocomplete = "off";
       input.autocapitalize = "off";
       input.spellcheck = false;
-      input.placeholder = t("https://…/r/… · http://192.168.x.x:port · leostryx://pair?…", "https://…/r/… · http://192.168.x.x:port · leostryx://pair?…");
-      input.className = "agy-rc-companion-input";
+      input.placeholder = t("https://… · leostryx://pair?… · ssh://…", "https://… · leostryx://pair?… · ssh://…");
+      input.className = "agy-rc-companion-input no-focus-ring";
       const statusMsg = node("p", undefined, "agy-rc-muted agy-rc-status-line");
       statusMsg.hidden = true;
       const error = errorBox();
@@ -3379,104 +3445,148 @@
       input.addEventListener("keydown", ev => {
         if (ev.key === "Enter") { ev.preventDefault(); openLink(input.value, null); }
       });
-      const actions = node("div", undefined, "agy-rc-actions agy-rc-actions-wrap");
-      actions.append(
-        button(t("Подключить по QR-коду", "Pair via QR code"), () => openQrScannerModal((parsed, entry) => {
-          if (parsed && parsed.kind === "companion") openLink(parsed.url, entry);
-          else if (parsed && parsed.kind === "ssh") { render(); window.__agyOpenSsh?.("ssh"); }
-          else render();
-        }), "agy-rc-primary"),
-        button(t("Подключиться по ссылке", "Connect by link"), () => openLink(input.value, null)),
-        button(t("Вставить из буфера", "Paste"), async () => {
-          const txt = await readClipboardText();
-          if (!txt) {
-            showError(error, t("Буфер обмена пуст или недоступен.", "Clipboard is empty or unavailable."));
-            return;
+
+      // Saved devices come FIRST so 1-tap connect is always immediately visible at the top.
+      if (saved.length) {
+        const devList = node("div", undefined, "agy-rc-dev-list");
+        saved.forEach(item => {
+          const box = node("div", undefined, "agy-rc-dev-item" + (item.revoked ? " revoked" : ""));
+          const top = node("div", undefined, "agy-rc-dev-head");
+          const isHttp = /^http:\/\//i.test(item.url || "");
+          const isBridge = !!item.token;
+          const badgeText = item.revoked
+            ? t("Отозвано", "Revoked")
+            : (isBridge ? t("Мост ПК", "PC Bridge") : (isHttp ? t("HTTP", "HTTP") : t("Готово", "Ready")));
+          const badgeCls = item.revoked ? "revoked" : (isBridge ? "ok" : (isHttp ? "warn" : "ok"));
+          top.append(
+            node("strong", item.name || t("Компьютер", "Computer")),
+            node("span", badgeText, "agy-rc-badge " + badgeCls)
+          );
+          const sub = node("small", item.url, "agy-rc-muted agy-rc-dev-url");
+          sub.title = item.url || "";
+          const row = node("div", undefined, "agy-rc-dev-actions");
+          const connectBtn = button(
+            item.revoked ? t("Отозвано", "Revoked") : t("Подключиться", "Connect"),
+            () => openLink(item.url, item),
+            "agy-rc-primary agy-rc-btn-sm agy-rc-dev-connect"
+          );
+          row.append(connectBtn);
+          if (!isBridge) {
+            const extEl = document.createElement("a");
+            extEl.className = "agy-rc-button agy-rc-icbtn";
+            extEl.href = item.url;
+            extEl.target = "_blank";
+            extEl.rel = "noopener noreferrer";
+            extEl.title = t("Открыть в браузере", "Open in browser");
+            extEl.setAttribute("aria-label", extEl.title);
+            extEl.append(rcIcon("ext", 15));
+            extEl.addEventListener("click", ev => {
+              if (item.revoked) {
+                ev.preventDefault();
+                showError(error, t("Это устройство отозвано — отсканируйте новый QR-код на ПК.", "This device was revoked — scan a new QR code on PC."));
+                return;
+              }
+              showStatus(t("Открываю ссылку во внешнем браузере…", "Opening link in external browser…"));
+            });
+            row.append(extEl);
           }
-          input.value = txt;
-          error.hidden = true;
-          showStatus(t("Ссылка вставлена — нажмите «Подключиться по ссылке».", "Link pasted — tap Connect by link."));
-        })
-      );
-      compSection.append(heading(t("Antigravity на ПК", "Antigravity on PC")), panel);
-      panel.append(
-        node("p", t("На ПК откройте Remote Control и отсканируйте QR-код или вставьте ссылку (https, http в локальной сети, leostryx://pair?… или ssh://).", "On your PC, open Remote Control and scan the QR code or paste the link (https, LAN http, leostryx://pair?…, or ssh://)."), "agy-rc-muted"),
-        input, statusMsg, error, actions);
-      if (!saved.length) {
-        panel.append(node("p", t("Статус: подключение к ПК не активно, сохранённых устройств нет.",
-          "Status: no PC connection active, no paired devices."), "agy-rc-muted agy-rc-status-line"));
-      }
-      saved.forEach(item => {
-        const box = node("div", undefined, "agy-rc-dev-item" + (item.revoked ? " revoked" : ""));
-        const top = node("div", undefined, "agy-rc-sec-row");
-        const isHttp = /^http:\/\//i.test(item.url || "");
-        const isBridge = !!item.token;
-        const badgeText = item.revoked
-          ? t("Отозвано", "Revoked")
-          : (isBridge ? t("Мост ПК (чат)", "PC Bridge (chat)") : (isHttp ? t("HTTP (без TLS)", "HTTP (no TLS)") : t("Готово к подключению", "Ready")));
-        const badgeCls = item.revoked ? "revoked" : (isBridge ? "ok" : (isHttp ? "warn" : "ok"));
-        top.append(
-          node("strong", item.name || t("Компьютер", "Computer")),
-          node("span", badgeText, "agy-rc-badge " + badgeCls)
-        );
-        const sub = node("small", item.url, "agy-rc-muted");
-        sub.style.wordBreak = "break-all";
-        const row = node("div", undefined, "agy-rc-actions agy-rc-actions-wrap");
-        const connectBtn = button(t("Подключиться", "Connect"), () => openLink(item.url, item), "agy-rc-primary");
-        const extEl = document.createElement("a");
-        extEl.className = "agy-rc-button";
-        extEl.href = item.url;
-        extEl.target = "_blank";
-        extEl.rel = "noopener noreferrer";
-        extEl.textContent = t("В браузере", "In browser");
-        extEl.style.textDecoration = "none";
-        extEl.style.display = "inline-flex";
-        extEl.style.alignItems = "center";
-        extEl.style.justifyContent = "center";
-        extEl.addEventListener("click", ev => {
-          if (item.revoked) {
-            ev.preventDefault();
-            showError(error, t("Это устройство отозвано — отсканируйте новый QR-код на ПК.", "This device was revoked — scan a new QR code on PC."));
-            return;
-          }
-          showStatus(t("Открываю ссылку во внешнем браузере…", "Opening link in external browser…"));
-        });
-        row.append(
-          connectBtn,
-          ...(isBridge ? [] : [extEl]),
-          button(t("Копировать", "Copy"), async () => {
+          const copyBtn = node("button", undefined, "agy-rc-button agy-rc-icbtn");
+          copyBtn.type = "button";
+          copyBtn.title = t("Копировать ссылку", "Copy link");
+          copyBtn.setAttribute("aria-label", copyBtn.title);
+          copyBtn.append(rcIcon("copy", 15));
+          copyBtn.addEventListener("click", async () => {
             const ok = await copyText(item.url);
             showStatus(ok ? t("Ссылка скопирована.", "Link copied.") : t("Не удалось скопировать.", "Copy failed."));
-          }),
-          button(t("Переименовать", "Rename"), () => {
+          });
+          const renBtn = node("button", undefined, "agy-rc-button agy-rc-icbtn");
+          renBtn.type = "button";
+          renBtn.title = t("Переименовать", "Rename");
+          renBtn.setAttribute("aria-label", renBtn.title);
+          renBtn.append(rcIcon("edit", 15));
+          renBtn.addEventListener("click", () => {
             const nm = window.prompt(t("Новое имя компьютера:", "New computer name:"), item.name || "");
             if (nm && nm.trim()) {
               saveCompanionList(loadCompanionList().map(x => x.id === item.id ? { ...x, name: nm.trim().slice(0, 48) } : x));
               render();
             }
-          }),
-          button(item.revoked ? t("Удалить", "Remove") : t("Отозвать", "Revoke"), () => {
+          });
+          const rmBtn = node("button", undefined, "agy-rc-button agy-rc-icbtn agy-rc-danger");
+          rmBtn.type = "button";
+          rmBtn.title = item.revoked ? t("Удалить", "Remove") : t("Отозвать", "Revoke");
+          rmBtn.setAttribute("aria-label", rmBtn.title);
+          rmBtn.append(rcIcon(item.revoked ? "trash" : "ban", 15));
+          rmBtn.addEventListener("click", () => {
             const cur = loadCompanionList();
             if (item.revoked) saveCompanionList(cur.filter(x => x.id !== item.id));
             else saveCompanionList(cur.map(x => x.id === item.id ? { ...x, revoked: true } : x));
             render();
-          }, "agy-rc-danger")
-        );
-        box.append(top, sub, row);
-        panel.append(box);
+          });
+          row.append(copyBtn, renBtn, rmBtn);
+          box.append(top, sub, row);
+          devList.append(box);
+        });
+        panel.append(devList, node("div", undefined, "agy-rc-divider"));
+      }
+
+      // Compact add/pair block: single input + inline paste icon, and 2-column QR / Connect buttons
+      const inputRow = node("div", undefined, "agy-rc-pair-input-row");
+      const pasteBtn = node("button", undefined, "agy-rc-button agy-rc-icbtn");
+      pasteBtn.type = "button";
+      pasteBtn.title = t("Вставить из буфера", "Paste from clipboard");
+      pasteBtn.setAttribute("aria-label", pasteBtn.title);
+      pasteBtn.append(rcIcon("clip", 15));
+      pasteBtn.addEventListener("click", async () => {
+        const txt = await readClipboardText();
+        if (!txt) {
+          showError(error, t("Буфер обмена пуст или недоступен.", "Clipboard is empty or unavailable."));
+          return;
+        }
+        input.value = txt;
+        error.hidden = true;
+        showStatus(t("Ссылка вставлена — нажмите «По ссылке».", "Link pasted — tap By link."));
       });
+      inputRow.append(input, pasteBtn);
+
+      const pairBtns = node("div", undefined, "agy-rc-pair-btns");
+      const qrBtn = node("button", undefined, "agy-rc-button agy-rc-primary agy-rc-btn-sm");
+      qrBtn.type = "button";
+      qrBtn.append(rcIcon("qr", 15), node("span", t("QR-код", "QR code")));
+      qrBtn.addEventListener("click", () => openQrScannerModal((parsed, entry) => {
+        if (parsed && parsed.kind === "companion") openLink(parsed.url, entry);
+        else if (parsed && parsed.kind === "ssh") { render(); window.__agyOpenSsh?.("ssh"); }
+        else render();
+      }));
+      const linkBtn = node("button", undefined, "agy-rc-button agy-rc-btn-sm");
+      linkBtn.type = "button";
+      linkBtn.append(rcIcon("link", 15), node("span", t("По ссылке", "By link")));
+      linkBtn.addEventListener("click", () => openLink(input.value, null));
+      pairBtns.append(qrBtn, linkBtn);
+
+      panel.append(inputRow, pairBtns, statusMsg, error);
+      if (!saved.length) {
+        panel.append(node("p", t("Откройте Remote Control на ПК и отсканируйте QR-код или вставьте ссылку.", "Open Remote Control on your PC and scan the QR code or paste the link."), "agy-rc-muted agy-rc-pair-hint"));
+      }
+      compSection.append(secHead, panel);
       root.append(compSection);
     }
 
     function render() {
       clearInterval(demo.timer);
-      root.classList.remove("agy-rc-demo");
+      if (page !== "pcChat" && pcPollTimer) {
+        clearInterval(pcPollTimer);
+        pcPollTimer = 0;
+      }
+      root.classList.remove("agy-rc-demo", "agy-pc-active");
       root.replaceChildren();
       if (page === "form") form();
       else if (page === "servers") servers();
       else if (page === "delete") deleteProfile();
       else if (page === "pcChat") pcChatView();
-      else { chat(); companion(); securityCard(); }
+      else { companion(); chat(); securityCard(); }
+      if (page !== "pcChat" && root.parentElement) {
+        root.parentElement.scrollTop = 0;
+      }
       root.querySelector(`[data-rc-focus="${focusAfterRender || "none"}"]`)?.focus();
       focusAfterRender = undefined;
     }

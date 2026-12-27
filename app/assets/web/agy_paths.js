@@ -129,8 +129,10 @@
     return /\.apk($|[?#])/i.test(p);
   }
 
-  var FILE_EXT_RE = /\.(?:apk|idsig|zip|7z|rar|tar|gz|tgz|bz2|xz|pdf|epub|fb2|docx?|xlsx?|pptx?|odt|rtf|txt|log|md|json|ya?ml|toml|ini|csv|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|py|sh|kt|kts|java|gradle|rs|go|dart|c|cc|cpp|h|hpp|sql|db|dex|so|aar|jar|smali|png|jpe?g|webp|gif|svg|bmp|mp3|wav|ogg|m4a|flac|mp4|mov|mkv|webm|p12|keystore)$/i;
+  var FILE_EXT_RE = /\.(?:apk|idsig|zip|7z|rar|tar|gz|tgz|bz2|xz|pdf|epub|fb2|docx?|xlsx?|pptx?|odt|rtf|txt|log|md|json|ya?ml|toml|ini|csv|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|py|sh|kt|kts|java|gradle|rs|go|dart|c|cc|cpp|h|hpp|sql|db|dex|so|aar|jar|smali|png|jpe?g|webp|gif|svg|bmp|mp3|wav|ogg|m4a|flac|mp4|mov|mkv|webm|avi|m4v|3gp|p12|keystore)$/i;
   var TEXT_EXT_RE = /\.(?:txt|log|md|json|ya?ml|toml|ini|csv|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|py|sh|kt|kts|java|gradle|rs|go|dart|c|cc|cpp|h|hpp|sql|smali)$/i;
+  var IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|svg|bmp)$/i;
+  var VIDEO_EXT_RE = /\.(?:mp4|mov|mkv|webm|avi|m4v|3gp)$/i;
 
   function isLikelyPath(str) {
     if (!str) return false;
@@ -616,14 +618,76 @@
     return "";
   }
 
+  function openImagePath(path) {
+    var rawPath = clean(path);
+    if (!rawPath) return;
+    closeSheet();
+    var proj = "";
+    try { proj = localStorage.getItem("agyProjectPath") || ""; } catch (_) {}
+    if (typeof window.__agyReadFileBase64 === "function" && window.__agyMedia && typeof window.__agyMedia.openLightbox === "function") {
+      flash(T("Открываю изображение…", "Opening image…"));
+      window.__agyReadFileBase64(rawPath, proj, 8 * 1024 * 1024).then(function (res) {
+        if (res && res.ok && res.data) {
+          try {
+            var bin = atob(res.data);
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            var blob = new Blob([bytes], { type: res.mime || "image/png" });
+            var url = URL.createObjectURL(blob);
+            var name = (res.path || rawPath).split("/").pop() || "image";
+            window.__agyMedia.openLightbox(url, name, true);
+            return;
+          } catch (_) {}
+        }
+        openInSystemApp(rawPath);
+      }).catch(function () {
+        openInSystemApp(rawPath);
+      });
+      return;
+    }
+    openInSystemApp(rawPath);
+  }
+
   function openInSystemApp(path) {
     var rawPath = clean(path);
     if (!rawPath) return;
     closeSheet();
+    var proj = "";
+    try { proj = localStorage.getItem("agyProjectPath") || ""; } catch (_) {}
+
+    /* 1. Основной путь: нативный Android Intent (ACTION_VIEW + AppFileProvider) через WebChannel.
+       Работает без Shizuku, для любых путей (песочница, /storage/emulated/0, кириллица, пробелы). */
+    if (typeof window.__agyOpenFile === "function") {
+      flash(T("Открываю файл…", "Opening file…"));
+      window.__agyOpenFile(rawPath, proj).then(function (res) {
+        if (res && res.ok) return;
+        var err = (res && res.error) || "";
+        if (err === "FILE_NOT_FOUND") {
+          flash(T("Файл не найден: ", "File not found: ") + (rawPath.split("/").pop() || rawPath));
+          return;
+        }
+        if (err === "NO_APP_FOUND") {
+          flash(T("Нет приложения для открытия этого файла.", "No app found to open this file."));
+          return;
+        }
+        if (err === "NO_CHANNEL") {
+          openInSystemAppLegacy(rawPath);
+          return;
+        }
+        openInSystemAppLegacy(rawPath);
+      }).catch(function () {
+        openInSystemAppLegacy(rawPath);
+      });
+      return;
+    }
+    openInSystemAppLegacy(rawPath);
+  }
+
+  function openInSystemAppLegacy(rawPath) {
     if (rawPath.charAt(0) !== "/" || !isExternalPath(resolveAbsolutePath(rawPath))) {
       flash(T("Готовлю файл для открытия…", "Preparing file to open…"));
       resolveForExternal(rawPath, function (ext, err) {
-        if (ext) openInSystemApp(ext);
+        if (ext) openInSystemAppLegacy(ext);
         else flash(err || T("Файл не найден: ", "File not found: ") + rawPath);
       });
       return;
@@ -647,12 +711,12 @@
       if (/^@@file-opened /m.test(log)) return;
       var em = /^@@error (.+)$/m.exec(log);
       var msg = em ? em[1].trim() : "";
-      if (/not running|rish not found/i.test(msg)) {
-        flash(T("Для открытия файла в приложении нужен запущенный Shizuku.", "Start Shizuku to open files in external apps."));
+      if (/not running|rish not found|timeout/i.test(msg)) {
+        flash(T("Для резервного открытия нужен запущенный Shizuku.", "Start Shizuku for fallback file opening."));
       } else if (/sandbox file/i.test(msg)) {
         /* Резерв: экспорт копии и повторное открытие уже внешнего файла. */
         exportFile(resolved, "resolve", function (ext, err) {
-          if (ext && ext !== resolved) openInSystemApp(ext);
+          if (ext && ext !== resolved) openInSystemAppLegacy(ext);
           else flash(err || T("Файл внутри песочницы, экспорт не удался.", "Sandbox file, export failed."));
         });
       } else if (msg) {
@@ -675,17 +739,17 @@
     var box = document.createElement("div");
     box.className = "agy-path-sheet";
     box.innerHTML =
-      '<div class="agy-path-card" role="menu">' +
+      '<div class="agy-path-card" role="group">' +
         '<div class="agy-path-head">' +
           '<div class="agy-path-label" data-name></div>' +
           '<div class="agy-path-value" data-path></div>' +
         '</div>' +
         '<div class="agy-path-row">' +
-          '<button class="agy-path-btn" data-act="openfile">' + T("Открыть", "Open") + '</button>' +
-          '<button class="agy-path-btn" data-act="open">' + T("Открыть папку", "Open folder") + '</button>' +
-          (apk ? '<button class="agy-path-btn agy-path-btn--primary" data-act="install">' + T("Установить", "Install") + '</button>' : '') +
-          '<button class="agy-path-btn" data-act="download">' + T("Сохранить в Download", "Save to Download") + '</button>' +
-          '<button class="agy-path-btn" data-act="copy">' + T("Копировать путь", "Copy path") + '</button>' +
+          '<button type="button" class="agy-path-btn" data-act="openfile">' + T("Открыть", "Open") + '</button>' +
+          '<button type="button" class="agy-path-btn" data-act="open">' + T("Открыть папку", "Open folder") + '</button>' +
+          (apk ? '<button type="button" class="agy-path-btn agy-path-btn--primary" data-act="install">' + T("Установить", "Install") + '</button>' : '') +
+          '<button type="button" class="agy-path-btn" data-act="download">' + T("Сохранить в Download", "Save to Download") + '</button>' +
+          '<button type="button" class="agy-path-btn" data-act="copy">' + T("Копировать путь", "Copy path") + '</button>' +
         '</div>' +
         (apk ? '<div class="agy-path-hint">' +
           T("Для установки система может запросить разрешение «Установка неизвестных приложений» для Leostryx.",
@@ -707,8 +771,10 @@
       var act = b.getAttribute("data-act");
       if (act === "open") openPath(fullPath);
       else if (act === "openfile") {
-        /* По типу: текст/код — во встроенный редактор, остальное — в приложение. */
+        /* По типу: текст/код — во встроенный редактор, изображения — в Lightbox,
+           документы/видео/архивы/остальное — в системное приложение через AppFileProvider. */
         if (!apk && TEXT_EXT_RE.test(fullPath)) { closeSheet(); openInEditor(resolved || fullPath, 1, 0); }
+        else if (IMAGE_EXT_RE.test(fullPath)) { openImagePath(resolved || fullPath); }
         else openInSystemApp(fullPath);
       }
       else if (act === "install") installApk(fullPath);
@@ -890,7 +956,7 @@
       if (ide) {
         ide.open({ path: absPath, line: line || 1, col: col || 1, markError: !!line });
       } else {
-        flash(T("Не удалось загрузить редактор кода.", "Could not load code editor."));
+        openInSystemApp(absPath);
       }
     });
   }
@@ -1180,8 +1246,9 @@
   }, { capture: true, passive: true });
   document.addEventListener("touchend", clearLp, { capture: true, passive: true });
   document.addEventListener("touchcancel", clearLp, { capture: true, passive: true });
-  // После срабатывания лонгпресса подавляем случайный синтетический click
+  // После срабатывания лонгпресса подавляем случайный синтетический click (но не нажатия в открытом меню!)
   document.addEventListener("click", function (e) {
+    if (e.target && e.target.closest && e.target.closest(".agy-path-sheet")) return;
     if (lpFiredAt && Date.now() - lpFiredAt < 450) {
       e.preventDefault();
       e.stopPropagation();

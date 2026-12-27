@@ -43,8 +43,8 @@
     <link rel="stylesheet" href="./jetbox.css?v=4374f81b" />
     <link rel="stylesheet" href="./compiled_tailwind.css?v=ad35c2ed" />
     <link rel="stylesheet" href="./agy_ru.css?v=a268ac99" />
-    <link rel="stylesheet" href="./agy_remote_control.css?v=b810742e" />
-    <link rel="stylesheet" href="./agy_2412_adapt.css?v=441b734c" />
+    <link rel="stylesheet" href="./agy_remote_control.css?v=6483e208" />
+    <link rel="stylesheet" href="./agy_2412_adapt.css?v=165d5881" />
     <link rel="stylesheet" href="./agy_fix14_settings.css?v=072bdd0b" />
     <link rel="stylesheet" href="./agy_fix14_selector.css?v=dff7b581" />
     <link rel="stylesheet" href="./agy_fix15.css?v=93192651" />
@@ -156,8 +156,8 @@
     <script defer src="./agy_providers.js?v=b936ab96"></script>
     <script defer src="./agy_remote_session.js?v=b5b390f0"></script>
     <script defer src="./agy_select.js?v=010ca4ba"></script>
-    <script defer src="./agy_remote_control.js?v=8e0b35fb"></script>
-    <script defer src="./agy_ssh.js?v=987e7444"></script>
+    <script defer src="./agy_remote_control.js?v=409558c5"></script>
+    <script defer src="./agy_ssh.js?v=49223426"></script>
     <script>
       window.addEventListener("agy-chat-mode", function () {
         try {
@@ -167,7 +167,7 @@
             if (!el) {
               el = document.createElement("div");
               el.id = id;
-              el.style.cssText = "position:fixed;left:0;right:0;bottom:0;top:calc(48px + env(safe-area-inset-top));z-index:35;background:color-mix(in srgb,var(--background,#0b0e17) 98%,transparent);border-top:1px solid var(--agy-glass-border,rgba(255,255,255,.14));backdrop-filter:none;overflow:auto;display:flex;flex-direction:column;";
+              el.style.cssText = "position:fixed;left:0;right:0;bottom:0;top:calc(48px + env(safe-area-inset-top));z-index:35;background:color-mix(in srgb,var(--background,#0b0e17) 98%,transparent);border-top:1px solid var(--agy-glass-border,rgba(255,255,255,.14));backdrop-filter:none;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;display:flex;flex-direction:column;";
               document.body.appendChild(el);
             }
             el.style.display = "flex";
@@ -178,9 +178,10 @@
         } catch (e) { console.error("[agy-ssh-home]", e); }
       });
     </script>
-    <script defer src="./agy_lazy.js?v=cf425d1c"></script>
+    <script defer src="./agy_lazy.js?v=e6a17a8e"></script>
     <script defer src="./agy_plugins_ru.js?v=62e4e8c2"></script>
-    <script defer src="./generated/main.js?v=27e0cc8c"></script>
+    <script defer src="./agy_project_picker.js?v=70c8c803"></script>
+    <script defer src="./generated/main.js?v=25fae003"></script>
         <script>
 (function () {
   "use strict";
@@ -328,10 +329,10 @@
     <script defer src="./agy_compactor.js?v=633e8cd4"></script>
     <script defer src="./agy_shield.js?v=98eed8f4"></script>
     <script defer src="./agy_term_keys.js?v=4c6aa2f1"></script>
-    <script defer src="./agy_code_editor.js?v=9e6b56fb"></script>
-    <script defer src="./agy_paths.js?v=2f5d4e36"></script>
+    <script defer src="./agy_code_editor.js?v=1941f22e"></script>
+    <script defer src="./agy_paths.js?v=5acf8649"></script>
     <script defer src="./agy_agents_ui.js?v=6d4263db"></script>
-    <script defer src="./agy_media.js?v=67f1b29a"></script>
+    <script defer src="./agy_media.js?v=0f715521"></script>
     <script defer src="./agy_player.js?v=388d2f03"></script>
     <script defer src="./agy_dictation.js?v=386087e4"></script>
     <script defer src="./agy_voice_recorder.js?v=e0d11828"></script>
@@ -340,7 +341,7 @@
     <script defer src="./agy_scale.js?v=897e01e7"></script>
     <script defer src="./agy_subagent_badge.js?v=fb8f9345"></script>
     <script defer src="./agy_resilient.js?v=bebed9e8"></script>
-    <script defer src="./agy_2412_popups.js?v=0df3b40d"></script>
+    <script defer src="./agy_2412_popups.js?v=693699a2"></script>
     <script defer src="./agy_fix14_settings.js?v=bd08542f"></script>
     <script defer src="./agy_fix15.js?v=cef85cf7"></script>
     <script defer src="./agy_preview.js?v=9dc0aa82"></script>
@@ -348,5 +349,6 @@
     <script defer src="./agy_fix16_picker.js?v=1f68a718"></script>
     <script defer src="./agy_fix18.js?v=9ec2a74e"></script>
   <script defer src="./agy_web_action.js?v=dbf3be1d"></script>
+  <script defer src="./agy_notice.js?v=77e53f44"></script>
 </body>
 </html>

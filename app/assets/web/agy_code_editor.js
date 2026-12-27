@@ -104,9 +104,9 @@
     var st = document.createElement("style");
     st.id = STYLE_ID;
     st.textContent =
-      ".agy-ide{position:fixed;inset:0;z-index:2147483600;display:flex;flex-direction:column;font-family:system-ui,-apple-system,sans-serif;overscroll-behavior:none}" +
-      ".agy-ide.dark{background:#181a20;color:#e5e7eb;--ide-bar:#1e2028;--ide-tab:#14161b;--ide-border:rgba(255,255,255,.1);--ide-muted:#262934;--ide-sub:#9ca3af;--ide-accent:#0b84ff}" +
-      ".agy-ide.light{background:#ffffff;color:#111827;--ide-bar:#f3f4f6;--ide-tab:#e5e7eb;--ide-border:rgba(0,0,0,.12);--ide-muted:#e5e7eb;--ide-sub:#6b7280;--ide-accent:#0b84ff}" +
+      ".agy-ide{position:fixed;inset:0;z-index:2147483600;display:flex;flex-direction:column;font-family:var(--font-family,system-ui,-apple-system,sans-serif);overscroll-behavior:none}" +
+      ".agy-ide.dark{background:var(--background,#181a20);color:var(--foreground,#e5e7eb);--ide-bar:var(--card,#1e2028);--ide-tab:var(--background,#14161b);--ide-border:var(--border,rgba(255,255,255,.1));--ide-muted:var(--muted,#262934);--ide-sub:var(--muted-foreground,#9ca3af);--ide-accent:var(--primary,#0b84ff)}" +
+      ".agy-ide.light{background:var(--background,#ffffff);color:var(--foreground,#111827);--ide-bar:var(--card,#f3f4f6);--ide-tab:var(--muted,#e5e7eb);--ide-border:var(--border,rgba(0,0,0,.12));--ide-muted:var(--muted,#e5e7eb);--ide-sub:var(--muted-foreground,#6b7280);--ide-accent:var(--primary,#0b84ff)}" +
       ".agy-ide-hdr{flex:none;height:calc(50px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 8px 0;display:flex;align-items:center;gap:6px;background:var(--ide-bar);border-bottom:1px solid var(--ide-border);box-sizing:border-box}" +
       ".agy-ide-ibtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;border:none;background:transparent;color:inherit;cursor:pointer;flex:none;padding:0}" +
       ".agy-ide-ibtn:active{background:var(--ide-muted)}" +
@@ -379,32 +379,11 @@
         return;
       }
     }
-    var st = bridge("start");
-    if (!st) { toast(T("Нативный мост недоступен.", "Native bridge unavailable.")); return; }
     var host = root && root.querySelector("[data-ide-host]");
     if (host) host.innerHTML = '<div style="padding:16px;font-size:13px;color:var(--ide-sub)">' + esc(T("Загрузка файла…", "Loading file…")) + '</div>';
-    var id = st.start("fileread", absPath);
-    if (!id || /^ERR/.test(id)) { toast(T("Не удалось открыть файл.", "Could not open file.")); return; }
-    pollJob(id, function (res) {
+
+    function onLoaded(resolved, content) {
       if (!root) return;
-      var chunks = [], resolved = absPath, err = "";
-      String(res.log || "").split("\n").forEach(function (l) {
-        var m;
-        if ((m = /^@@file-resolved (.+)$/.exec(l))) resolved = m[1].trim();
-        else if ((m = /^@@file-b64 (.+)$/.exec(l))) chunks.push(m[1].trim());
-        else if ((m = /^@@error (.+)$/.exec(l))) err = m[1].trim();
-      });
-      if (err || String(res.rc) !== "0") {
-        toast(err || T("Не удалось прочитать файл.", "Could not read file."));
-        mountActiveTab();
-        return;
-      }
-      var content = "";
-      try { content = chunks.length ? b64ToUtf8(chunks.join("")) : ""; } catch (e) {
-        toast(T("Ошибка декодирования файла.", "File decode error."));
-        mountActiveTab();
-        return;
-      }
       rememberRecent(resolved);
       tabs.push({
         path: resolved,
@@ -418,7 +397,73 @@
       activeIdx = tabs.length - 1;
       setDrawer(false);
       mountActiveTab();
-    }, 0);
+    }
+
+    function readViaBridge() {
+      var st = bridge("start");
+      if (!st) { toast(T("Нативный мост недоступен.", "Native bridge unavailable.")); mountActiveTab(); return; }
+      var id = st.start("fileread", absPath);
+      if (!id || /^ERR/.test(id)) {
+        toast(T("Не удалось открыть файл.", "Could not open file."));
+        mountActiveTab();
+        return;
+      }
+      pollJob(id, function (res) {
+        if (!root) return;
+        var chunks = [], resolved = absPath, err = "";
+        String(res.log || "").split("\n").forEach(function (l) {
+          var m;
+          if ((m = /^@@file-resolved (.+)$/.exec(l))) resolved = m[1].trim();
+          else if ((m = /^@@file-b64 (.+)$/.exec(l))) chunks.push(m[1].trim());
+          else if ((m = /^@@error (.+)$/.exec(l))) err = m[1].trim();
+        });
+        if (err || String(res.rc) !== "0") {
+          toast(err || T("Не удалось прочитать файл.", "Could not read file."));
+          mountActiveTab();
+          return;
+        }
+        var content = "";
+        try { content = chunks.length ? b64ToUtf8(chunks.join("")) : ""; } catch (e) {
+          toast(T("Ошибка декодирования файла.", "File decode error."));
+          mountActiveTab();
+          return;
+        }
+        onLoaded(resolved, content);
+      }, 0);
+    }
+
+    /* Основной путь: прямое чтение через WebChannel (без лимита 24 КБ и с поддержкой кириллицы/пробелов). */
+    if (typeof window.__agyReadFile === "function") {
+      var proj = "";
+      try { proj = localStorage.getItem("agyProjectPath") || ""; } catch (_) {}
+      window.__agyReadFile(absPath, proj, 1048576).then(function (res) {
+        if (!root) return;
+        if (res && res.ok) {
+          onLoaded(res.path || absPath, String(res.content || ""));
+          return;
+        }
+        var err = (res && res.error) || "";
+        if (err === "FILE_TOO_LARGE" || err === "BINARY_FILE") {
+          toast(err === "BINARY_FILE"
+            ? T("Бинарный файл — открываю в приложении…", "Binary file — opening in app…")
+            : T("Файл слишком большой для редактора — открываю в приложении…", "File too large for editor — opening in app…"));
+          if (!tabs.length) closeEditor();
+          else mountActiveTab();
+          if (typeof window.__agyOpenFile === "function") window.__agyOpenFile((res && res.path) || absPath, proj);
+          return;
+        }
+        if (err === "FILE_NOT_FOUND") {
+          toast(T("Файл не найден: ", "File not found: ") + (absPath.split("/").pop() || absPath));
+          mountActiveTab();
+          return;
+        }
+        readViaBridge();
+      }).catch(function () {
+        readViaBridge();
+      });
+      return;
+    }
+    readViaBridge();
   }
 
   function setDrawer(open) {

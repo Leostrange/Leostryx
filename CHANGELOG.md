@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.3.1)
-# Changelog — Leostryx (3.3.1)
+# Список изменений — Leostryx (3.3.2)
+# Changelog — Leostryx (3.3.2)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,58 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.3.2 — 2026-12-27 (build 3302: новый диалог создания проекта, нативное открытие файлов в чате без Shizuku, исправление `askQuestion`/502 и скролла экрана «Устройства», обновлённый `LeostryxBridge.exe` и уведомления разработчика)
+
+<!-- RU -->
+### Добавлено
+- **Новый компактный диалог создания проекта (`agy_project_picker.js`, `generated/main.js`, `tests/unit/test_project_picker.test.mjs`):** отдельный нативный `<dialog>` в Shadow DOM с адаптацией к активной теме приложения (`96%` непрозрачности), плавным скроллом списка папок, фиксированной компактной высотой (`max-height: 368px`), быстрой кнопкой «Внутреннее» и корректным созданием папок (включая кириллицу и пробелы).
+- **Нативное открытие файлов в чате без Shizuku (`WebChannel.java`, `classes6.dex`, `agy_ssh.js`, `agy_paths.js`, `agy_code_editor.js`, `agy_media.js`):** операции `file.open` (`AppFileProvider` + `Intent.ACTION_VIEW`), `file.read` (до 1 МиБ UTF-8 без обрезки 24 КБ, с кириллицей и пробелами) и `file.readBase64` — код и текст открываются в адаптированном под тему редакторе, фото в Lightbox, видео и документы в системном плеере/приложении.
+- **Уведомления разработчика (`agy_notice.js`, `notice.json`, `agy_2412_popups.js`, `agy_tools.js`):** фоновая проверка `notice.json` с переключателем в настройках уведомлений (токен в APK не хранится).
+
+### Исправлено
+- **Создание проекта:** устранено зависание/сброс при вводе названия, вылет при тапе в поле ввода, появление старого FastPick поверх нового окна и серое затемнение фона.
+- **Открытие файлов в чате:** исправлен перехват кликов внутри `.agy-path-sheet` (долгое нажатие больше не блокирует обычный тап по кнопке «Открыть» и файлам).
+- **Удалённый чат (ПК-мост) — зависание карточек `askQuestion`/`confirm` и `HTTP 502` (`agy_remote_control.js`, `tools/pc_bridge/leostryx_pc_bridge.py`, `LeostryxBridge.exe`):**
+  - в `drawInteractDock()` сброс `lastDockSig` изменён с `""` на `null` во всех 5 местах (устранено сравнение `"" === ""`, из-за которого карточка вопроса/подтверждения не исчезала после ответа), добавлена очистка дока при смене/создании/удалении чата;
+  - исправлен формат ответа `askQuestion` (`writeInResponse` + `skipped`), кэширование `trajectoryId`, отказ от повторного сканирования портов при `HTTPError` и маппинг `scope` разрешений; обновлён `LeostryxBridge.exe`.
+- **Внешний вид удалённого чата (`agy_remote_control.css`, `agy_remote_control.js`):** убрана бирюзовая прямоугольная обводка поля ввода (`no-focus-ring`), шапка, панель ввода, иконки действий и интерактивный док приведены к стилю основного чата Leostryx.
+- **Экран «Устройства / Удалённое управление» (`agy_remote_control.js`, `agy_remote_control.css`, `index.html`):**
+  - `render()` теперь снимает класс `agy-pc-active` при выходе из чата ПК — восстановлен плавный вертикальный скролл без обрезки нижней части окна;
+  - переработана компоновка: «Antigravity на ПК» и сохранённые ПК вынесены наверх, добавлена кнопка возврата «← В чат», карточки устройств и блок подключения уплотнены, «SSH / VPS» свёрнут в одну строку (убран дубль QR), «Безопасность устройства» стала сворачиваемой (`<details>`).
+- **Версия и кэш-бастинг:** `versionName = 3.3.2`, `versionCode = 3302`, обновлены `?v=<sha8>` в `app/assets/web/index.html` и `app/assets/web/agy_lazy.js`.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.3.2-standard.apk`: `7749f61a84797ef93874f10a8398cb7286e30d3493d9bc232ac9c3173c521e81`
+- `Leostryx-3.3.2-bypass.apk`: `41753688785e393dda5a2cf918a6657bc8fd50bd6b18f53bdf012affd67ed616`
+- `LeostryxBridge.exe`: `4fb5203665b4c293298689ab315db79e3d03f271867107424d753b0741b011a0`
+- Полный список (включая `Leostryx-3.3.2-source.zip`) — в `SHA256SUMS-3.3.2.txt`.
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+- **Compact Android project picker dialog (`agy_project_picker.js`, `generated/main.js`, `tests/unit/test_project_picker.test.mjs`):** standalone native `<dialog>` in Shadow DOM matching the active app theme (`96%` opacity), smooth folder scrolling, fixed compact height (`max-height: 368px`), quick "Internal" shortcut, and reliable directory creation (including Cyrillic and spaces).
+- **Native in-chat file opening without Shizuku (`WebChannel.java`, `classes6.dex`, `agy_ssh.js`, `agy_paths.js`, `agy_code_editor.js`, `agy_media.js`):** added `file.open` (`AppFileProvider` + `Intent.ACTION_VIEW`), `file.read` (up to 1 MiB UTF-8 without 24 KiB truncation, supporting Cyrillic/spaces), and `file.readBase64` — code/text opens in the theme-aware editor, photos in Lightbox, videos and documents in the system player/viewer.
+- **Developer broadcast notices (`agy_notice.js`, `notice.json`, `agy_2412_popups.js`, `agy_tools.js`):** periodic `notice.json` check with a toggle in notification settings (no token bundled in the APK).
+
+### Fixed
+- **Project creation:** fixed reset/freeze while typing a project name, crash on tapping the input field, old FastPick overlay appearing above the dialog, and grey backdrop dimming.
+- **Opening files in chat:** fixed long-press click guard inside `.agy-path-sheet` that swallowed regular taps on Open and file cards.
+- **Remote PC chat — stuck `askQuestion`/`confirm` cards & `HTTP 502` (`agy_remote_control.js`, `tools/pc_bridge/leostryx_pc_bridge.py`, `LeostryxBridge.exe`):**
+  - changed `lastDockSig` resets from `""` to `null` across all 5 sites in `drawInteractDock()` (fixing `"" === ""` early return that left answered cards stuck in the DOM) and cleared the dock on chat switch/create/delete;
+  - fixed `askQuestion` response payload (`writeInResponse` + `skipped`), cached `trajectoryId`, stopped port re-scanning on `HTTPError`, mapped permission `scope`, and updated `LeostryxBridge.exe`.
+- **Remote chat styling (`agy_remote_control.css`, `agy_remote_control.js`):** removed the harsh cyan rectangular focus outline on the composer (`no-focus-ring`) and aligned the header, composer, message action icons, and interactive dock with the main Leostryx chat.
+- **Devices / Remote Control screen (`agy_remote_control.js`, `agy_remote_control.css`, `index.html`):**
+  - `render()` now removes `agy-pc-active` when leaving PC chat, restoring smooth vertical scrolling with bottom safe-area inset instead of clipping;
+  - compacted layout: "Antigravity on PC" and saved PCs moved to the top, added a quick "← Back to chat" pill, tightened device cards and pairing controls, collapsed "SSH / VPS" to a single compact row (removing duplicate QR button), and made "Device security" a collapsible `<details>` block.
+- **Version & cache-busting:** `versionName = 3.3.2`, `versionCode = 3302`, refreshed `?v=<sha8>` hashes in `app/assets/web/index.html` and `app/assets/web/agy_lazy.js`.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.3.2-standard.apk`: `7749f61a84797ef93874f10a8398cb7286e30d3493d9bc232ac9c3173c521e81`
+- `Leostryx-3.3.2-bypass.apk`: `41753688785e393dda5a2cf918a6657bc8fd50bd6b18f53bdf012affd67ed616`
+- `LeostryxBridge.exe`: `4fb5203665b4c293298689ab315db79e3d03f271867107424d753b0741b011a0`
+- Full checksum list (including `Leostryx-3.3.2-source.zip`) is in `SHA256SUMS-3.3.2.txt`.
+<!-- /EN -->
 
 ## v3.3.1 — 2026-12-26 (build 3301: `LeostryxBridge.exe` для Windows, ускорение чата и клавиатуры WebView, фото/документы/размышления, модели/мышление, локальные разрешения и фикс `AgyResponses`)
 

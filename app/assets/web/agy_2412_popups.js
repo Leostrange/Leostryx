@@ -654,6 +654,25 @@
     card.appendChild(chkRow("onQuestion", T("Уведомлять при вопросе агента и запросе подтверждения (с быстрым ответом)", "Notify on agent questions & confirmations (with quick reply)")));
     card.appendChild(chkRow("inForeground", T("Показывать уведомления, даже когда приложение открыто", "Show notifications even while app is open")));
 
+    // Developer broadcast notices toggle (stored in localStorage.agy_notice_enabled)
+    (function () {
+      var lbl = document.createElement("label");
+      lbl.id = "agy-dev-notice-toggle-row";
+      lbl.style.cssText = "display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--foreground);cursor:pointer;user-select:none;";
+      var inp = document.createElement("input");
+      inp.type = "checkbox";
+      try { inp.checked = localStorage.getItem("agy_notice_enabled") !== "0"; } catch (_) { inp.checked = true; }
+      inp.style.cssText = "width:16px;height:16px;accent-color:var(--primary,#8b94ff);flex-shrink:0;";
+      inp.addEventListener("change", function () {
+        try { localStorage.setItem("agy_notice_enabled", inp.checked ? "1" : "0"); } catch (_) {}
+      });
+      var sp = document.createElement("span");
+      sp.textContent = T("Новости и предупреждения разработчика", "Developer news & warnings");
+      lbl.appendChild(inp);
+      lbl.appendChild(sp);
+      card.appendChild(lbl);
+    })();
+
     var row = document.createElement("div");
     row.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;";
     var btnTest = document.createElement("button");

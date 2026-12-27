@@ -8,6 +8,16 @@
 
 Веб-слой Antigravity представляет собой специализированный UI-фронтенд, упакованный в ассеты приложения и оптимизированный для работы на сенсорных экранах Android (ARM64). Вместо загрузки через классическую схему `file:///android_asset/` (блокирующую современные возможности браузера и работу ConnectRPC), интерфейс монтируется в `WebView` через `loadDataWithBaseURL` на доверенный origin loopback-сервера `https://127.0.0.1:<port>/`.
 
+### Выбор папки проекта в Android
+
+`agy_project_picker.js` загружается до `generated/main.js`. Провайдер `showInteractiveFolderPicker` вызывает `window.agyPickProject(options)` до монтирования FastPick. Модуль возвращает `Promise<путь | undefined>` или `null` для штатного резервного окна. Один компактный `dialog` в Shadow DOM наследует цвета и шрифт активной темы приложения (фон 96% непрозрачности), оставляет быструю кнопку «Внутреннее» и использует `fetchDirectoryContents`, `createDirectory` и `statPath` того же рабочего окружения. Регистрация проекта остаётся в `addWorkspace`. При обновлении бандла проверяйте точку подключения тестом `node --test tests/unit/test_project_picker.test.mjs` из корня репозитория.
+
+### Открытие файлов в чате (документы, изображения, видео, код)
+
+`WebChannel` (`app/classes6.dex`) предоставляет нативные операции `file.open` (`Intent.ACTION_VIEW` + `AppFileProvider`, без Shizuku), `file.read` (до 1 МБ UTF-8, без обрезки 24 КБ и с поддержкой кириллицы/пробелов) и `file.readBase64` (для Lightbox), проброшенные через `agy_ssh.js` (`window.__agyOpenFile`, `window.__agyReadFile`, `window.__agyReadFileBase64`).
+- Код и текст открываются в `agy_code_editor.js` (адаптирован под активную тему), с автоматическим переходом на системное приложение для бинарных или слишком больших файлов.
+- Изображения (как `<img>`, так и ссылки `file://`) открываются в Lightbox (`agy_media.js`); видео-вложения и ссылки открываются системным плеером или встроенным `<video>`-плеером; документы (PDF, Office, архивы и т.д.) открываются системным приложением через `AppFileProvider`.
+
 ### Архитектурная диаграмма взаимодействий
 
 ```mermaid

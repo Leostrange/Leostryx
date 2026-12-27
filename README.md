@@ -4,7 +4,7 @@
 
 Откройте проект на телефоне и опишите задачу в чате. Leostryx работает на базе Antigravity: агент может изменить код, запустить команду в терминале и собрать приложение прямо на Android. Выберите Gemini или подключите своего ИИ-провайдера.
 
-**Стабильный релиз · 3.3.1 · сборка 3301**<br>
+**Стабильный релиз · 3.3.2 · сборка 3302**<br>
 Android 8.0 и выше · ARM64
 
 - **[Скачать Standard APK][standard]** — основной вариант для Gemini и пользовательских провайдеров.
@@ -35,15 +35,14 @@ Android 8.0 и выше · ARM64
 
 </details>
 
-## Что нового в 3.3.1
+## Что нового в 3.3.2
 
-- **`LeostryxBridge.exe` для Windows (Wi-Fi / Tailscale / HTTPS 4G без VPS).** Готовое приложение в системном трее с чётким QR-кодом, автозапуском, кнопкой Брандмауэра Windows (UAC) и встроенным Cloudflare Tunnel (HTTP/2 over TCP 443) — Python не нужен. Подробнее: [tools/pc_bridge/README.md](tools/pc_bridge/README.md).
-- **Ускорение удалённого чата и устранение лага клавиатуры в Android WebView.** Прямой `fetch()` для всех эндпоинтов по `https://` / LAN, мгновенное оптимистичное скрытие карточек `question`/`confirm` (с откатом при ошибке), инкрементальный рендер ленты, отказ от сброса `height = "auto"` при росте текста, защита IME-композиции, умный поллинг (пауза при печати, `4.5 с` в простое) и CSS-изоляция (`contain`, `content-visibility`, отключение `backdrop-filter` на композере).
-- **Фото, документы и размышления агента прямо в чате ПК.** Квадратные плитки вложений с `✕` внизу, сжатие крупных фото (`1280 px` JPEG), чанковая отправка/чтение без лимита `termrun` (`4000` символов) и без обрезки длинных чатов, ленивый показ фото в Lightbox, встроенный просмотр текстовых документов, блок **«Размышления»** (`thinking` / `thinkingDuration`) и закреплённая панель интерактивных вопросов `askQuestion` (`‹ 1 / N ›`).
-- **Модели, мышление и локальные разрешения.** Отображение `defaultModel` в режиме «Авто (ПК)», компактные кнопки уровней (`Low / Med / High / XH`) прямо в строках моделей, отдельная полоса **«Мышление»**, индикатор режима на кнопке щита и выбор области разрешения в карточках подтверждения (**Отклонить / Разрешить 1 раз / Для чата / Всегда**).
-- **Фикс `AgyResponses` (`classes7.dex`).** Обновлён `User-Agent` для `api.xingchiapi.com` (`codex_cli_rs/0.177.3`).
+- **Новый компактный диалог создания проекта.** Нативный `<dialog>` в Shadow DOM с адаптацией к теме приложения (`96%` непрозрачности), плавным скроллом папок, поддержкой кириллицы/пробелов и быстрым переходом во внутреннее хранилище — без вылетов и наложения старого окна.
+- **Нативное открытие файлов в чате без Shizuku.** Код и текстовые файлы открываются во встроенном редакторе (до 1 МиБ UTF-8), изображения в Lightbox, а видео и документы — в системных приложениях через `AppFileProvider` (`WebChannel` в `classes6.dex`).
+- **Исправления удалённого чата и обновлённый `LeostryxBridge.exe`.** Устранено зависание карточек `askQuestion`/`confirm` после ответа (`lastDockSig = null`) и ошибка `HTTP 502` на стороне моста (`writeInResponse` + `skipped`), убрана лишняя обводка поля ввода, интерфейс удалённого чата приближен к основному.
+- **Компактный экран «Устройства» с исправленным скроллом.** Сохранённые ПК вынесены наверх с кнопкой возврата «← В чат», убрана обрезка нижней части окна (`agy-pc-active`), «SSH / VPS» свёрнут в одну строку, «Безопасность устройства» стала сворачиваемым блоком.
 
-[Все изменения 3.3.1][release] · [История версий](CHANGELOG.md)
+[Все изменения 3.3.2][release] · [История версий](CHANGELOG.md)
 
 ## Гайд: удалённое управление ПК (Leostryx Bridge for Windows)
 
@@ -76,7 +75,7 @@ Android 8.0 и выше · ARM64
 <details>
 <summary><strong>Исходники и сборка</strong></summary>
 
-[Архив исходников релиза][source] — единый zip-архив `Leostryx-3.3.1-source.zip` со всем деревом исходников проекта (включая `smali/com/agy/*`, без `.git`, `dist` и ключей подписи). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
+[Архив исходников релиза][source] — единый zip-архив `Leostryx-3.3.2-source.zip` со всем деревом исходников проекта (включая `smali/com/agy/*`, без `.git`, `dist` и ключей подписи). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
 
 ```sh
 python3 rebuild.py both
@@ -91,7 +90,7 @@ python3 rebuild.py both
 
 Leostryx is an Android build of Antigravity for working with an AI coding agent on your phone. Open a project, choose a provider and use the chat to edit files or run commands.
 
-**Stable release 3.3.1, build 3301** requires Android 8.0 or later on ARM64. Download [Standard][standard], [Bypass][bypass], or the standalone Windows tray app [`LeostryxBridge.exe`][bridge] (no Python required, supports Wi-Fi, Tailscale, and 4G/5G via Cloudflare Tunnel HTTPS). This release delivers full Android WebView keyboard lag elimination, direct `fetch()` across all endpoints over HTTPS/LAN, instant optimistic dismissal for interactive cards, incremental feed rendering, inline image/document viewers, collapsible agent thinking blocks, `defaultModel` & inline model/thinking selectors, permission scopes (`once` / `conversation` / `always`), and updated `AgyResponses` `User-Agent`. See [tools/pc_bridge/README.md](tools/pc_bridge/README.md) and the [release notes][release].
+**Stable release 3.3.2, build 3302** requires Android 8.0 or later on ARM64. Download [Standard][standard], [Bypass][bypass], or the updated standalone Windows tray app [`LeostryxBridge.exe`][bridge] (no Python required, supports Wi-Fi, Tailscale, and 4G/5G via Cloudflare Tunnel HTTPS). This release introduces a compact theme-aware Android project picker, native in-chat file/media/document opening without Shizuku (`AppFileProvider` + `WebChannel`), fixes for stuck `askQuestion`/`confirm` cards and `HTTP 502` on the PC bridge, a polished remote chat UI, and a compact smoothly scrollable Devices screen. See [tools/pc_bridge/README.md](tools/pc_bridge/README.md) and the [release notes][release].
 
 </details>
 
@@ -99,10 +98,10 @@ Leostryx is an Android build of Antigravity for working with an AI coding agent 
 
 Leostryx основан на [Antigravity для Android](https://github.com/werdio325-png/antigravity-android). Сборку поддерживает [Leostrange](https://github.com/Leostrange). Код проекта распространяется по [Apache License 2.0](LICENSE). Для сторонних компонентов действуют лицензии их авторов.
 
-[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.1/Leostryx-3.3.1-standard.apk
-[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.1/Leostryx-3.3.1-bypass.apk
-[bridge]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.1/LeostryxBridge.exe
-[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.3.1
-[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.1/SHA256SUMS-3.3.1.txt
-[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.3.1
+[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.2/Leostryx-3.3.2-standard.apk
+[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.2/Leostryx-3.3.2-bypass.apk
+[bridge]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.2/LeostryxBridge.exe
+[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.3.2
+[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.2/SHA256SUMS-3.3.2.txt
+[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.3.2
 [telegram]: https://t.me/+qji9jQ68cWRmZDky

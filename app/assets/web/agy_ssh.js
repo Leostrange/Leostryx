@@ -345,6 +345,56 @@
     return null;
   };
 
+  window.__agyPostNotice = async function (opts) {
+    if (!port || !opts) return false;
+    try {
+      const res = await request("notice.post", {
+        title: String(opts.title || "Leostryx"),
+        body: String(opts.body || ""),
+        tag: String(opts.tag || "agy_dev_notice"),
+        url: String(opts.url || ""),
+        level: String(opts.level || "info"),
+      });
+      return !!(res && res.posted);
+    } catch {
+      return false;
+    }
+  };
+
+  window.__agyOpenFile = async function (path, projectHint) {
+    if (!port || !path) return { ok: false, error: port ? "INVALID_REQUEST" : "NO_CHANNEL" };
+    try {
+      return await request("file.open", {
+        path: String(path),
+        projectHint: String(projectHint || ""),
+      });
+    } catch (error) {
+      return { ok: false, error: (error && error.message) || "OPEN_FAILED" };
+    }
+  };
+
+  window.__agyReadFile = async function (path, projectHint, maxBytes) {
+    if (!port || !path) return { ok: false, error: port ? "INVALID_REQUEST" : "NO_CHANNEL" };
+    try {
+      const payload = { path: String(path), projectHint: String(projectHint || "") };
+      if (maxBytes) payload.maxBytes = Number(maxBytes);
+      return await request("file.read", payload);
+    } catch (error) {
+      return { ok: false, error: (error && error.message) || "READ_FAILED" };
+    }
+  };
+
+  window.__agyReadFileBase64 = async function (path, projectHint, maxBytes) {
+    if (!port || !path) return { ok: false, error: port ? "INVALID_REQUEST" : "NO_CHANNEL" };
+    try {
+      const payload = { path: String(path), projectHint: String(projectHint || "") };
+      if (maxBytes) payload.maxBytes = Number(maxBytes);
+      return await request("file.readBase64", payload);
+    } catch (error) {
+      return { ok: false, error: (error && error.message) || "READ_FAILED" };
+    }
+  };
+
   function catalogKey(profile, agent) {
     return profile.id + ":" + agent;
   }
