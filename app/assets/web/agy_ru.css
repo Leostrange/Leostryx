@@ -1202,7 +1202,7 @@ body.light #agy-ctx-popup {
 .agy-tools .agy-t-btns .agy-t-btn { text-align: center; padding: 5px 10px; }
 .agy-tools .agy-t-row > .agy-t-btn { align-self: flex-end; padding: 5px 10px; }
 .agy-tools .agy-t-sec { margin: 20px 0 10px; font-weight: 600; font-size: 14px; }
-.agy-tools .agy-t-group, .agy-tools .agy-t-card { border: 1px solid var(--border, rgba(127,127,127,.3)); border-radius: 12px; content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.agy-tools .agy-t-group, .agy-tools .agy-t-card { border: 1px solid var(--border, rgba(127,127,127,.3)); border-radius: 12px; }
 .agy-tools .agy-t-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; }
 .agy-tools .agy-t-row { display: flex; align-items: stretch; gap: 10px; padding: 10px 12px; contain: layout style; }
 .agy-tools .agy-t-row + .agy-t-row { border-top: 1px solid var(--border, rgba(127,127,127,.3)); }

@@ -42,13 +42,15 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **Кнопка отправки:** явное снятие `disabled` и `type="button"` с прямым вызовом `doSend()` при прикреплённых файлах.
 - **`AgyResponses.java` (`classes7.dex`):** обновлён `XINGCHI_USER_AGENT` для `api.xingchiapi.com` на `"codex_cli_rs/0.177.3"`; пересобраны `classes6.dex` и `classes7.dex`.
 - **Кнопка «Отправить отзыв» на экране сбоя ErrorBoundary (`agy_lazy.js`):** перехват клика в фазе capture при упавшем дереве React (`Что-то пошло не так` / `Something went wrong`); текст ошибки копируется в буфер обмена и отправляется через `mailto:xmetalcore@outlook.com` (с резервным `am start -a android.intent.action.SENDTO` через `rish`).
-- **Пустая вкладка «Инструменты» и `RangeError: Maximum call stack size exceeded` (`agy_tools.js`):** устранена бесконечная рекурсия в `installed(it)` (строка бейджа для `kind === "op"` / `CMake 3.22.1` ошибочно находилась внутри `installed(it)` и вызывала саму себя) — перенесена в `badge(it)`; также `render()` больше не выходит раньше времени до присоединения к DOM.
-- **Версия и кэш-бастинг:** `versionName = 3.3.1`, `versionCode = 3301`, обновлены `?v=<sha8>` в `app/assets/web/agy_lazy.js` (`db476afd`) и `app/assets/web/index.html` (`093f849f`).
+- **Пустая вкладка «Инструменты» и `RangeError: Maximum call stack size exceeded` (`agy_tools.js`):** устранена бесконечная рекурсия в `installed(it)` (строка бейджа для `kind === "op"` / `CMake 3.22.1` ошибочно находилась внутри `installed(it)` и вызывала саму себя) — перенесена в `badge(it)`; `render()` больше не выходит раньше времени до присоединения к DOM.
+- **Мигание нижних блоков и прыжки страницы в «Инструментах» (`agy_ru.css`, `agy_tools.js`):** убрано `content-visibility: auto; contain-intrinsic-size: auto 72px;` с `.agy-t-group` / `.agy-t-card` (экран рисуется сразу целиком) и добавлена компенсация `scroller.scrollTop` по смещению нажатой кнопки `data-version-toggle` (`AGP`, `Gradle`, `NDK`, `Node`, `Java` и др.).
+- **`CMake 3.22.1` (`agy_tools.sh`, `agy_tools.js`):** `op_cmake3221()` теперь указывает `ld-linux-aarch64.so.1` на реальный ELF (`cmake.bin` / `cpack.bin` / `ctest.bin`, если `.bin` существует, а не на shell-обёртку), проверяет код возврата `--version` и пишет видимые `step`-строки вместо `(пока пусто)`; в `op_status()` и `parse()` добавлен вывод и разбор `@@cmake3221 3.22.1` (статус сохраняется после скролла и перезахода). Проверено реальной сборкой и запуском C++17 проекта (`CMake 3.22.1` + `Ninja` + `Clang 21.1.8`).
+- **Версия и кэш-бастинг:** `versionName = 3.3.1`, `versionCode = 3301`, обновлены `?v=<sha8>` в `app/assets/web/agy_lazy.js` (`e267265d`) и `app/assets/web/index.html` (`agy_ru.css`: `a268ac99`, `agy_lazy.js`: `cf425d1c`).
 
 ### Контрольные суммы сборки (SHA-256)
-- `Leostryx-3.3.1-standard.apk`: `f44285f5e4801a6015bba1fd5bebef87eacc2a5c1799b8393ff107aacd8e9378`
-- `Leostryx-3.3.1-bypass.apk`: `125aeb321ce1b5422337e42bbefa975f0f548a6bbaa2db9cfad4e7db5e55aa11`
-- `Leostryx-3.3.1-source.zip`: `94ad2ce03cc8b8cde67af2e4e527ce20f12f324b5d8e935bdf84f251a0fa8c51`
+- `Leostryx-3.3.1-standard.apk`: `8af6350236763a8f5e3a287c2d0ae62b984e5d5bf9f7a21628625acfbaa28da3`
+- `Leostryx-3.3.1-bypass.apk`: `81139e15fff0af6f2954142ebd4fc595eca4b6c59fd4132e0a1ea361e163392b`
+- `Leostryx-3.3.1-source.zip`: `7fb10f8b4f18bcf9ea90e1cfe673659ca19c999f1497e32a2adf476973618d24`
 - `LeostryxBridge.exe`: `78141ee5d2fc3fa45da624b9f4e25cd136ef12a68ff519b91097bff6010def0f`
 - Полный список — в `SHA256SUMS-3.3.1.txt`.
 <!-- /RU -->
@@ -86,12 +88,14 @@ Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -
 - **`AgyResponses.java` (`classes7.dex`):** updated `XINGCHI_USER_AGENT` for `api.xingchiapi.com` to `"codex_cli_rs/0.177.3"`; rebuilt `classes6.dex` and `classes7.dex`.
 - **ErrorBoundary "Send feedback" button (`agy_lazy.js`):** capture-phase click interceptor when the React tree has crashed (`Something went wrong` / `Что-то пошло не так`); copies the crash report to the clipboard and opens `mailto:xmetalcore@outlook.com` (with `rish` `am start -a android.intent.action.SENDTO` fallback).
 - **Empty "Tools" tab & `RangeError: Maximum call stack size exceeded` (`agy_tools.js`):** fixed infinite recursion in `installed(it)` (a `badge()` line for `kind === "op"` / `CMake 3.22.1` was accidentally inside `installed(it)` calling itself) by moving it to `badge(it)`; `render()` also guards initial mount before DOM attachment.
-- **Version & cache-busting:** `versionName = 3.3.1`, `versionCode = 3301`, refreshed `?v=<sha8>` hashes in `app/assets/web/agy_lazy.js` (`db476afd`) and `app/assets/web/index.html` (`093f849f`).
+- **Blank lower-block flash & scroll jumps in Tools (`agy_ru.css`, `agy_tools.js`):** removed `content-visibility: auto; contain-intrinsic-size: auto 72px;` from `.agy-t-group` / `.agy-t-card` (full immediate paint) and compensated `scroller.scrollTop` by the clicked `data-version-toggle` button's Y delta (`AGP`, `Gradle`, `NDK`, `Node`, `Java`, etc.).
+- **`CMake 3.22.1` (`agy_tools.sh`, `agy_tools.js`):** `op_cmake3221()` now points `ld-linux-aarch64.so.1` at the real ELF (`cmake.bin` / `cpack.bin` / `ctest.bin` when present instead of a shell wrapper), checks the exit code of `--version`, and emits visible `step` lines; `op_status()` and `parse()` now emit and parse `@@cmake3221 3.22.1` so the installed state persists. Verified with a real C++17 `CMake 3.22.1` + `Ninja` + `Clang 21.1.8` build & run.
+- **Version & cache-busting:** `versionName = 3.3.1`, `versionCode = 3301`, refreshed `?v=<sha8>` hashes in `app/assets/web/agy_lazy.js` (`e267265d`) and `app/assets/web/index.html` (`agy_ru.css`: `a268ac99`, `agy_lazy.js`: `cf425d1c`).
 
 ### Build checksums (SHA-256)
-- `Leostryx-3.3.1-standard.apk`: `f44285f5e4801a6015bba1fd5bebef87eacc2a5c1799b8393ff107aacd8e9378`
-- `Leostryx-3.3.1-bypass.apk`: `125aeb321ce1b5422337e42bbefa975f0f548a6bbaa2db9cfad4e7db5e55aa11`
-- `Leostryx-3.3.1-source.zip`: `94ad2ce03cc8b8cde67af2e4e527ce20f12f324b5d8e935bdf84f251a0fa8c51`
+- `Leostryx-3.3.1-standard.apk`: `8af6350236763a8f5e3a287c2d0ae62b984e5d5bf9f7a21628625acfbaa28da3`
+- `Leostryx-3.3.1-bypass.apk`: `81139e15fff0af6f2954142ebd4fc595eca4b6c59fd4132e0a1ea361e163392b`
+- `Leostryx-3.3.1-source.zip`: `7fb10f8b4f18bcf9ea90e1cfe673659ca19c999f1497e32a2adf476973618d24`
 - `LeostryxBridge.exe`: `78141ee5d2fc3fa45da624b9f4e25cd136ef12a68ff519b91097bff6010def0f`
 - Full checksum list is in `SHA256SUMS-3.3.1.txt`.
 <!-- /EN -->

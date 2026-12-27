@@ -513,7 +513,7 @@
   var lastDone = null, hiddenJob = null;
 
   function parse(j) {
-    if (j.op === "status") special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false, sdkhome: null, stubs: [], gradle: "", agp: "", gradlecached: [], agpcached: [], ndkVersions: [], ndkActive: "", javaActive: "", javaInstalled: [], cmakeBridge: "" };
+    if (j.op === "status") special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false, sdkhome: null, stubs: [], gradle: "", agp: "", gradlecached: [], agpcached: [], ndkVersions: [], ndkActive: "", javaActive: "", javaInstalled: [], cmakeBridge: "", cmake3221: "" };
     (j.log || "").split("\n").forEach(function (line) {
       var m;
       if ((m = /^@@pkg (\S+) (\S+) (\S+)/.exec(line))) status[m[1]] = { avail: m[2], inst: m[3] };
@@ -533,6 +533,7 @@
       else if ((m = /^@@java-active (\S+)/.exec(line))) special.javaActive = m[1];
       else if ((m = /^@@java-installed (\S+)/.exec(line))) { special.javaInstalled = special.javaInstalled || []; if (special.javaInstalled.indexOf(m[1]) < 0) special.javaInstalled.push(m[1]); }
       else if ((m = /^@@cmake-bridge (\S+) (\S+)/.exec(line))) special.cmakeBridge = m[2] === "ok" ? m[1] : "";
+      else if ((m = /^@@cmake3221 (\S+)/.exec(line))) special.cmake3221 = m[1] === "-" ? "" : m[1];
       else if ((m = /^@@(ok|fail) (\S+) ?(.*)$/.exec(line))) checks[m[2]] = { ok: m[1] === "ok", text: m[3] };
       else if ((m = /^@@npm (\S+) (\S+)/.exec(line))) status["npm:" + m[1]] = { inst: m[2] !== "-" };
       else if ((m = /^@@pip (\S+) (\S+)/.exec(line))) status["pip:" + m[1]] = { inst: m[2] !== "-" };
@@ -1220,7 +1221,26 @@
   function onClick(e) {
     var b = e.target.closest("button,input"); if (!b || b.disabled) return;
     var toggle = b.getAttribute("data-version-toggle");
-    if (toggle) { versionOpen[toggle] = !versionOpen[toggle]; render(); return; }
+    if (toggle) {
+      var scroller = b.closest('[data-testid="settings-main-scroller"]') || (root && root.parentElement) || document.scrollingElement;
+      var beforeTop = scroller ? scroller.scrollTop : 0;
+      var beforeY = b.getBoundingClientRect ? b.getBoundingClientRect().top : null;
+      versionOpen[toggle] = !versionOpen[toggle];
+      render();
+      if (scroller) {
+        var nextBtn = root && root.querySelector ? root.querySelector('[data-version-toggle="' + toggle.replace(/"/g, '\\"') + '"]') : null;
+        if (beforeY !== null && nextBtn && nextBtn.getBoundingClientRect) {
+          var afterY = nextBtn.getBoundingClientRect().top;
+          scroller.scrollTop = Math.max(0, beforeTop + (afterY - beforeY));
+        } else {
+          scroller.scrollTop = beforeTop;
+        }
+        if (nextBtn && typeof nextBtn.focus === "function") {
+          try { nextBtn.focus({ preventScroll: true }); } catch (_) {}
+        }
+      }
+      return;
+    }
     if (b.matches("input[data-sel]")) {
       var selectedId = b.getAttribute("data-sel");
       var proposed = Object.keys(selected).filter(function(k) { return selected[k] && k !== selectedId; });

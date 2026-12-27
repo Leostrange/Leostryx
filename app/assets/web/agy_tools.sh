@@ -1108,6 +1108,11 @@ op_status() {
     else
         say "@@cmake-bridge 3.22.1 -"
     fi
+    if [ -x "$SDK/cmake/3.22.1/bin/cmake" ] && { [ -x "$SDK/cmake/3.22.1-kitware/bin/cmake.bin" ] || [ -x "$SDK/cmake/3.22.1-kitware/bin/cmake" ]; }; then
+        say "@@cmake3221 3.22.1"
+    else
+        say "@@cmake3221 -"
+    fi
     if [ -x "$HOME/flutter_sdk/bin/flutter" ] && [ -x "$HOME/flutter_sdk/bin/cache/dart-sdk/bin/dart" ] && [ -f "$HOME/flutter_sdk/bin/cache/flutter_tools.snapshot" ]; then say "@@special flutter ok"; else say "@@special flutter -"; fi
     command -v pnpm >/dev/null 2>&1 && say "@@npm pnpm ok" || say "@@npm pnpm -"
     command -v tsc  >/dev/null 2>&1 && say "@@npm typescript ok" || say "@@npm typescript -"
@@ -7201,21 +7206,30 @@ op_cmake3221() {
     local loader="$HOME/runtime/lib/ld-linux-aarch64.so.1"
     [ -x "$loader" ] || fail "missing glibc loader: $loader"
     mkdir -p "$PREFIX/tmp" "$dst/bin" "$kw" "$HOME/.gemini/config"
-    if [ ! -x "$kw/bin/cmake" ]; then
+    if [ ! -x "$kw/bin/cmake.bin" ] && [ ! -x "$kw/bin/cmake" ]; then
         step "Downloading Kitware CMake $ver (ARM64)"
         curl -fL --retry 3 -o "$tgz" "$url" || fail "download cmake $ver"
         step "Extracting CMake $ver"
         tar -xzf "$tgz" -C "$kw" --strip-components=1 || fail "extract cmake $ver"
         rm -f "$tgz"
+    else
+        step "Using existing Kitware CMake $ver in $kw"
     fi
+    local real_bin
     for t in cmake cpack ctest; do
-        [ -x "$kw/bin/$t" ] || continue
+        if [ -x "$kw/bin/$t.bin" ]; then
+            real_bin="$kw/bin/$t.bin"
+        elif [ -x "$kw/bin/$t" ]; then
+            real_bin="$kw/bin/$t"
+        else
+            continue
+        fi
         rm -f "$dst/bin/$t"
         cat > "$dst/bin/$t" <<EOF
 #!/system/bin/sh
 # AGY Kitware CMake $ver wrapper (real ARM64 $ver via bundled glibc loader)
 unset LD_PRELOAD LD_LIBRARY_PATH
-exec "$loader" --library-path "$HOME/runtime/lib" "$kw/bin/$t" "\$@"
+exec "$loader" --library-path "$HOME/runtime/lib" "$real_bin" "\$@"
 EOF
         chmod 755 "$dst/bin/$t"
     done
@@ -7232,7 +7246,10 @@ EOF
     fi
     printf '%s\n' "$ver" > "$HOME/.gemini/config/agy-cmake.state"
     local out
-    out="$("$dst/bin/cmake" --version 2>&1 | head -n1)"
+    out="$("$dst/bin/cmake" --version 2>&1)" || fail "cmake $ver check failed: $(printf '%s' "$out" | head -n1)"
+    out="$(printf '%s' "$out" | head -n1)"
+    step "$out"
+    say "@@cmake3221 $ver"
     say "@@ok cmake3221 $out"
 }
 
