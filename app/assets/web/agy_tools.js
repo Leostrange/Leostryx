@@ -379,7 +379,6 @@
 
   function installed(it) {
     if (it.kind === "pkg") { var s = status[it.id]; return !!(s && s.inst && s.inst !== "-"); }
-    if (it.kind === "op" && installed(it)) return '<span class="agy-t-badge ok">' + esc(T("Установлено", "Installed")) + " 3.22.1</span>";
     if (it.kind === "sdk") { var p = it.id.split(";"); return (p[0] === "platforms" ? special.platforms[p[1]] : special.buildtools[p[1]]) === true; }
     if (it.kind === "ndk") {
       var vers = special.ndkVersions || [];
@@ -732,6 +731,7 @@
     if (it.kind === "sdk") { var p = it.id.split(";"); if ((p[0] === "platforms" ? special.platforms[p[1]] : special.buildtools[p[1]]) === "incomplete") return '<span class="agy-t-badge off">' + esc(T("Не хватает файлов", "Missing files")) + '</span>'; }
     if (installed(it) && it.verify && it.verify.split(",").some(function (v) { return checks[v] && !checks[v].ok; }))
       return '<span class="agy-t-badge off">' + esc(T("Ошибка проверки", "Check failed")) + "</span>";
+    if (it.kind === "op" && installed(it)) return '<span class="agy-t-badge ok">' + esc(T("Установлено", "Installed")) + " 3.22.1</span>";
     return installed(it) ? '<span class="agy-t-badge ok">' + esc(T("Установлено", "Installed")) + "</span>"
                          : '<span class="agy-t-badge">' + esc(T("Не установлено", "Not installed")) + "</span>";
   }
