@@ -8,9 +8,9 @@
 
   // Hashes are refreshed automatically by rebuild.py (refresh_index_cache_bust).
   var FILES = {
-    tools: "./agy_tools.js?v=5c874936",
+    tools: "./agy_tools.js?v=1a312bcc",
     customizations: "./agy_customizations.js?v=9f3f8c6b",
-    mcp: "./agy_mcp.js?v=bde7f68c",
+    mcp: "./agy_mcp.js?v=64006959",
     exportSession: "./agy_export_session.js?v=1d0506bd"
   };
 

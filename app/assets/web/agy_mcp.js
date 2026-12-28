@@ -47,7 +47,9 @@
     "фреймворки": "frameworks",
     "репозитории": "repositories",
     "коммиты": "commits",
-    "облако": "cloud"
+    "облако": "cloud",
+    "русский": "russian",
+    "документы": "documents"
   };
   function tagText(t) { return ru() ? t : (TAG_EN[t] || t); }
   var searchQuery = "";
@@ -63,6 +65,8 @@
 
   // Components status
   var comps = {
+    leostryx_memory: { label: "Leostryx Memory (SQLite FTS5)", desc: T("Встроенный офлайн-сервер памяти с русским стеммингом (Node SQLite)", "Built-in offline project memory with Russian stemming (Node SQLite)"), ok: false, val: "" },
+    leostryx_docs: { label: "Local Docs Engine (anymd WASM)", desc: T("Офлайн-движок PDF/DOCX/PPTX/XLSX/HTML (~3.4 МБ, проверка SHA-256)", "Offline PDF/DOCX/PPTX/XLSX/HTML engine (~3.4 MB, SHA-256 verified)"), ok: false, val: "" },
     sequential: { label: "Sequential Thinking", desc: "@modelcontextprotocol/server-sequential-thinking", ok: false, val: "" },
     memory: { label: "Memory Graph", desc: "@modelcontextprotocol/server-memory", ok: false, val: "" },
     filesystem: { label: "Filesystem Access", desc: "@modelcontextprotocol/server-filesystem", ok: false, val: "" },
@@ -128,6 +132,28 @@
 
   // Full Catalog of MCP Servers
   var catalog = [
+    {
+      name: "leostryx-memory",
+      title: T("Локальная память (SQLite FTS5)", "Local Memory (SQLite FTS5)"),
+      category: "reasoning",
+      tags: ["память", "sqlite", "fts5", "русский", "local", "offline"],
+      desc: T("Офлайн-память проекта с русским поиском (Snowball), историей решений и синонимами. Работает локально без облака и API-ключей.",
+              "Offline project memory with Russian stemming (Snowball), decision history and synonyms. Runs locally with no cloud or API keys."),
+      isBuiltin: true,
+      comp: "leostryx_memory",
+      keys: { MEMORY_PROJECT: "default", MEMORY_WRITES: "0" }
+    },
+    {
+      name: "leostryx-docs",
+      title: T("Локальные документы (anymd WASM)", "Local Docs (anymd WASM)"),
+      category: "files",
+      tags: ["документы", "pdf", "docx", "xlsx", "anymd", "offline"],
+      desc: T("Офлайн-чтение PDF, DOCX, PPTX, XLSX, HTML и CSV в Markdown с цитатами страниц (#page=N) через песочницу anymd WASM.",
+              "Offline reader for PDF, DOCX, PPTX, XLSX, HTML and CSV to Markdown with page citations (#page=N) in anymd WASM sandbox."),
+      isBuiltin: true,
+      comp: "leostryx_docs",
+      keys: {}
+    },
     {
       name: "sequential-thinking",
       title: "Sequential Thinking",
@@ -580,7 +606,23 @@
 
           // Keys inputs if needed
           var kList = Object.keys(s.keys || {});
-          if (kList.length > 0) {
+          if (s.name === "leostryx-memory") {
+            var memProj = (s.keys && s.keys.MEMORY_PROJECT) || "default";
+            var memWrites = (s.keys && s.keys.MEMORY_WRITES) === "1";
+            html += '<div class="agy-mcp-card-fields">';
+            html += '  <div class="agy-mcp-field">';
+            html += '    <label style="margin:0 0 3px 0;">' + esc(T("ID проекта памяти (латиница, цифры, - _)", "Memory project ID (a-z, 0-9, - _)")) + '</label>';
+            html += '    <div class="agy-mcp-input-wrap">';
+            html += '      <input type="text" data-srv="leostryx-memory" data-key="MEMORY_PROJECT" value="' + esc(memProj) + '" placeholder="default">';
+            html += '      <button class="agy-mcp-btn-save" data-act="save-key" data-srv="leostryx-memory" data-key="MEMORY_PROJECT" ' + (isBusy ? "disabled" : "") + '>' + esc(T("Сохранить", "Save")) + '</button>';
+            html += '    </div>';
+            html += '  </div>';
+            html += '  <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--foreground);cursor:pointer;margin-top:6px;">';
+            html += '    <input type="checkbox" data-act="toggle-mem-writes" ' + (memWrites ? "checked" : "") + ' ' + (isBusy ? "disabled" : "") + '>';
+            html += '    <span>' + esc(T("Разрешить запись агенту (--enable-writes)", "Allow agent writes (--enable-writes)")) + '</span>';
+            html += '  </label>';
+            html += '</div>';
+          } else if (kList.length > 0) {
             html += '<div class="agy-mcp-card-fields">';
             kList.forEach(function (k) {
               var val = s.keys[k] || "";
@@ -613,6 +655,13 @@
 
           if (s.name === "instabox") {
             html += '<button class="agy-mcp-btn secondary" data-act="test-instabox" ' + (isBusy ? "disabled" : "") + '>' + esc(T("Проверить подключение", "Test connection")) + '</button>';
+          }
+          if (s.name === "leostryx-docs") {
+            var docsReady = comps.leostryx_docs && comps.leostryx_docs.ok;
+            html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;">';
+            html += '  <span class="agy-mcp-badge ' + (docsReady ? "on" : "off") + '">' + esc(docsReady ? T("Движок anymd 8.6.0 готов", "anymd 8.6.0 ready") : T("Движок anymd не установлен (~3.4 МБ)", "anymd engine not installed (~3.4 MB)")) + '</span>';
+            html += '  <button class="agy-mcp-btn sm ' + (docsReady ? "secondary" : "primary") + '" data-act="install-one" data-comp="leostryx_docs" ' + (isBusy ? "disabled" : "") + '>' + esc(docsReady ? T("Проверить / обновить движок", "Verify / reinstall engine") : T("Установить движок", "Install engine")) + '</button>';
+            html += '</div>';
           }
           // Footer for custom servers
           if (!s.isBuiltin) {
@@ -1066,7 +1115,10 @@
         var val = inp.value.trim();
         if (val === "***") return;
         runOp("set-key", srv + " " + key + "=" + val, function () {
-          if (activeServers[srv]) activeServers[srv].keys[key] = val ? "***" : "";
+          if (activeServers[srv]) {
+            var isSecKey = /key|token|secret|auth|password/i.test(key);
+            activeServers[srv].keys[key] = isSecKey ? (val ? "***" : "") : val;
+          }
           render();
         });
       }
@@ -1117,10 +1169,34 @@
       return;
     }
 
+    if (e.target.matches("[data-act='toggle-mem-writes']")) {
+      var mwOn = e.target.checked ? "1" : "0";
+      runOp("set-key", "leostryx-memory MEMORY_WRITES=" + mwOn, function () {
+        if (activeServers["leostryx-memory"]) activeServers["leostryx-memory"].keys.MEMORY_WRITES = mwOn;
+        render();
+      });
+      return;
+    }
+
     var st = e.target.closest("[data-srv-toggle]");
     if (st) {
       var sName = st.getAttribute("data-srv-toggle");
       var enabled = st.checked;
+      if (sName === "leostryx-docs" && enabled && comps.leostryx_docs && !comps.leostryx_docs.ok) {
+        logText = T("Устанавливаю движок anymd WASM (~3.4 МБ) перед включением Local Docs...\n", "Installing anymd WASM engine (~3.4 MB) before enabling Local Docs...\n");
+        renderLog();
+        runOp("install", "leostryx_docs", function (res) {
+          if (res && String(res.rc) === "0") {
+            runOp("toggle", "leostryx-docs 1", function () {
+              if (activeServers["leostryx-docs"]) activeServers["leostryx-docs"].enabled = true;
+              refreshStatus();
+            });
+          } else {
+            refreshStatus();
+          }
+        });
+        return;
+      }
       runOp("toggle", sName + " " + (enabled ? "1" : "0"), function () {
         if (activeServers[sName]) activeServers[sName].enabled = enabled;
         render();

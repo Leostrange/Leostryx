@@ -1,5 +1,5 @@
-# Список изменений — Leostryx (3.3.2)
-# Changelog — Leostryx (3.3.2)
+# Список изменений — Leostryx (3.3.3)
+# Changelog — Leostryx (3.3.3)
 
 Полный список всех внесённых изменений и добавленного функционала.
 
@@ -7,6 +7,54 @@ The complete list of every change and feature that was added.
 
 Каждая секция продублирована на английском между маркерами `<!-- EN -->` и `<!-- /EN -->`.
 Every section is duplicated in English between the `<!-- EN -->` and `<!-- /EN -->` markers.
+
+## v3.3.3 — 2026-12-28 (build 3303: встроенные локальные MCP-серверы — офлайн-память `leostryx-memory` на SQLite FTS5 с русским стеммингом и офлайн-ридер документов `leostryx-docs` на движке `anymd 8.6.0` WASM)
+
+<!-- RU -->
+### Добавлено
+- **Локальная память проекта `leostryx-memory` (`app/assets/web/mcp/leostryx_memory/`):**
+  - встроенный офлайн MCP-сервер поверх `node:sqlite` + FTS5 с русским стеммингом Snowball, хранением заметок и решений (`decision`, история замен `supersedes`, двусторонние синонимы, точный поиск по меткам `exact_name` с сохранением `ё` и `C++`);
+  - эвристический фильтр секретов (отклоняет случайную запись API-ключей, `Bearer`-токенов, паролей и приватных ключей в незашифрованную базу);
+  - приватное хранилище `$HOME/leostryx-data/memory/<project>.sqlite` (`0700`/`0600`, лимит 64 МиБ);
+  - подключение в один клик из **Настройки → MCP → «Локальная память (SQLite FTS5)»** с выбором ID проекта и переключателем **«Разрешить запись агенту (`--enable-writes`)»** (по умолчанию только чтение).
+- **Локальные документы `leostryx-docs` на движке `anymd 8.6.0` WASM (`app/assets/web/mcp/local-docs/`):**
+  - офлайн-чтение PDF, DOCX, PPTX, XLSX, HTML, CSV, TSV, MD и TXT в Markdown с цитатами страниц (`#page=N` / `#unit=N`) и опциональной поддержкой оглавлений `PageIndex` в изолированной WASM worker-песочнице (защита от zip-бомб, макросов, DTD и симлинков, без отправки файлов наружу);
+  - инструмент `anymd_import_local` позволяет агенту напрямую импортировать локальный документ (≤ 2 МиБ) из разрешённых каталогов (`/storage/emulated/0`, `$HOME`) без ручного копирования в `inbox`, включая корректную работу с Android FUSE;
+  - установка, сверка SHA-256 (`engine.lock.json`) и удаление движка `anymd 8.6.0` (~3.4 МБ) в 1 клик из **Настройки → Инструменты → Данные и форматы → anymd WASM (PDF / Office)** и из карточки **Настройки → MCP → «Локальные документы (anymd WASM)»** (при включении свитча без движка скачивается автоматически и сохраняется в `$HOME/leostryx-data/anymd-engine/` между обновлениями APK).
+- **Тесты для Android (`tests/leostryx_memory/`):** добавлены модульные и E2E-тесты памяти и локальных документов (`memory.test.cjs`, `local-docs.test.cjs`, `snowball.cjs`, `bench.cjs`), адаптированные под Android bionic (`LD_LIBRARY_PATH`, `OPENSSL_CONF`, SELinux).
+
+### Изменено
+- **Версия и кэш-бастинг:** `versionName = 3.3.3`, `versionCode = 3303`, обновлены хэши в `app/assets/web/agy_lazy.js` и `app/assets/web/index.html`, документация в `app/assets/web/README.md`.
+
+### Контрольные суммы сборки (SHA-256)
+- `Leostryx-3.3.3-standard.apk`: `2b00f2515745bd087f913aaea03cb086313e6d0badd97a891b4df8dad7b96a71`
+- `Leostryx-3.3.3-bypass.apk`: `ca0194ec59e76e3656fecbb00d51adb5ec4c9202ec7c93e92414a1aa1cf51fcb`
+- `LeostryxBridge.exe`: `4fb5203665b4c293298689ab315db79e3d03f271867107424d753b0741b011a0`
+- Полный список (включая `Leostryx-3.3.3-source.zip`) — в `SHA256SUMS-3.3.3.txt`.
+<!-- /RU -->
+
+<!-- EN -->
+### Added
+- **Local project memory `leostryx-memory` (`app/assets/web/mcp/leostryx_memory/`):**
+  - built-in offline MCP server on `node:sqlite` + FTS5 with Russian Snowball stemming, notes and decision history (`decision`, `supersedes`), bidirectional synonyms, and exact label matching (`exact_name`, preserving `ё` and `C++`);
+  - heuristic credential filter that blocks accidental storage of API keys, `Bearer` tokens, passwords, and private keys in the unencrypted SQLite file;
+  - private storage at `$HOME/leostryx-data/memory/<project>.sqlite` (`0700`/`0600`, 64 MiB limit);
+  - 1-tap activation in **Settings → MCP → Local Memory (SQLite FTS5)** with project ID input and **Allow agent writes (`--enable-writes`)** toggle (read-only by default).
+- **Local documents `leostryx-docs` powered by `anymd 8.6.0` WASM (`app/assets/web/mcp/local-docs/`):**
+  - offline conversion of PDF, DOCX, PPTX, XLSX, HTML, CSV, TSV, MD, and TXT into Markdown with page citations (`#page=N` / `#unit=N`) and optional `PageIndex` outline navigation inside a WASM worker sandbox (zip-bomb, macro, DTD, and symlink guards; zero cloud upload);
+  - `anymd_import_local` tool lets the agent import local documents (≤ 2 MiB) directly from allowed workspace roots (`/storage/emulated/0`, `$HOME`) without manual `inbox` copying, including Android FUSE support;
+  - 1-tap download, SHA-256 verification (`engine.lock.json`), and removal of the `anymd 8.6.0` engine (~3.4 MB) from **Settings → Tools → Data and formats → anymd WASM (PDF / Office)** or the **Settings → MCP → Local Docs (anymd WASM)** card (persisted in `$HOME/leostryx-data/anymd-engine/` across APK updates).
+- **Android-ready test suite (`tests/leostryx_memory/`):** added unit and E2E tests (`memory.test.cjs`, `local-docs.test.cjs`, `snowball.cjs`, `bench.cjs`) adapted for Android bionic (`LD_LIBRARY_PATH`, `OPENSSL_CONF`, SELinux).
+
+### Changed
+- **Version & cache-busting:** `versionName = 3.3.3`, `versionCode = 3303`, refreshed hashes in `app/assets/web/agy_lazy.js` and `app/assets/web/index.html`, updated `app/assets/web/README.md`.
+
+### Build checksums (SHA-256)
+- `Leostryx-3.3.3-standard.apk`: `2b00f2515745bd087f913aaea03cb086313e6d0badd97a891b4df8dad7b96a71`
+- `Leostryx-3.3.3-bypass.apk`: `ca0194ec59e76e3656fecbb00d51adb5ec4c9202ec7c93e92414a1aa1cf51fcb`
+- `LeostryxBridge.exe`: `4fb5203665b4c293298689ab315db79e3d03f271867107424d753b0741b011a0`
+- Full checksum list (including `Leostryx-3.3.3-source.zip`) is in `SHA256SUMS-3.3.3.txt`.
+<!-- /EN -->
 
 ## v3.3.2 — 2026-12-27 (build 3302: новый диалог создания проекта, нативное открытие файлов в чате без Shizuku, исправление `askQuestion`/502 и скролла экрана «Устройства», обновлённый `LeostryxBridge.exe` и уведомления разработчика)
 

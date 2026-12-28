@@ -1113,6 +1113,11 @@ op_status() {
     else
         say "@@cmake3221 -"
     fi
+    if [ -f "$HOME/leostryx-data/anymd-engine/anymd_wasm.mjs" ] && [ -f "$HOME/leostryx-data/anymd-engine/anymd_wasm_bg.wasm" ]; then
+        say "@@anymd 8.6.0"
+    else
+        say "@@anymd -"
+    fi
     if [ -x "$HOME/flutter_sdk/bin/flutter" ] && [ -x "$HOME/flutter_sdk/bin/cache/dart-sdk/bin/dart" ] && [ -f "$HOME/flutter_sdk/bin/cache/flutter_tools.snapshot" ]; then say "@@special flutter ok"; else say "@@special flutter -"; fi
     command -v pnpm >/dev/null 2>&1 && say "@@npm pnpm ok" || say "@@npm pnpm -"
     command -v tsc  >/dev/null 2>&1 && say "@@npm typescript ok" || say "@@npm typescript -"
@@ -1158,6 +1163,13 @@ op_install() {
         *" cmake3221 "*)
             op_cmake3221
             ARG="$(printf '%s' " $ARG " | sed 's/ cmake3221 / /g' | sed 's/^ *//; s/ *$//')"
+            [ -n "$ARG" ] || return 0
+            ;;
+    esac
+    case " $ARG " in
+        *" anymd "*)
+            op_anymd
+            ARG="$(printf '%s' " $ARG " | sed 's/ anymd / /g' | sed 's/^ *//; s/ *$//')"
             [ -n "$ARG" ] || return 0
             ;;
     esac
@@ -1233,6 +1245,18 @@ TMUXWRAP
 }
 op_remove() {
     [ -n "$ARG" ] || fail "nothing to remove"
+    case " $ARG " in
+        *" anymd "*)
+            step "Removing anymd WASM engine"
+            rm -rf "$HOME/leostryx-data/anymd-engine"
+            say "@@anymd -"
+            ARG="$(printf '%s' " $ARG " | sed 's/ anymd / /g' | sed 's/^ *//; s/ *$//')"
+            if [ -z "$ARG" ]; then
+                say "@@done"
+                return 0
+            fi
+            ;;
+    esac
     step "pkg remove $ARG"
     # shellcheck disable=SC2086
     pkg remove $ARG || fail "pkg remove"
@@ -2882,6 +2906,16 @@ PYPROXY
             command -v gopls >/dev/null 2>&1 && say "@@mcp_comp gopls ok installed" || say "@@mcp_comp gopls - missing"
             command -v python3 >/dev/null 2>&1 && say "@@mcp_comp python ok $(python3 -V 2>/dev/null | awk '{print $2}')" || say "@@mcp_comp python - missing"
             command -v git >/dev/null 2>&1 && say "@@mcp_comp git ok $(git --version 2>/dev/null | awk '{print $3}')" || say "@@mcp_comp git - missing"
+            if [ -x "$node_exec" ] && [ -f "$HOME/web/mcp/leostryx_memory/server.cjs" ]; then
+                say "@@mcp_comp leostryx_memory ok sqlite-fts5"
+            else
+                say "@@mcp_comp leostryx_memory - missing"
+            fi
+            if [ -f "$HOME/leostryx-data/anymd-engine/anymd_wasm.mjs" ] && [ -f "$HOME/leostryx-data/anymd-engine/anymd_wasm_bg.wasm" ]; then
+                say "@@mcp_comp leostryx_docs ok 8.6.0"
+            else
+                say "@@mcp_comp leostryx_docs - missing"
+            fi
 
             python3 - "$cfg" "$PREFIX" "$HOME" <<'PY' || true
 import json, sys, os
@@ -2906,6 +2940,15 @@ try:
                 for a in srv.get("args", []):
                     if "X-Goog-Api-Key" in a:
                         keys.append("X-Goog-Api-Key=%s" % ("***" if a.split(":", 1)[-1].strip() else ""))
+            if name == "leostryx-memory":
+                args_l = srv.get("args", [])
+                proj = "default"
+                for i, a in enumerate(args_l):
+                    if a == "--project" and i + 1 < len(args_l):
+                        proj = args_l[i + 1]
+                wr = "1" if "--enable-writes" in args_l else "0"
+                keys.append("MEMORY_PROJECT=%s" % proj)
+                keys.append("MEMORY_WRITES=%s" % wr)
             print("@@mcp_srv %s %s %s" % (name, dis, ",".join(keys)))
 
     # UTCP status
@@ -3121,6 +3164,19 @@ PY
                     [ -f "$PREFIX/lib/node_modules/@utcp/mcp-bridge/dist/index.js" ] || fail "UTCP bridge entry point not found after install"
                     agy-fix-paths "$PREFIX/bin" "$npm_modules" 2>/dev/null || true
                     ;;
+                leostryx_memory)
+                    step "Checking SQLite FTS5 in Node.js"
+                    [ -x "$node_exec" ] || fail "Node.js is required. Install it in Settings > Tools."
+                    local mem_srv="$HOME/web/mcp/leostryx_memory/server.cjs"
+                    [ -f "$mem_srv" ] || fail "Built-in leostryx_memory server not found"
+                    "$node_exec" "$mem_srv" --probe || fail "SQLite FTS5 probe failed"
+                    mkdir -m 700 -p "$HOME/leostryx-data/memory"
+                    chmod 700 "$HOME/leostryx-data/memory" 2>/dev/null || true
+                    "$node_exec" "$mem_srv" --root "$HOME/leostryx-data/memory" --project default --init-only || fail "Memory init failed"
+                    ;;
+                leostryx_docs|anymd)
+                    op_anymd
+                    ;;
                 *)
                     fail "unknown package: $rest"
                     ;;
@@ -3265,6 +3321,31 @@ elif srv == "StitchMCP":
         if not found:
             s["args"].extend(["--header", f"X-Goog-Api-Key: {v}"])
     s.setdefault("env", dict(env_std))
+elif srv == "leostryx-memory":
+    import re, subprocess
+    mem_srv = os.path.join(home, "web/mcp/leostryx_memory/server.cjs")
+    mem_root = os.path.join(home, "leostryx-data/memory")
+    os.makedirs(mem_root, mode=0o700, exist_ok=True)
+    os.chmod(mem_root, 0o700)
+    args_l = list(s.get("args") or [mem_srv, "--root", mem_root, "--project", "default"])
+    proj = "default"
+    for i, a in enumerate(args_l):
+        if a == "--project" and i + 1 < len(args_l):
+            proj = args_l[i + 1]
+    writes = "--enable-writes" in args_l
+    if k == "MEMORY_PROJECT":
+        cand = v.strip() or "default"
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", cand):
+            raise ValueError("Project ID must match ^[a-z0-9][a-z0-9_-]{0,63}$")
+        proj = cand
+    elif k == "MEMORY_WRITES":
+        writes = v.strip() in ("1", "true", "yes", "on")
+    subprocess.check_call([node_exec, mem_srv, "--root", mem_root, "--project", proj, "--init-only"])
+    s["command"] = node_exec
+    s["args"] = [mem_srv, "--root", mem_root, "--project", proj] + (["--enable-writes"] if writes else [])
+    env_mem = dict(env_std)
+    env_mem["OPENSSL_CONF"] = os.path.join(prefix, "etc/tls/openssl.cnf")
+    s["env"] = env_mem
 else:
     s.setdefault("env", {})[k] = v
 
@@ -3341,6 +3422,33 @@ if not s.get("command"):
         s["command"] = node_exec
         s["args"] = [os.path.join(nm, "mcp-remote/dist/proxy.js"), "https://learn.microsoft.com/api/mcp"]
         s["env"] = dict(env_std)
+    elif srv == "leostryx-memory":
+        import subprocess
+        mem_srv = os.path.join(home, "web/mcp/leostryx_memory/server.cjs")
+        mem_root = os.path.join(home, "leostryx-data/memory")
+        os.makedirs(mem_root, mode=0o700, exist_ok=True)
+        os.chmod(mem_root, 0o700)
+        if val == "1":
+            subprocess.check_call([node_exec, mem_srv, "--root", mem_root, "--project", "default", "--init-only"])
+        s["command"] = node_exec
+        s["args"] = [mem_srv, "--root", mem_root, "--project", "default"]
+        env_mem = dict(env_std)
+        env_mem["OPENSSL_CONF"] = os.path.join(prefix, "etc/tls/openssl.cnf")
+        s["env"] = env_mem
+    elif srv == "leostryx-docs":
+        docs_srv = os.path.join(home, "web/mcp/local-docs/server.mjs")
+        docs_root = os.path.join(home, "leostryx-data/docs/store")
+        eng_dir = os.path.join(home, "leostryx-data/anymd-engine")
+        os.makedirs(docs_root, mode=0o700, exist_ok=True)
+        os.chmod(docs_root, 0o700)
+        s["command"] = node_exec
+        s["args"] = ["--wasm-max-mem-pages=1536", docs_srv, "--worker"]
+        env_docs = dict(env_std)
+        env_docs["OPENSSL_CONF"] = os.path.join(prefix, "etc/tls/openssl.cnf")
+        env_docs["LEO_DOC_ROOT"] = docs_root
+        env_docs["LEO_ANYMD_ENGINE_DIR"] = eng_dir
+        env_docs["LEO_DOC_ALLOWED_ROOTS"] = f"/storage/emulated/0:{home}"
+        s["env"] = env_docs
 
 if val == "1":
     s.pop("disabled", None)
@@ -7253,7 +7361,37 @@ EOF
     say "@@ok cmake3221 $out"
 }
 
+op_anymd() {
+    umask 077
+    local node_exec="$HOME/runtime/bin/node"
+    [ -x "$node_exec" ] || node_exec="$PREFIX/bin/node"
+    [ -x "$node_exec" ] || fail "Node.js is required. Install it in Settings > Tools."
+    local docs_dir="$HOME/web/mcp/local-docs"
+    local eng_dir="$HOME/leostryx-data/anymd-engine"
+    [ -f "$docs_dir/fetch-engine.py" ] || fail "Built-in local-docs module not found"
+    local tmp
+    tmp="$(mktemp -d "${TMPDIR:-$PREFIX/tmp}/anymd-dl.XXXXXX")" || fail "mktemp failed"
+    step "Downloading anymd 8.6.0 WASM (~3.4 MB)"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 3 --max-time 120 "https://anymd.sylphx.com/wasm/anymd_wasm.js" -o "$tmp/anymd_wasm.mjs" || { rm -rf "$tmp"; fail "download anymd_wasm.js failed"; }
+        curl -fsSL --retry 3 --max-time 120 "https://anymd.sylphx.com/wasm/anymd_wasm_bg.wasm" -o "$tmp/anymd_wasm_bg.wasm" || { rm -rf "$tmp"; fail "download anymd_wasm_bg.wasm failed"; }
+        step "Verifying SHA-256 digests"
+        python3 -B "$docs_dir/fetch-engine.py" --from-dir "$tmp" --dest "$eng_dir" || { rm -rf "$tmp"; fail "SHA-256 verification failed"; }
+    else
+        step "Downloading and verifying SHA-256 via Python"
+        python3 -B "$docs_dir/fetch-engine.py" --download --dest "$eng_dir" || { rm -rf "$tmp"; fail "download/verify failed"; }
+    fi
+    rm -rf "$tmp"
+    step "Probing anymd WASM in worker sandbox"
+    local probe_out
+    probe_out="$(LEO_ANYMD_ENGINE_DIR="$eng_dir" "$node_exec" --wasm-max-mem-pages=1536 "$docs_dir/server.mjs" --worker --probe 2>&1)" || fail "anymd probe failed: $probe_out"
+    step "$probe_out"
+    say "@@anymd 8.6.0"
+    say "@@ok anymd 8.6.0"
+}
+
 case "$OP" in
+    anymd)          op_anymd ;;
     cmake3221)      op_cmake3221 ;;
     filelist)       op_filelist ;;
     apkresolve)     op_apkresolve ;;

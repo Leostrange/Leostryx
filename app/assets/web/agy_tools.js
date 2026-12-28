@@ -115,7 +115,8 @@
       { id: "litecli", kind: "pkg", ru: "litecli", en: "litecli", dru: "CLI для SQLite с автодополнением и подсветкой.", den: "SQLite CLI with autocompletion and highlighting.", verify: "litecli" },
       { id: "yq", kind: "pkg", ru: "yq", en: "yq", dru: "Обработка YAML/JSON/XML в конвейерах (как jq).", den: "YAML/JSON/XML processing in pipelines (like jq).", verify: "yq" },
       { id: "dasel", kind: "pkg", ru: "dasel", en: "dasel", dru: "Поиск и правки в JSON/YAML/TOML/XML одной утилитой.", den: "Query and edit JSON/YAML/TOML/XML with one tool.", verify: "dasel" },
-      { id: "duckdb", kind: "pkg", ru: "DuckDB", en: "DuckDB", dru: "Аналитическая СУБД: запросы к CSV/Parquet/JSON прямо из CLI.", den: "Analytical database: query CSV/Parquet/JSON from the CLI.", verify: "duckdb" }
+      { id: "duckdb", kind: "pkg", ru: "DuckDB", en: "DuckDB", dru: "Аналитическая СУБД: запросы к CSV/Parquet/JSON прямо из CLI.", den: "Analytical database: query CSV/Parquet/JSON from the CLI.", verify: "duckdb" },
+      { id: "anymd", kind: "op", op: "anymd", ru: "anymd WASM (PDF / Office)", en: "anymd WASM (PDF / Office)", dru: "Офлайн-движок (3.4 МБ, SHA-256) для чтения PDF, DOCX, PPTX, XLSX и HTML агентом через MCP Local Docs.", den: "Offline engine (3.4 MB, SHA-256 verified) for reading PDF, DOCX, PPTX, XLSX and HTML via Local Docs MCP." }
     ] },
     { id: "net", ru: "Сеть и удалённое управление", en: "Networking and remote access", items: [
       { id: "mosh", kind: "pkg", ru: "mosh", en: "mosh", dru: "Замена SSH, переживающая смену сети и обрывы.", den: "SSH replacement that survives network changes.", verify: "mosh" },
@@ -188,7 +189,7 @@
   /* ------------------------------------------------------------ state */
   var host = null, root = null;
   var status = {};          // id -> {avail, inst}
-  var special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false, ndkVersions: [], ndkActive: "", javaActive: "", javaInstalled: [], cmakeBridge: "" };
+  var special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false, ndkVersions: [], ndkActive: "", javaActive: "", javaInstalled: [], cmakeBridge: "", cmake3221: "", anymd: "" };
   var checks = {};          // verify name -> {ok, text}
   var selected = {};
   var versionOpen = {};
@@ -392,7 +393,7 @@
       special.gradle === it.id.slice(7) || (special.gradlecached || []).indexOf(it.id.slice(7)) >= 0;
     if (it.kind === "agp") return special.agp === it.id.slice(4) || (special.agpcached || []).indexOf(it.id.slice(4)) >= 0;
     if (it.kind === "pip") { var q = status["pip:" + it.id]; return !!(q && q.inst); }
-    if (it.kind === "op") return it.id === "cmake3221" ? !!special.cmake3221 : false;
+    if (it.kind === "op") return it.id === "cmake3221" ? !!special.cmake3221 : (it.id === "anymd" ? !!special.anymd : false);
     return false;
   }
   function availability(it) {
@@ -513,7 +514,7 @@
   var lastDone = null, hiddenJob = null;
 
   function parse(j) {
-    if (j.op === "status") special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false, sdkhome: null, stubs: [], gradle: "", agp: "", gradlecached: [], agpcached: [], ndkVersions: [], ndkActive: "", javaActive: "", javaInstalled: [], cmakeBridge: "", cmake3221: "" };
+    if (j.op === "status") special = { cmdline: false, platforms: {}, buildtools: {}, ndk: [], flutter: false, sdkhome: null, stubs: [], gradle: "", agp: "", gradlecached: [], agpcached: [], ndkVersions: [], ndkActive: "", javaActive: "", javaInstalled: [], cmakeBridge: "", cmake3221: "", anymd: "" };
     (j.log || "").split("\n").forEach(function (line) {
       var m;
       if ((m = /^@@pkg (\S+) (\S+) (\S+)/.exec(line))) status[m[1]] = { avail: m[2], inst: m[3] };
@@ -534,6 +535,7 @@
       else if ((m = /^@@java-installed (\S+)/.exec(line))) { special.javaInstalled = special.javaInstalled || []; if (special.javaInstalled.indexOf(m[1]) < 0) special.javaInstalled.push(m[1]); }
       else if ((m = /^@@cmake-bridge (\S+) (\S+)/.exec(line))) special.cmakeBridge = m[2] === "ok" ? m[1] : "";
       else if ((m = /^@@cmake3221 (\S+)/.exec(line))) special.cmake3221 = m[1] === "-" ? "" : m[1];
+      else if ((m = /^@@anymd (\S+)/.exec(line))) special.anymd = m[1] === "-" ? "" : m[1];
       else if ((m = /^@@(ok|fail) (\S+) ?(.*)$/.exec(line))) checks[m[2]] = { ok: m[1] === "ok", text: m[3] };
       else if ((m = /^@@npm (\S+) (\S+)/.exec(line))) status["npm:" + m[1]] = { inst: m[2] !== "-" };
       else if ((m = /^@@pip (\S+) (\S+)/.exec(line))) status["pip:" + m[1]] = { inst: m[2] !== "-" };
@@ -677,6 +679,7 @@
     else if (it.kind === "flutter") run("flutterremove", "", T("Удаление Flutter SDK", "Remove Flutter SDK"));
     else if (it.kind === "gradle") run("gradleremove", "", T("Возврат пакетного Gradle", "Restore packaged Gradle"));
     else if (it.kind === "pip") run("pipremove", id, T("Удаление: ", "Remove: ") + id);
+    else if (it.kind === "op" && it.id === "anymd") run("remove", "anymd", T("Удаление: anymd WASM", "Remove: anymd WASM"));
     else return;
     refreshStatus();
   }
@@ -732,7 +735,10 @@
     if (it.kind === "sdk") { var p = it.id.split(";"); if ((p[0] === "platforms" ? special.platforms[p[1]] : special.buildtools[p[1]]) === "incomplete") return '<span class="agy-t-badge off">' + esc(T("Не хватает файлов", "Missing files")) + '</span>'; }
     if (installed(it) && it.verify && it.verify.split(",").some(function (v) { return checks[v] && !checks[v].ok; }))
       return '<span class="agy-t-badge off">' + esc(T("Ошибка проверки", "Check failed")) + "</span>";
-    if (it.kind === "op" && installed(it)) return '<span class="agy-t-badge ok">' + esc(T("Установлено", "Installed")) + " 3.22.1</span>";
+    if (it.kind === "op" && installed(it)) {
+      var opVer = it.id === "cmake3221" ? (special.cmake3221 || "3.22.1") : (it.id === "anymd" ? (special.anymd || "8.6.0") : "");
+      return '<span class="agy-t-badge ok">' + esc(T("Установлено", "Installed") + (opVer ? " " + opVer : "")) + "</span>";
+    }
     return installed(it) ? '<span class="agy-t-badge ok">' + esc(T("Установлено", "Installed")) + "</span>"
                          : '<span class="agy-t-badge">' + esc(T("Не установлено", "Not installed")) + "</span>";
   }

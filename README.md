@@ -4,7 +4,7 @@
 
 Откройте проект на телефоне и опишите задачу в чате. Leostryx работает на базе Antigravity: агент может изменить код, запустить команду в терминале и собрать приложение прямо на Android. Выберите Gemini или подключите своего ИИ-провайдера.
 
-**Стабильный релиз · 3.3.2 · сборка 3302**<br>
+**Стабильный релиз · 3.3.3 · сборка 3303**<br>
 Android 8.0 и выше · ARM64
 
 - **[Скачать Standard APK][standard]** — основной вариант для Gemini и пользовательских провайдеров.
@@ -35,14 +35,12 @@ Android 8.0 и выше · ARM64
 
 </details>
 
-## Что нового в 3.3.2
+## Что нового в 3.3.3
 
-- **Новый компактный диалог создания проекта.** Нативный `<dialog>` в Shadow DOM с адаптацией к теме приложения (`96%` непрозрачности), плавным скроллом папок, поддержкой кириллицы/пробелов и быстрым переходом во внутреннее хранилище — без вылетов и наложения старого окна.
-- **Нативное открытие файлов в чате без Shizuku.** Код и текстовые файлы открываются во встроенном редакторе (до 1 МиБ UTF-8), изображения в Lightbox, а видео и документы — в системных приложениях через `AppFileProvider` (`WebChannel` в `classes6.dex`).
-- **Исправления удалённого чата и обновлённый `LeostryxBridge.exe`.** Устранено зависание карточек `askQuestion`/`confirm` после ответа (`lastDockSig = null`) и ошибка `HTTP 502` на стороне моста (`writeInResponse` + `skipped`), убрана лишняя обводка поля ввода, интерфейс удалённого чата приближен к основному.
-- **Компактный экран «Устройства» с исправленным скроллом.** Сохранённые ПК вынесены наверх с кнопкой возврата «← В чат», убрана обрезка нижней части окна (`agy-pc-active`), «SSH / VPS» свёрнут в одну строку, «Безопасность устройства» стала сворачиваемым блоком.
+- **Встроенная локальная память проекта (`leostryx-memory`, SQLite FTS5).** Офлайн MCP-сервер с русским стеммингом Snowball, историей решений (`supersedes`), синонимами, точным поиском по меткам (`ё`, `C++`) и защитой от случайной записи API-ключей/секретов. Включается в 1 клик в **Настройки → MCP** (с выбором ID проекта и переключателем записи `--enable-writes`).
+- **Офлайн-ридер документов (`leostryx-docs`, `anymd 8.6.0` WASM).** Чтение PDF, DOCX, PPTX, XLSX, HTML, CSV и Markdown с точными цитатами страниц (`#page=N`) прямо на телефоне без отправки файлов в облако. Движок (~3.4 МБ, проверка SHA-256) ставится в 1 тап в **Настройки → Инструменты** или прямо с карточки в **Настройки → MCP**; инструмент `anymd_import_local` позволяет агенту читать локальные файлы проекта без ручного копирования в `inbox`.
 
-[Все изменения 3.3.2][release] · [История версий](CHANGELOG.md)
+[Все изменения 3.3.3][release] · [История версий](CHANGELOG.md)
 
 ## Гайд: удалённое управление ПК (Leostryx Bridge for Windows)
 
@@ -75,7 +73,7 @@ Android 8.0 и выше · ARM64
 <details>
 <summary><strong>Исходники и сборка</strong></summary>
 
-[Архив исходников релиза][source] — единый zip-архив `Leostryx-3.3.2-source.zip` со всем деревом исходников проекта (включая `smali/com/agy/*`, без `.git`, `dist` и ключей подписи). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
+[Архив исходников релиза][source] — единый zip-архив `Leostryx-3.3.3-source.zip` со всем деревом исходников проекта (включая `smali/com/agy/*`, без `.git`, `dist` и ключей подписи). Для сборки из рабочего дерева репозитория используются Python 3 и OpenJDK 17. Из корня проекта выполните:
 
 ```sh
 python3 rebuild.py both
@@ -90,7 +88,7 @@ python3 rebuild.py both
 
 Leostryx is an Android build of Antigravity for working with an AI coding agent on your phone. Open a project, choose a provider and use the chat to edit files or run commands.
 
-**Stable release 3.3.2, build 3302** requires Android 8.0 or later on ARM64. Download [Standard][standard], [Bypass][bypass], or the updated standalone Windows tray app [`LeostryxBridge.exe`][bridge] (no Python required, supports Wi-Fi, Tailscale, and 4G/5G via Cloudflare Tunnel HTTPS). This release introduces a compact theme-aware Android project picker, native in-chat file/media/document opening without Shizuku (`AppFileProvider` + `WebChannel`), fixes for stuck `askQuestion`/`confirm` cards and `HTTP 502` on the PC bridge, a polished remote chat UI, and a compact smoothly scrollable Devices screen. See [tools/pc_bridge/README.md](tools/pc_bridge/README.md) and the [release notes][release].
+**Stable release 3.3.3, build 3303** requires Android 8.0 or later on ARM64. Download [Standard][standard], [Bypass][bypass], or the standalone Windows tray app [`LeostryxBridge.exe`][bridge] (no Python required, supports Wi-Fi, Tailscale, and 4G/5G via Cloudflare Tunnel HTTPS). This release adds built-in offline local MCP servers: **`leostryx-memory`** (SQLite FTS5 with Russian Snowball stemming, decision history, synonyms, and credential-filter guard) and **`leostryx-docs`** (`anymd 8.6.0` WASM offline PDF/DOCX/PPTX/XLSX/HTML/CSV/MD reader with `#page=N` citations and 1-tap engine installer in Tools & MCP settings). See [tools/pc_bridge/README.md](tools/pc_bridge/README.md) and the [release notes][release].
 
 </details>
 
@@ -98,10 +96,10 @@ Leostryx is an Android build of Antigravity for working with an AI coding agent 
 
 Leostryx основан на [Antigravity для Android](https://github.com/werdio325-png/antigravity-android). Сборку поддерживает [Leostrange](https://github.com/Leostrange). Код проекта распространяется по [Apache License 2.0](LICENSE). Для сторонних компонентов действуют лицензии их авторов.
 
-[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.2/Leostryx-3.3.2-standard.apk
-[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.2/Leostryx-3.3.2-bypass.apk
-[bridge]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.2/LeostryxBridge.exe
-[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.3.2
-[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.2/SHA256SUMS-3.3.2.txt
-[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.3.2
+[standard]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.3/Leostryx-3.3.3-standard.apk
+[bypass]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.3/Leostryx-3.3.3-bypass.apk
+[bridge]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.3/LeostryxBridge.exe
+[release]: https://github.com/Leostrange/Leostryx/releases/tag/v3.3.3
+[sums]: https://github.com/Leostrange/Leostryx/releases/download/v3.3.3/SHA256SUMS-3.3.3.txt
+[source]: https://github.com/Leostrange/Leostryx/releases/tag/v3.3.3
 [telegram]: https://t.me/+qji9jQ68cWRmZDky
