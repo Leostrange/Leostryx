@@ -1,17 +1,17 @@
 {
   "active": true,
-  "id": "20261227063902",
-  "level": "holiday",
+  "id": "20261228001043",
+  "level": "info",
   "minBuild": 0,
   "maxBuild": 0,
   "url": "",
-  "ts": "2026-12-27T06:39:02.054Z",
+  "ts": "2026-12-28T00:10:43.455Z",
   "ru": {
-    "title": "Поздравление.",
-    "body": "Надеюсь новый год для всех будет не таким тяжёлым, как этот, что скоро закончится."
+    "title": "Leostrange",
+    "body": "Если ты это видишь странник. Значит ты в нужном месте, в нужное время."
   },
   "en": {
-    "title": "I hope the new year will not be as difficult for everyone as this one, which will end soon.",
+    "title": "If you see it, wanderer. So you're in the right place, at the right time.",
     "body": ""
   }
 }
