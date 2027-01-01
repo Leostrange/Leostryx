@@ -1,17 +1,17 @@
 {
   "active": true,
-  "id": "20261228001043",
+  "id": "20261228142700",
   "level": "info",
   "minBuild": 0,
   "maxBuild": 0,
   "url": "",
-  "ts": "2026-12-28T00:10:43.455Z",
+  "ts": "2026-12-28T14:27:00.309Z",
   "ru": {
-    "title": "Leostrange",
-    "body": "Если ты это видишь странник. Значит ты в нужном месте, в нужное время."
+    "title": "Доступен Leostryx 3.3.3",
+    "body": "Вышло обновление 3.3.3: встроенная офлайн-память проекта (SQLite FTS5) и локальный ридер PDF/Office (anymd WASM) в 1 клик в настройках MCP."
   },
   "en": {
-    "title": "If you see it, wanderer. So you're in the right place, at the right time.",
+    "title": "Update 3.3.3 has been released: built-in offline project memory (SQLite FTS5) and a local PDF/Office reader (anymd WASM) in 1 click in the MCP settings.",
     "body": ""
   }
 }
